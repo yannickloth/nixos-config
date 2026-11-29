@@ -292,6 +292,8 @@ with lib;
   # Two NVIDIA RTX 3060 12GB cards (Ampere sm_86), per lspci on the machine:
   #   01:00.0 GA104, 10de:2487 — GeForce RTX 3060
   #   02:00.0 GA106, 10de:2504 — GeForce RTX 3060 Lite Hash Rate
+  # Physical slot mapping (x8 slot = GA104 full-size, x16 slot = GA106
+  # LHR shorter card): hardware-configuration.nix.
   # Both are unlocked at boot by the gpu_unlock initrd module.
   hardware.nvidia = {
     # Both cards are Ampere sm_86 (GA104 + GA106 LHR).

@@ -3,10 +3,16 @@
 #
 # Dell Precision Tower 5810 hardware (serial J35FZG2):
 # - CPU: 2× Xeon E5-2699C v4 (Broadwell-EP, dual-socket, 22C/44T total, 2.2 GHz)
-# - GPU: NVIDIA RTX 3060 12GB (Ampere sm_86), two cards, per lspci:
-#   Slot 1: GA104, 10de:2487 (01:00.0, GeForce RTX 3060)
-#   Slot 2: GA106, 10de:2504 (02:00.0, GeForce RTX 3060 Lite Hash Rate)
-#   PCIe 3.0 x16 — the former NVIDIA GT 730 (Kepler) in Slot 3 was removed
+# - GPU: NVIDIA RTX 3060 12GB (Ampere sm_86), two cards, per lspci + dmesg:
+#   Slot 1 (physical PCIe x8): GA104, 10de:2487 (01:00.0, Gigabyte
+#     "GeForce RTX 3060", full-size card; x8 link at 8.0 GT/s via
+#     upstream port 0000:00:01.0)
+#   Slot 4 (physical PCIe x16): GA106, 10de:2504 (02:00.0, Dell
+#     "GeForce RTX 3060 Lite Hash Rate", shorter card; x16 link at
+#     8.0 GT/s via upstream port 0000:00:03.0)
+#   Platform is Broadwell-EP: PCIe 3.0 (8.0 GT/s) is the link-speed
+#   ceiling, so both run below the cards' Gen4 capability. The former
+#   NVIDIA GT 730 (Kepler) in Slot 3 was removed.
 # - RAM: DDR4 ECC Registered (Xeon platform)
 # - Storage:
 #   - sdb (1.8T): /boot (vfat), LUKS root (btrfs: /, /home, /nix subvolumes), LUKS swap
