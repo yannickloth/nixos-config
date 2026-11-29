@@ -45,13 +45,45 @@ in
   options.strata = {
     enable = mkEnableOption "Strata (local Qwen3.8-Flash-Next 125B MoE inference, OpenAI/Anthropic API on localhost)";
 
+    # Which shape engines to build alongside the main engine. Each shape is a
+    # geometry-specific build of the same C++ source, installed as its own
+    # component under components/shapes/<shape>/engine/. The shapes are
+    # available to `strata launch` / the desktop app at launch time.
+    #
+    # Available shapes (geometry headers in the upstream source):
+    #   q4_lite    compact Qwen4 (~7 GB VRAM) — fits all supported GPUs
+    #   q4_mid     medium Qwen4 (~12 GB VRAM) — fits 16 GB GPUs
+    #   q4_big     large Qwen4 (~18 GB VRAM) — fits 24 GB+ GPUs
+    #   q4_deep    deep Qwen4 (~28 GB VRAM) — fits 30 GB+ GPUs
+    #
+    # Hy4-Flash and Inkling-2-Mini are "custom shapes" — they use separate
+    # build systems (not geometry headers) and are not built by this package.
+    # Hy4-Flash stays feed-only. Inkling-2-Mini requires the Project Maya
+    # (maya-ik2) engine, which is a separate codebase.
+    #
+    # The actual model weights (the .strata or GGUF packs) are downloaded at
+    # runtime by `strata launch` and live in the runtime directory — they are
+    # NOT shipped by Nix.
+    shapeEngines = mkOption {
+      type = types.listOf types.str;
+      default = [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ];
+      example = [ "q4_lite" "q4_big" ];
+      description = ''
+        Shape engines to build and install. Each entry is a geometry name
+        (see above). The main engine (flash_next) is always built. Shape
+        engines are installed into `components/shapes/<shape>/engine/` and
+        selected by `strata launch` when a model of that shape is chosen —
+        no manual engine switching is needed.
+      '';
+    };
+
     package = mkOption {
       type = types.package;
       default = pkgs.callPackage ./default.nix {
         # Build-time choices and the service's start behaviour. Every engine
         # knob (context window, KV format, rope, pcie fraction, ...) is a
         # `strata launch` answer in the run config, decided at runtime.
-        inherit (cfg) preloadEngine visionEncoder;
+        inherit (cfg) preloadEngine visionEncoder shapeEngines;
         # CachyOS needs the /usr/lib/libcuda shim; NixOS uses the driver runpath
         # (set by the standalone CachyOS flake / left false on NixOS).
         inherit (config.commonHm) isCachyOS;

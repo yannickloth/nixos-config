@@ -380,6 +380,19 @@ in
   # Nix manages only service lifecycle: start/stop, GPU handoff, deployment layout.
   strata = lib.mkIf (isP16 || isNike) {
     enable = true;
+    # Shape engines: geometry-specific builds installed alongside the main
+    # engine. No manual engine switching needed — `strata launch` picks the
+    # right component based on the model's feed family.
+    #
+    # All four geometry headers are built:
+    #   q4_lite  compact Qwen4 (~7 GB VRAM) — fits on every supported GPU
+    #   q4_mid   medium Qwen4 (~12 GB VRAM) — fits on 12+ GB GPUs
+    #   q4_big   large Qwen4 (~18 GB VRAM) — fits on 24 GB+ GPUs
+    #   q4_deep  deep Qwen4 (~28 GB VRAM) — fits on 30 GB+ GPUs
+    #
+    # Inkling-2-Mini and Hy4-Flash use separate engine codebases (Project Maya,
+    # Tencent respectively) and are fetched from the feed, not built here.
+    shapeEngines = [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ];
     # Reachable beyond loopback (the other inference host, the LAN, the
     # tailnet); the host firewall scopes it to private ranges (see
     # hosts/<host>/<host>.nix). The server's Host-header check still guards

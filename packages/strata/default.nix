@@ -92,6 +92,7 @@
 , visionEncoder ? false
 , isCachyOS ? false
 , preloadEngine ? false
+, shapeEngines ? [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ]  # all geometry headers
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
@@ -133,6 +134,20 @@ let
 
   engineBin = "${engine}/bin/strata";
   engineVisionBin = if visionEncoder then "${engine}/bin/strata-vision" else null;
+
+  # Shape engines: build each requested geometry. A shape engine is the same
+  # C++ source compiled for a different model geometry (-DSTRATA_GEOMETRY=...).
+  # Each one produces a self-contained component folder that lives in the
+  # <components>/shapes/<shape>/engine/ hierarchy (never in the engine folder,
+  # so the Strata engine's scan never reads it).
+  shapeComponents = builtins.genList (i:
+    let
+      shape = lib.lists.elemAt shapeEngines i;
+    in
+    callPackage ./shape_engine.nix {
+      inherit shape strataSrc engineVersion cudaArch isCachyOS;
+    }
+  ) (lib.lists.length shapeEngines);
 
   # Runtime derivation: the Terminal tree as it is copied into STRATA_HOME.
   # This is the same layout upstream ships in the Terminal archive — a copy
@@ -272,6 +287,10 @@ let
   # Path: upstream derives it from XDG_DATA_HOME, not from STRATA_HOME, so the
   # same rule is used here. A stamp makes this a no-op when the store component
   # is already installed: the folder is small, but this runs on every CLI call.
+  #
+  # Shape components are installed alongside the main engine:
+  #   components/shapes/<shape>/engine/<version>-<platform>-<backend>/
+  # They are stamped so Nix refreshes them when the package changes.
   componentInstall = writeShellApplication {
     name = "strata-install-component";
     runtimeInputs = [ coreutils ];
@@ -300,6 +319,57 @@ let
       cp -r "$want/${componentDirName}" "$dest"
       chmod -R u+w "$dest"
       printf '%s\n' "$want" > "$stamp"
+
+      # --- Shape components ---
+      # Each shape component is a separate store derivation. Install each one
+      # into components/shapes/<shape>/engine/<version>-<platform>-<backend>/.
+      # A single stamp holds a newline-separated list of all shape component
+      # store paths. If the list changes (new shape added, version bumped),
+      # all shapes are reinstalled.
+      shape_stamp="$comps/.nix-shapes-stamp"
+      have_stamp=$(cat "$shape_stamp" 2>/dev/null || true)
+      want_stamp="${lib.concatStringsSep "\\n" (map (s: "${s}/${componentDirName}") shapeComponents)}"
+
+      if [ "$have_stamp" = "$want_stamp" ]; then
+        # Check that the installed files actually exist (no Nix GC between runs).
+        all_ok=1
+        for sp in ${lib.concatStringsSep " " (map (s: "\"${s}/${componentDirName}\"") shapeComponents)}; do
+          shape_name=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/BUILD.json')); print(d['shape'])" "$sp" 2>/dev/null || echo "unknown")
+          if [ ! -f "$comps/shapes/$shape_name/engine/${componentDirName}/engine-component.json" ]; then
+            all_ok=0
+            break
+          fi
+        done
+        if [ "$all_ok" -eq 1 ]; then
+          exit 0
+        fi
+      fi
+
+      # Need to install/refresh shape components.
+      mkdir -p "$comps/shapes"
+      chmod -R u+w "$comps/shapes" 2>/dev/null || true
+      # Remove all shape folders (keep .updates/ if present).
+      for sd in "$comps/shapes"/*; do
+        [ -d "$sd" ] || continue
+        rm -rf "$sd"
+      done
+      # Install each shape component.
+      for sc in ${lib.concatStringsSep " " (map (s: "${s}/${componentDirName}") shapeComponents)}; do
+        shape_name=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/BUILD.json')); print(d['shape'])" "$sc" 2>/dev/null || echo "unknown")
+        shape_dest="$comps/shapes/$shape_name/engine/${componentDirName}"
+        mkdir -p "$shape_dest"
+        # Nix-owned: drop old versions.
+        for old in "$comps/shapes/$shape_name/engine"/*; do
+          [ -d "$old" ] || continue
+          [ "$old" = "$shape_dest" ] && continue
+          rm -rf "$old"
+        done
+        rm -rf "$shape_dest"
+        cp -r "$sc" "$shape_dest"
+        chmod -R u+w "$shape_dest"
+        echo "strata: installed shape engine $shape_name" >&2
+      done
+      printf '%s\n' "$want_stamp" > "$shape_stamp"
     '';
   };
 
@@ -576,7 +646,8 @@ let
 in
 symlinkJoin {
   name = "strata-${version}";
-  paths = [ runtime strata strata-chat strata-server ];
+  paths = [ runtime strata strata-chat strata-server ]
+    ++ shapeComponents;
   # `runtimeShare` points at the runtime derivation only (no CUDA engine).
   # The flake's `strata-fail-closed` check runs ./config_patch.py against the
   # REAL strata_control/user_args.py through here.
