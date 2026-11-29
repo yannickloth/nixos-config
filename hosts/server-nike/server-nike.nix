@@ -12,15 +12,7 @@ with lib;
     # (see the file header for why).
     ../../hardware/nvidia_ampere.nix
 
-    # GPU-unlock: NVIDIA Ampere tensor-core unlock. The module loads in the
-    # initrd before nvidia (its name sorts first in the sorted initrd module
-    # set) so the speed selectors are open when the driver binds, and both
-    # 3060s are unlocked at boot. All wiring — initrd module + firmware,
-    # kernel params, suspend-resume notifier — lives in hardware/gpu-unlock.nix.
-    ../../hardware/gpu-unlock.nix
-    {
-      hardware.gpu-unlock.enable = true;
-    }
+
 
     # Shared family-host module set (IVP, see environments/family-host.nix):
     # the same chassis-independent family policy the portables get via
@@ -294,7 +286,6 @@ with lib;
   #   02:00.0 GA106, 10de:2504 — GeForce RTX 3060 Lite Hash Rate
   # Physical slot mapping (x8 slot = GA104 full-size, x16 slot = GA106
   # LHR shorter card): hardware-configuration.nix.
-  # Both are unlocked at boot by the gpu_unlock initrd module.
   hardware.nvidia = {
     # Both cards are Ampere sm_86 (GA104 + GA106 LHR).
     dynamicBoost.enable = false; # desktop card, no dynamic boost
@@ -307,32 +298,6 @@ with lib;
     };
     videoAcceleration = true;
   };
-
-  # Disable PCIe link power management (ASPM + port power management).
-  # On Xeon E5 v4 / X99 motherboards, the NVIDIA driver's link re-training
-  # sequence during CUDA context creation (strata-inkling --gpus 1,0)
-  # causes the X99 chipset to drop the PCIe link to Gen 1 (2.5 GB/s)
-  # instead of maintaining Gen 3 (~16 GB/s). This drops strata-inkling
-  # decode to 1.1 tok/s while a single-GPU Swift 1.5 config runs at 65 tok/s
-  # on identical hardware.
-  #
-  # The full chain:
-  #   1. gpu_unlock (packages/gpu-unlock/) — FLR in initrd, our patch
-  #      forces the link back to Gen 3 before NVIDIA binds.
-  #   2. strata-inkling — creates CUDA context on GPU 1; NVIDIA driver
-  #      triggers PCIe link re-training.
-  #   3. X99 chipset — does not handle the re-training correctly; the
-  #      link drops to Gen 1 and stays there.
-  #
-  # NVreg_EnablePCIeGen3=1 does NOT work (only changes the driver's
-  # internal state table, not the actual hardware link).
-  # setpci is cosmetic (fixes the register but not bandwidth, and the
-  # driver overwrites it on next retrain).
-  # The correct fix is disabling PCIe power management at the kernel level.
-  boot.kernelParams = [
-    "pcie_aspm=off"
-    "pcie_port_pm=off"
-  ];
 
   # The NVIDIA module adds the out-of-tree kernel modules to
   # `boot.extraModulePackages` itself when "nvidia" is in videoDrivers, so no
