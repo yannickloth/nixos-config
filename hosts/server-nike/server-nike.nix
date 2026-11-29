@@ -306,7 +306,15 @@ with lib;
       finegrained = false;
     };
     videoAcceleration = true;
+    # Force PCIe Gen 3 on all NVIDIA cards. Some X99 motherboards drop the
+    # PCIe link to Gen 1 after the FLR from gpu_unlock or during CUDA context
+    # creation on the second GPU; this keeps the link at Gen 3.
+    moduleParams.NVreg_EnablePCIeGen3 = 1;
   };
+
+  # Disable PCIe ASPM (Active State Power Management) — it triggers link
+  # re-negotiation that drops some X99 boards from Gen 3 to Gen 1.
+  boot.kernelParams = [ "pcie_aspm=off" ];
 
   # The NVIDIA module adds the out-of-tree kernel modules to
   # `boot.extraModulePackages` itself when "nvidia" is in videoDrivers, so no

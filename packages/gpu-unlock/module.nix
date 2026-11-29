@@ -37,6 +37,14 @@ stdenv.mkDerivation {
   # Upstream's Makefile runs exactly:
   #   make -C "$KDIR" M="$(CURDIR)" modules
   # with KDIR pointing at the kernel build tree.
+
+  # Patch: force PCIe link speed to Gen 3 after FLR.
+  # Some motherboards drop the link to Gen 1 when the FLR triggers
+  # re-negotiation; NVIDIA then binds on a crippled link. Writing the
+  # Gen-3 speed into PCIe_EXP_LNKCTL right after the FLR forces the
+  # link back up before the driver sees the card.
+  patches = [ ./pcie-gen3-fix.patch ];
+
   buildPhase = ''
     runHook preBuild
     make -C ${kernel.dev}/lib/modules/${kernel.modDirVersion}/build \

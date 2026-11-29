@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nicky <nicky@example.com>
+Date: Sun, 29 Nov 2026 13:10:00 +0100
+Subject: [PATCH] gpu_unlock: force PCIe link to Gen 3 after FLR
+
+Some motherboards drop the PCIe link to Gen 1 after an FLR instead of
+stepping up to the negotiated speed. Force the link back to Gen 3 so
+the stock NVIDIA driver binds on a fast link, not a crippled one.
+---
+ kernel/gpu_unlock/unlock_610.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/kernel/gpu_unlock/unlock_610.c b/kernel/gpu_unlock/unlock_610.c
+index 8849cd7..1e579f1 100644
+--- a/kernel/gpu_unlock/unlock_610.c
++++ b/kernel/gpu_unlock/unlock_610.c
+@@ -1508,6 +1508,19 @@ static int unlock_transaction_reset(struct unlock_transaction_work *work)
+ 	dev_dbg(&work->pdev->dev, "PCIe FLR returned: result=%d\n", ret);
+ 	if (ret)
+ 		return GU_RESULT(ret);
++	/* Some motherboards drop the PCIe link to Gen 1 after an FLR instead of
++	 * stepping up to the negotiated speed. Force the link back to Gen 3 so
++	 * the stock NVIDIA driver binds on a fast link, not a crippled one. */
++	{
++		u32 lnkctl;
++
++		if (!pcie_capability_read_dword(work->pdev, PCI_EXP_LNKCTL, &lnkctl)) {
++			lnkctl = (lnkctl & ~0xfu) | 3u; /* Gen3 */
++			pcie_capability_write_dword(work->pdev, PCI_EXP_LNKCTL, lnkctl);
++			dev_info(&work->pdev->dev,
++				 "gpu_unlock: forced PCIe link speed to Gen 3 after FLR\n");
++		}
++	}
+ 	/* The saved image predates BME. No transient restore with BME set. */
+ 	pci_restore_state(work->pdev);
+ 	if (diag_pci_dword(work, false, PCI_VENDOR_ID, &identity) ||
+--
+2.45.4
