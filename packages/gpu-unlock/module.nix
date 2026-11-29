@@ -5,6 +5,25 @@
 # is the gpu_unlock directory in the repo's kernel/gpu_unlock/ tree.
 #
 # See also: packages/gpu-unlock/firmware.nix (extracted firmware binaries)
+#
+# DEPENDENCIES — these host-level settings are required on Xeon E5 v4 / X99
+# systems when running strata with layer-split across dual RTX 3060s. The
+# chain of conditions:
+#
+#   1. gpu_unlock performs an FLR (Function Level Reset) in initrd to hand
+#      the card off to the NVIDIA driver. The FLR forces PCIe link re-negotiation.
+#      A patch in this module forces the link back to Gen 3 immediately.
+#
+#   2. strata-inkling (--gpus 1,0 --layer-split auto) creates a CUDA context
+#      on the second GPU. The NVIDIA driver probes the link for DMA/P2P setup.
+#
+#   3. Xeon E5 v4 PCIe root complex does not handle the NVIDIA probe sequence
+#      correctly. The link drops from Gen 3 to Gen 1 (2.5 GB/s vs ~16 GB/s).
+#      Strata/Inkling decode falls to 1.1 tok/s instead of 65 tok/s.
+#
+# The host config must have both of these in hardware.nvidia and
+# boot.kernelParams to prevent the drop. See hosts/server-nike/ for the
+# full comment explaining the chain.
 {
   lib,
   stdenv,
