@@ -1,4 +1,4 @@
-# GPU-unlock for server-nike (RTX 3060 GA104 + RTX 3060 LHR GA106L).
+# GPU-unlock for server-nike (RTX 3060 GA104 + RTX 3060 LHR GA106).
 #
 # NixOS packaging of https://github.com/Zagitta/gpu-unlock: the out-of-tree
 # kernel module unlocks the Ampere tensor-core speed selectors BEFORE the
@@ -6,9 +6,10 @@
 # The module was audited (Nov 2026): no backdoor, no host-side exploit, no
 # network/exec surface; all MMIO/DMA is confined to the target GPU's BAR0.
 #
-# Both GPUs are Ampere sm_86 and in the module's supported-card table:
-#   01:00.0 NVIDIA GeForce RTX 3060 (GA104)
-#   02:00.0 NVIDIA GeForce RTX 3060 Lite Hash Rate (GA106L)
+# Both GPUs are Ampere sm_86 and in the module's supported-card table
+# (per lspci on the machine):
+#   01:00.0 NVIDIA GeForce RTX 3060 (GA104, 10de:2487)
+#   02:00.0 NVIDIA GeForce RTX 3060 Lite Hash Rate (GA106, 10de:2504)
 #
 # HOW IT FITS TOGETHER
 #

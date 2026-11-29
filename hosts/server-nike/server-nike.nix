@@ -61,18 +61,6 @@ with lib;
       };
     }
 
-    # Pinned age host identity (services/host-age.nix): the keypair in
-    # ssh-keys/hosts/server-nike is pinned as the /etc/ssh host key (private key installed per
-    # secrets-structure/README.md) and audited against secrets.nix at build time, so a stale recipient set
-    # fails the build instead of locking the host out of its own logins.
-    ../../services/host-age.nix
-    {
-      services.hostAge = {
-        enable = true;
-        pubKey = ../../ssh-keys/hosts/server-nike.pub;
-      };
-    }
-
     # commonHm.hostName: home-manager modules cannot reach
     # config.networking.hostName, so the host name is passed explicitly. It
     # gates host-specific HM (Unsloth/Strata/Orca on the inference hosts).
@@ -301,12 +289,12 @@ with lib;
   # ../../hardware/nvidia_ampere.nix, which laptop-p16 imports as well.
 
   # Dell 5810: no discrete Intel iGPU on the Xeon, so no prime offload needed.
-  # Two NVIDIA RTX 3060 12GB cards (Ampere sm_86):
-  #   01:00.0 GA104 — full RTX 3060
-  #   02:00.0 GA106L — RTX 3060 Lite Hash Rate
+  # Two NVIDIA RTX 3060 12GB cards (Ampere sm_86), per lspci on the machine:
+  #   01:00.0 GA104, 10de:2487 — GeForce RTX 3060
+  #   02:00.0 GA106, 10de:2504 — GeForce RTX 3060 Lite Hash Rate
   # Both are unlocked at boot by the gpu_unlock initrd module.
   hardware.nvidia = {
-    # NVIDIA RTX 3060 12GB (Ampere GA106, compute capability 8.6)
+    # Both cards are Ampere sm_86 (GA104 + GA106 LHR).
     dynamicBoost.enable = false; # desktop card, no dynamic boost
     gsp.enable = true; # NVIDIA GPU System Processor — offloads low-level GPU mgmt
     modesetting.enable = true; # Required for the NVIDIA driver

@@ -77,9 +77,9 @@ stdenv.mkDerivation {
     mkdir -p $out/lib/firmware/gpu-unlock/610.43.03
 
     # Only the GA10x set is needed on the RTX 3060 cards (both GA104 and
-    # GA106L use the ga102 boot/booter assets + the single gsp_ga10x image —
-    # the same set the module's recipes.h maps to them). Everything else
-    # (GA100, AD102, TU102 families) is dropped.
+    # GA106 LHR use the ga102 boot/booter assets + the single gsp_ga10x
+    # image — the same set the module's recipes.h maps to them). Everything
+    # else (GA100, AD102, TU102 families) is dropped.
     mv -f $fwStaging/gsp_ga10x.bin           $out/lib/firmware/gpu-unlock/610.43.03/
     mv -f $fwStaging/gsp_boot_ga102.bin      $out/lib/firmware/gpu-unlock/610.43.03/
     mv -f $fwStaging/gsp_boot_desc_ga102.bin $out/lib/firmware/gpu-unlock/610.43.03/

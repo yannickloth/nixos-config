@@ -3,9 +3,9 @@
 #
 # Dell Precision Tower 5810 hardware (serial J35FZG2):
 # - CPU: 2× Xeon E5-2699C v4 (Broadwell-EP, dual-socket, 22C/44T total, 2.2 GHz)
-# - GPU: NVIDIA RTX 3060 12GB (Ampere sm_86), two cards:
-#   Slot 1: GA104 (01:00.0)
-#   Slot 2: GA106L (02:00.0, Lite Hash Rate)
+# - GPU: NVIDIA RTX 3060 12GB (Ampere sm_86), two cards, per lspci:
+#   Slot 1: GA104, 10de:2487 (01:00.0, GeForce RTX 3060)
+#   Slot 2: GA106, 10de:2504 (02:00.0, GeForce RTX 3060 Lite Hash Rate)
 #   PCIe 3.0 x16 — the former NVIDIA GT 730 (Kepler) in Slot 3 was removed
 # - RAM: DDR4 ECC Registered (Xeon platform)
 # - Storage:
@@ -128,7 +128,7 @@
       enable32Bit = true;
     };
     nvidia = {
-      # NVIDIA RTX 3060 12GB (Ampere GA106, compute capability 8.6)
+      # Both cards are Ampere sm_86 (GA104 01:00.0 + GA106 LHR 02:00.0).
       dynamicBoost.enable = false;
       gsp.enable = true;
       modesetting.enable = true;
@@ -141,9 +141,10 @@
         finegrained = false;
       };
       prime = {
-        # Single-GPU system: the RTX 3060 (Slot 1) is the only and display GPU.
-        # The former GT 730 (Slot 3) was removed, so there is no dual-GPU offload.
-        # Verified on the machine: 0000:01:00.0, 10de:2504 (GA106).
+        # No prime offload: the Xeon platform has no iGPU, so both dGPUs
+        # serve the display and CUDA stacks directly (verified on the
+        # machine: 01:00.0 = 10de:2487 GA104, 02:00.0 = 10de:2504 GA106
+        # LHR). Inert anyway — no prime.*.enable is set.
         nvidiaBusId = "PCI:1:0:0";
       };
       videoAcceleration = true;
