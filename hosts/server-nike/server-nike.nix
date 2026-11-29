@@ -306,62 +306,33 @@ with lib;
       finegrained = false;
     };
     videoAcceleration = true;
-    # Force PCIe Gen 3 on all NVIDIA cards. Without this, Strata/Inkling-2-Mini
-    # with layer-split on dual RTX 3060s drops to 1.1 tok/s while a single-GPU
-    # Swift 1.5 config runs at 65 tok/s — identical hardware, identical models.
-    #
-    # The full chain of conditions that creates the Gen 1 drop:
-    #
-    #   1. gpu_unlock (packages/gpu-unlock/) — loads in initrd, writes tensor
-    #      core speed selectors, then performs an FLR (Function Level Reset). The
-    #      FLR forces the PCIe link to re-negotiate. Our patch in module.nix
-    #      forces the link back to Gen 3 immediately, so the NVIDIA driver sees
-    #      it as Gen 3 on bind.
-    #
-    #   2. NVIDIA driver — when strata-inkling creates a CUDA context
-    #      (--gpus 1,0 --layer-split auto), the driver probes the link to set up
-    #      DMA, P2P, and bandwidth-aware expert streaming. On the Xeon E5 v4
-    #      X99 root complex, this probe triggers a link re-training that
-    #      consistently drops to Gen 1 (2.5 GB/s vs expected ~16 GB/s).
-    #
-    #   3. Xeon E5 v4 PCIe root complex — the Haswell-EP/Broadwell-EP chipset
-    #      does not handle the NVIDIA driver's probe sequence correctly. When
-    #      ASPM (Active State Power Management) is active, the link re-negotiates
-    #      and the X99 chipset's link training controller falls back to Gen 1 as
-    #      a conservative safety step per PCIe spec.
-    #
-    # NVreg_EnablePCIeGen3=1 tells the NVIDIA driver to hard-code Gen 3 in its
-    # internal state table instead of probing, preventing the fallback.
-    moduleParams.nvidia.NVreg_EnablePCIeGen3 = 1;
   };
 
-  # Disable PCIe ASPM (Active State Power Management). ASPM transitions
-  # trigger link re-negotiation, which on X99 boards consistently drops the
-  # GPU link from Gen 3 to Gen 1 when the NVIDIA driver is active. See the
-  # comment in hardware.nvidia.moduleParams above for the full chain.
-  boot.kernelParams = [ "pcie_aspm=off" ];
-
-  # Force PCIe Gen 3 on NVIDIA GPUs via a systemd service.
-  # NVreg_EnablePCIeGen3=1 does not actually change the hardware link speed —
-  # it only tells the NVIDIA driver's internal state table to report Gen 3.
-  # On some boards (especially Xeon E5 v4 / X99), the NVIDIA driver's probe
-  # sequence or CUDA context creation causes the PCIe link controller to
-  # actively re-negotiate and fall back to Gen 1. This service uses setpci
-  # to write Gen 3 directly to the PCIe Link Control register (LNKCTL) on
-  # both GPUs after the NVIDIA driver loads, forcing the hardware link up.
-  systemd.services.force-pcie-gen3 = {
-    description = "Force NVIDIA GPU PCIe link to Gen 3";
-    after = [ "nvidia-persistenced.service" "nvidia-drm-modeset.service" ];
-    requires = [ "nvidia-persistenced.service" ];
-    wantedBy = [ "multi-user.target" ];
-    serviceConfig = {
-      Type = "oneshot";
-      # PCI_EXP_LNKCTL is 16-bit. Target Link Speed bits (0-3): 0=Gen1, 1=Gen2, 2=Gen3.
-      # Link Width bits (4-7): 3=x8, 4=x16.
-      ExecStart = "/bin/sh -c '${pkgs.pciutils}/bin/setpci -s 0000:01:00.0 PCI_EXP_LNKCTL=0x0302 && ${pkgs.pciutils}/bin/setpci -s 0000:02:00.0 PCI_EXP_LNKCTL=0x0402'";
-      RemainAfterExit = true;
-    };
-  };
+  # Disable PCIe link power management (ASPM + port power management).
+  # On Xeon E5 v4 / X99 motherboards, the NVIDIA driver's link re-training
+  # sequence during CUDA context creation (strata-inkling --gpus 1,0)
+  # causes the X99 chipset to drop the PCIe link to Gen 1 (2.5 GB/s)
+  # instead of maintaining Gen 3 (~16 GB/s). This drops strata-inkling
+  # decode to 1.1 tok/s while a single-GPU Swift 1.5 config runs at 65 tok/s
+  # on identical hardware.
+  #
+  # The full chain:
+  #   1. gpu_unlock (packages/gpu-unlock/) — FLR in initrd, our patch
+  #      forces the link back to Gen 3 before NVIDIA binds.
+  #   2. strata-inkling — creates CUDA context on GPU 1; NVIDIA driver
+  #      triggers PCIe link re-training.
+  #   3. X99 chipset — does not handle the re-training correctly; the
+  #      link drops to Gen 1 and stays there.
+  #
+  # NVreg_EnablePCIeGen3=1 does NOT work (only changes the driver's
+  # internal state table, not the actual hardware link).
+  # setpci is cosmetic (fixes the register but not bandwidth, and the
+  # driver overwrites it on next retrain).
+  # The correct fix is disabling PCIe power management at the kernel level.
+  boot.kernelParams = [
+    "pcie_aspm=off"
+    "pcie_port_pm=off"
+  ];
 
   # The NVIDIA module adds the out-of-tree kernel modules to
   # `boot.extraModulePackages` itself when "nvidia" is in videoDrivers, so no
