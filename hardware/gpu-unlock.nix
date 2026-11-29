@@ -21,12 +21,17 @@
 #     modules tree that boot.extraModulePackages provides).
 #
 #   - That option is a SET of names (type attrNamesToTrue); the evaluated
-#     list is alphabetically sorted (lib.attrNames), and the initrd init
-#     script modprobes them in exactly that order, one by one, synchronously.
-#     "gpu_unlock" sorts before "nvidia", so the unlock (module_init runs to
-#     completion before modprobe returns) always finishes before the driver
-#     binds. This ordering rests on the module NAME sorting before "nvidia";
-#     a rename must keep that property.
+#     list is alphabetically sorted (lib.attrNames). This host's initrd is a
+#     systemd initrd (its /init is the systemd binary), so
+#     systemd-modules-load.service reads /etc/modules-load.d/nixos.conf —
+#     rendered from exactly that sorted list (nixos/modules/system/boot/
+#     systemd/initrd.nix) — and modprobes the entries one by one,
+#     synchronously, in file order. "gpu_unlock" sorts before "nvidia", so
+#     the unlock (module_init runs to completion before modprobe returns)
+#     always finishes before the driver binds. This ordering rests on the
+#     module NAME sorting before "nvidia"; a rename must keep that property.
+#     (A legacy stage-1 initrd would modprobe the same sorted list from its
+#     init script; the order holds either way.)
 #
 #   - boot.kernelModules keeps it listed for the main system as well. It is
 #     a no-op after the initrd load (module already present) and re-asserts
@@ -71,6 +76,9 @@
 #     not reboot, and the module stays loaded (it self-references).
 #   • Coherent DMA at boot is ~80 MiB per GA10x card (the GSP image),
 #     freed at unlock unwind unless failure retention triggers.
+#   • Suspend-to-disk (hibernate) is not covered: the power-off resets the
+#     selectors, and nothing re-unlocks them after a hibernate restore.
+#     Hibernation stays disabled on this host (systemd.sleep).
 { config, lib, pkgs, ... }:
 
 let
