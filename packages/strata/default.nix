@@ -317,7 +317,7 @@ let
 
       want="${component}"
       if [ "$(cat "$stamp" 2>/dev/null || true)" = "$want" ] && [ -f "$dest/engine-component.json" ]; then
-        exit 0
+        : # main engine is current; continue to shape component check below
       fi
 
       mkdir -p "$comps/engine"
