@@ -57,9 +57,8 @@ in
     #   q4_deep    deep Qwen4 (~28 GB VRAM) — fits 30 GB+ GPUs
     #
     # Hy4-Flash and Inkling-2-Mini are "custom shapes" — they use separate
-    # build systems (not geometry headers) and are not built by this package.
-    # Hy4-Flash stays feed-only. Inkling-2-Mini requires the Project Maya
-    # (maya-ik2) engine, which is a separate codebase.
+    # CMake builds (not geometry headers). Set `buildHy4` and `buildInkling`
+    # to true to include them.
     #
     # The actual model weights (the .strata or GGUF packs) are downloaded at
     # runtime by `strata launch` and live in the runtime directory — they are
@@ -77,18 +76,42 @@ in
       '';
     };
 
+    buildHy4 = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Build the Hy4-Flash shape engine (component: strata-hy4). The Hy4-Flash
+        engine is built from `engine/src/hy4flash/run/` with its own CMake
+        build. It is not a Qwen4 geometry header. When enabled, the engine
+        is installed into `components/shapes/hy4/engine/` alongside the
+        Qwen4 shapes.
+      '';
+    };
+
+    buildInkling = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Build the Inkling-2-Mini shape engine (component: strata-inkling).
+        The Inkling-2-Mini engine is built from `engine/src/inkling2/` with
+        its own CMake build. It is not a Qwen4 geometry header. When enabled,
+        the engine is installed into `components/shapes/inkling2/engine/`
+        alongside the Qwen4 shapes.
+      '';
+    };
+
     package = mkOption {
       type = types.package;
       default = pkgs.callPackage ./default.nix {
         # Build-time choices and the service's start behaviour. Every engine
         # knob (context window, KV format, rope, pcie fraction, ...) is a
         # `strata launch` answer in the run config, decided at runtime.
-        inherit (cfg) preloadEngine visionEncoder shapeEngines;
+        inherit (cfg) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling;
         # CachyOS needs the /usr/lib/libcuda shim; NixOS uses the driver runpath
         # (set by the standalone CachyOS flake / left false on NixOS).
         inherit (config.commonHm) isCachyOS;
       };
-      defaultText = literalExpression "pkgs.callPackage ./default.nix { inherit (config.strata) preloadEngine visionEncoder; inherit (config.commonHm) isCachyOS; }";
+      defaultText = literalExpression "pkgs.callPackage ./default.nix { inherit (config.strata) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling; inherit (config.commonHm) isCachyOS; }";
       description = "The Strata package providing the engine and the setup/start wrappers.";
     };
 

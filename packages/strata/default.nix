@@ -92,7 +92,9 @@
 , visionEncoder ? false
 , isCachyOS ? false
 , preloadEngine ? false
-, shapeEngines ? [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ]  # all geometry headers
+, shapeEngines ? [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ]  # all Qwen4 geometry headers
+, buildHy4 ? true       # build Hy4-Flash engine (custom shape)
+, buildInkling ? true   # build Inkling-2-Mini engine (custom shape)
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
@@ -148,6 +150,20 @@ let
       inherit shape strataSrc engineVersion cudaArch isCachyOS;
     }
   ) (lib.lists.length shapeEngines);
+
+  # Custom shape engines: Hy4-Flash and Inkling-2-Mini use separate CMake
+  # trees (engine/src/hy4flash/run/, engine/src/inkling2/) with their own
+  # entrypoint names (strata-hy4, strata-inkling). They are not geometry
+  # headers — they are self-contained CMake builds with vendored ZSTD.
+  customShapeComponents =
+    lib.optionals buildHy4 [ (callPackage ./hy4_engine.nix {
+      inherit strataSrc engineVersion cudaArch isCachyOS;
+    }) ]
+    ++ lib.optionals buildInkling [ (callPackage ./inkling_engine.nix {
+      inherit strataSrc engineVersion cudaArch isCachyOS;
+    }) ];
+
+  allShapeComponents = shapeComponents ++ customShapeComponents;
 
   # Runtime derivation: the Terminal tree as it is copied into STRATA_HOME.
   # This is the same layout upstream ships in the Terminal archive — a copy
@@ -328,12 +344,12 @@ let
       # all shapes are reinstalled.
       shape_stamp="$comps/.nix-shapes-stamp"
       have_stamp=$(cat "$shape_stamp" 2>/dev/null || true)
-      want_stamp="${lib.concatStringsSep "\\n" (map (s: "${s}/${componentDirName}") shapeComponents)}"
+      want_stamp="${lib.concatStringsSep "\\n" (map (s: "${s}/${componentDirName}") allShapeComponents)}"
 
       if [ "$have_stamp" = "$want_stamp" ]; then
         # Check that the installed files actually exist (no Nix GC between runs).
         all_ok=1
-        for sp in ${lib.concatStringsSep " " (map (s: "\"${s}/${componentDirName}\"") shapeComponents)}; do
+        for sp in ${lib.concatStringsSep " " (map (s: "\"${s}/${componentDirName}\"") allShapeComponents)}; do
           shape_name=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/BUILD.json')); print(d['shape'])" "$sp" 2>/dev/null || echo "unknown")
           if [ ! -f "$comps/shapes/$shape_name/engine/${componentDirName}/engine-component.json" ]; then
             all_ok=0
@@ -354,7 +370,7 @@ let
         rm -rf "$sd"
       done
       # Install each shape component.
-      for sc in ${lib.concatStringsSep " " (map (s: "${s}/${componentDirName}") shapeComponents)}; do
+      for sc in ${lib.concatStringsSep " " (map (s: "${s}/${componentDirName}") allShapeComponents)}; do
         shape_name=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/BUILD.json')); print(d['shape'])" "$sc" 2>/dev/null || echo "unknown")
         shape_dest="$comps/shapes/$shape_name/engine/${componentDirName}"
         mkdir -p "$shape_dest"
@@ -647,7 +663,7 @@ in
 symlinkJoin {
   name = "strata-${version}";
   paths = [ runtime strata strata-chat strata-server ]
-    ++ shapeComponents;
+    ++ allShapeComponents;
   # `runtimeShare` points at the runtime derivation only (no CUDA engine).
   # The flake's `strata-fail-closed` check runs ./config_patch.py against the
   # REAL strata_control/user_args.py through here.
