@@ -12,6 +12,16 @@ with lib;
     # (see the file header for why).
     ../../hardware/nvidia_ampere.nix
 
+    # GPU-unlock: NVIDIA Ampere tensor-core unlock. The module loads in the
+    # initrd before nvidia (its name sorts first in the sorted initrd module
+    # set) so the speed selectors are open when the driver binds, and both
+    # 3060s are unlocked at boot. All wiring — initrd module + firmware,
+    # kernel params, suspend-resume notifier — lives in hardware/gpu-unlock.nix.
+    ../../hardware/gpu-unlock.nix
+    {
+      hardware.gpu-unlock.enable = true;
+    }
+
     # Shared family-host module set (IVP, see environments/family-host.nix):
     # the same chassis-independent family policy the portables get via
     # family-laptop.nix — roles, KDE Plasma desktop stack, family services
@@ -291,8 +301,10 @@ with lib;
   # ../../hardware/nvidia_ampere.nix, which laptop-p16 imports as well.
 
   # Dell 5810: no discrete Intel iGPU on the Xeon, so no prime offload needed.
-  # The RTX 3060 (Ampere GA106, sm_86) is the only GPU. No power management on a
-  # server — keep it at full boost for inference workloads.
+  # Two NVIDIA RTX 3060 12GB cards (Ampere sm_86):
+  #   01:00.0 GA104 — full RTX 3060
+  #   02:00.0 GA106L — RTX 3060 Lite Hash Rate
+  # Both are unlocked at boot by the gpu_unlock initrd module.
   hardware.nvidia = {
     # NVIDIA RTX 3060 12GB (Ampere GA106, compute capability 8.6)
     dynamicBoost.enable = false; # desktop card, no dynamic boost

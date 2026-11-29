@@ -3,8 +3,10 @@
 #
 # Dell Precision Tower 5810 hardware (serial J35FZG2):
 # - CPU: 2× Xeon E5-2699C v4 (Broadwell-EP, dual-socket, 22C/44T total, 2.2 GHz)
-# - GPU: NVIDIA RTX 3060 12GB (Ampere GA106, sm_86) — PCIe 3.0 x16, Slot 1 (only GPU)
-#   - the former NVIDIA GT 730 (Kepler) in Slot 3 was removed
+# - GPU: NVIDIA RTX 3060 12GB (Ampere sm_86), two cards:
+#   Slot 1: GA104 (01:00.0)
+#   Slot 2: GA106L (02:00.0, Lite Hash Rate)
+#   PCIe 3.0 x16 — the former NVIDIA GT 730 (Kepler) in Slot 3 was removed
 # - RAM: DDR4 ECC Registered (Xeon platform)
 # - Storage:
 #   - sdb (1.8T): /boot (vfat), LUKS root (btrfs: /, /home, /nix subvolumes), LUKS swap

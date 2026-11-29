@@ -540,6 +540,18 @@
             kernel = pkgs.linuxKernel.kernels.linux_6_12;
             kernelModuleMakeFlags = pkgs.linuxKernel.packages.linux_6_12.kernelModuleMakeFlags;
           };
+          # gpu-unlock-firmware (packages/gpu-unlock/firmware.nix): GPU firmware
+          # binaries extracted from NVIDIA 610.43.03 artifacts. Only the four
+          # files needed by the GA10x family (GA104/6 = RTX 3060) are installed.
+          gpu-unlock-firmware = pkgs.callPackage ./packages/gpu-unlock/firmware.nix { };
+          # gpu-unlock-module (packages/gpu-unlock/module.nix): out-of-tree
+          # kernel module for NVIDIA Ampere pre-driver tensor-core unlock.
+          # Built against linux_6_12 here only for `nix build`; the system
+          # builds it against config.boot.kernelPackages.kernel.
+          gpu-unlock-module = pkgs.callPackage ./packages/gpu-unlock/module.nix {
+            kernel = pkgs.linuxKernel.kernels.linux_6_12;
+            kernelModuleMakeFlags = pkgs.linuxKernel.packages.linux_6_12.kernelModuleMakeFlags;
+          };
         };
 
       nixosConfigurations =
