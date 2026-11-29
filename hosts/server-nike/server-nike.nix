@@ -332,7 +332,7 @@ with lib;
     #
     # NVreg_EnablePCIeGen3=1 tells the NVIDIA driver to hard-code Gen 3 in its
     # internal state table instead of probing, preventing the fallback.
-    moduleParams.NVreg_EnablePCIeGen3 = 1;
+    moduleParams.nvidia.NVreg_EnablePCIeGen3 = 1;
   };
 
   # Disable PCIe ASPM (Active State Power Management). ASPM transitions
