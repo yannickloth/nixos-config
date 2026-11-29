@@ -341,6 +341,28 @@ with lib;
   # comment in hardware.nvidia.moduleParams above for the full chain.
   boot.kernelParams = [ "pcie_aspm=off" ];
 
+  # Force PCIe Gen 3 on NVIDIA GPUs via a systemd service.
+  # NVreg_EnablePCIeGen3=1 does not actually change the hardware link speed —
+  # it only tells the NVIDIA driver's internal state table to report Gen 3.
+  # On some boards (especially Xeon E5 v4 / X99), the NVIDIA driver's probe
+  # sequence or CUDA context creation causes the PCIe link controller to
+  # actively re-negotiate and fall back to Gen 1. This service uses setpci
+  # to write Gen 3 directly to the PCIe Link Control register (LNKCTL) on
+  # both GPUs after the NVIDIA driver loads, forcing the hardware link up.
+  systemd.services.force-pcie-gen3 = {
+    description = "Force NVIDIA GPU PCIe link to Gen 3";
+    after = [ "nvidia-persistenced.service" "nvidia-drm-modeset.service" ];
+    requires = [ "nvidia-persistenced.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      # PCI_EXP_LNKCTL is 16-bit. Target Link Speed bits (0-3): 0=Gen1, 1=Gen2, 2=Gen3.
+      # Link Width bits (4-7): 3=x8, 4=x16.
+      ExecStart = "/bin/sh -c '${pkgs.pciutils}/bin/setpci -s 0000:01:00.0 PCI_EXP_LNKCTL=0x0302 && ${pkgs.pciutils}/bin/setpci -s 0000:02:00.0 PCI_EXP_LNKCTL=0x0402'";
+      RemainAfterExit = true;
+    };
+  };
+
   # The NVIDIA module adds the out-of-tree kernel modules to
   # `boot.extraModulePackages` itself when "nvidia" is in videoDrivers, so no
   # host-level copy is needed here (a duplicate made the list contain the same
