@@ -73,6 +73,7 @@ let
     '';
 
     installPhase = ''
+      mkdir -p $out/bin
       cp build/strata-inkling $out/bin/strata-inkling
       chmod 755 $out/bin/strata-inkling
     '';

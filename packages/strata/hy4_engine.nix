@@ -74,6 +74,7 @@ let
     '';
 
     installPhase = ''
+      mkdir -p $out/bin
       cp build/strata-hy4 $out/bin/strata-hy4
       chmod 755 $out/bin/strata-hy4
     '';
