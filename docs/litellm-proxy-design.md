@@ -5,7 +5,7 @@
 One OpenAI-compatible endpoint for every agent on every host:
 
 ```
-http://server-nike.bee-blues.ts.net:4000/v1
+http://server-nike:4000/v1
 ```
 
 opencode, pi and any other client speak the same protocol and select a **rank
@@ -15,13 +15,16 @@ model (spelled like the upstream id), or an **unranked pay-as-you-go id**
 timeouts, cross-rank fallbacks and cost tracking.
 
 The proxy runs on **server-nike** and on **laptop-p16**, with the same config
-on both: each instance's loopback rows point at the Strata / Unsloth Studio
-engines running on its own host. laptop-p16's clients (opencode, pi, hermes)
-use the local instance on loopback (`http://127.0.0.1:4000/v1`), so its ranks
-keep resolving with no network at all. The other hosts (laptop-hera,
-laptop-xps, desktop-leto) are clients of the server-nike instance over
-Tailscale. Every proxy host exposes `tcp/4000` to the LAN and tailnet via
-`lib.privateNetRules`.
+on both. Each instance's loopback rows point at the Strata / Unsloth Studio
+engines that run on its own host. Both proxy hosts' clients (opencode, pi,
+hermes) use the local instance on loopback (`http://127.0.0.1:4000/v1`).
+**server-nike is the primary**: the laptop-p16 instance forwards every request
+to it first (see "Delegation and central logging"). server-nike then prices and
+counts the global AI use in one place. When server-nike is unreachable,
+laptop-p16 answers from its own deployments. The loopback endpoint keeps
+working. The other hosts (laptop-hera, laptop-xps, desktop-leto) are clients of
+the server-nike instance over Tailscale. Every proxy host exposes `tcp/4000` to
+the LAN and tailnet via `lib.privateNetRules`.
 
 The gateway is the primary path, not the only one. `users/opencode.nix` also
 defines one direct provider per backend (Z.ai Coding Plan, Kimi, DeepSeek,
@@ -33,11 +36,13 @@ client fails over across providers automatically (see "Client wiring").
 ## Topology
 
 ```
-opencode / pi / hermes ── laptop-p16 (NixOS): http://127.0.0.1:4000/v1
-                        └─ every other host:  http://server-nike.bee-blues.ts.net:4000/v1
+opencode / pi / hermes ── server-nike (NixOS): http://127.0.0.1:4000/v1
+                        ├─ laptop-p16 (NixOS): http://127.0.0.1:4000/v1
+                        └─ every other host:   http://server-nike:4000/v1
     │
     ▼
 LiteLLM proxy (server-nike and laptop-p16, loopback for local backends)
+    ├──→ server-nike proxy server-nike:4000          (laptop-p16 order-0 delegation)
     ├──→ PostgreSQL 18    127.0.0.1:5432              (admin UI, keys, spend)
     ├──→ Strata           127.0.0.1:8080/v1          (sergeant, second-lieutenant and warrant-officer fallback)
     ├──→ Unsloth Studio   127.0.0.1:8888/v1          (sergeant order-2 tier only)
@@ -48,6 +53,45 @@ LiteLLM proxy (server-nike and laptop-p16, loopback for local backends)
     ├──→ Kimi             api.kimi.com/coding/v1     (paid subscription, explicit)
     └──→ CheaperInference api.cheaperinference.com/v1 (paid, explicit)
 ```
+
+## Delegation and central logging
+
+server-nike is the primary instance. It is also the collector of record. The
+laptop-p16 instance forwards every model to server-nike. To do this it uses
+`delegateProxyBaseURL`: one extra `order: 0` deployment per model name. The
+primary then routes the request. The primary also writes the request to its
+PostgreSQL spend log. A delegated request is priced and counted once, on
+server-nike. The delegated row on laptop-p16 carries zero cost. The same
+usage is never counted twice. Delegation also raises `router_settings`'s
+`max_fallbacks` from 2 to 7. The order tiers use the fallback budget first.
+The cap must cover the whole walk: lieutenant tier 1, second-lieutenant tiers
+0 to 2, then warrant-officer tiers 0 to 2.
+
+When server-nike is unreachable, the `order: 0` deployment fails. The router
+then drops to the local deployments that follow it. Those rows are unchanged.
+They keep their own order tiers and their own failover. laptop-p16 continues to
+answer ranks, explicit ids and the unranked pool from its local Strata and
+Unsloth engines. It also answers from the cloud providers directly. That
+traffic is the only part the central spend log cannot see. It is also exactly
+the traffic that a primary outage produces.
+
+Two operational notes:
+
+- The delegation authenticates with `LITELLM_MASTER_KEY`, which
+  `derive-keys-env.py` (NixOS) and the home-manager derive script (CachyOS)
+  export from the shared secret on every proxy host. A rotation is picked up
+  without a rebuild. The primary therefore records the traffic under the shared
+  master key, not under a per-client key. Set the OpenAI `user` field in the
+  request body to keep per-client attribution.
+- The delegated row uses larger budgets than the primary's own rows
+  (`timeout: 900` against 600, `stream_timeout: 300` against 180). A legitimate
+  Strata lazy load on the primary is then never cut off here. One attempt only
+  (`num_retries: 0`) keeps an outage short. A failed primary normally fails
+  quickly: `NXDOMAIN` for the MagicDNS name, or `ECONNREFUSED`. Only a
+  black-holed route can hold the request until the stream budget expires. This
+  wait is the cost of a correct failover during a slow primary. Resolution
+  stays on MagicDNS and adds no static host entry. A down tailnet then fails
+  the name early. It does not hold a stale address.
 
 The proxy `After=` `user@1000.service` so it waits for the user manager,
 within which `strata.service` runs (same unit ordering on server-nike and
@@ -62,7 +106,7 @@ fallback, which answers when the resident Strata engine is absent. The direct
 `unsloth` provider in `users/opencode.nix` uses the same loopback URL, so a
 host with a local Studio reaches its own. From hosts without one, the
 server-nike Studio endpoint
-(`http://server-nike.bee-blues.ts.net:8888/v1`) carries the System One MCP
+(`http://server-nike:8888/v1`) carries the System One MCP
 and tools that need a Studio-native id.
 
 **Why the local tiers share one model.** server-nike cannot hold two different
@@ -265,7 +309,7 @@ The proxy unit sets `EnvironmentFile=/run/litellm-proxy.env`, so every
 references them through LiteLLM's `os.environ/VAR` resolver. No secret is ever
 written into the Nix store or into a second config file.
 
-The same secret entry under `http://server-nike.bee-blues.ts.net:4000/v1` is
+The same secret entry under `http://server-nike:4000/v1` is
 the master key. `setupOpenCodeKeys` materializes it as
 `~/.config/opencode/keys/litellm-proxy.key`; clients and gateway therefore
 always agree.
@@ -288,8 +332,9 @@ Rotating a key:
 ## Client wiring (`users/opencode.nix`)
 
 opencode and pi have the rank gateway as their primary provider (the example
-shows laptop-p16's loopback URL; every other host builds the server-nike
-Tailscale URL — see `proxyBaseURL` in `users/opencode.nix`):
+shows the loopback URL that server-nike and laptop-p16 build; every other host
+builds the server-nike Tailscale URL — see `proxyBaseURL` in
+`users/opencode.nix`):
 
 ```json
 {
@@ -401,7 +446,7 @@ downloads happen at runtime. The first proxy start applies the schema with
 ## Admin UI
 
 ```
-http://server-nike.bee-blues.ts.net:4000/ui/
+http://server-nike:4000/ui/
 ```
 
 Login with username `admin` and the proxy master key (the same value as
@@ -415,7 +460,7 @@ the exported HTML routes; `/ui/login.html` is not needed.
 Health and model list:
 
 ```sh
-KEY=$(sudo cat /etc/secrets/opencode-keys.env | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().split("=",1)[1])["http://server-nike.bee-blues.ts.net:4000/v1"])')
+KEY=$(sudo cat /etc/secrets/opencode-keys.env | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().split("=",1)[1])["http://server-nike:4000/v1"])')
 curl -s http://127.0.0.1:4000/health/liveliness
 curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:4000/v1/models
 ```

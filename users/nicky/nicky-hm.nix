@@ -136,8 +136,8 @@ in
   # custom_providers is upserted the same way: entries with our names are
   # replaced, every other entry (hermes' own, e.g. unsloth studio) survives.
   # The gateway URL is per-host (config.opencode.proxyBaseURL): the local
-  # proxy on NixOS laptop-p16, the server-nike gateway over Tailscale
-  # elsewhere — the same value opencode/pi point at.
+  # proxy on NixOS server-nike / laptop-p16, the server-nike gateway over
+  # Tailscale elsewhere — the same value opencode/pi point at.
   home.activation.writeHermesConfig = lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" "writeHermesEnv" ] ''
     # Bootstrap: create ~/.hermes/config.yaml if nothing else did (herdr's
     # `integration install hermes` usually does; on a fresh home the patch
@@ -211,7 +211,7 @@ in
     # secret URL -> env var name (both Z.AI spellings hold the same plan key;
     # see the mapping in users/opencode.nix).
     mapping = {
-        "http://server-nike.bee-blues.ts.net:4000/v1": "LITELLM_MASTER_KEY",
+        "http://server-nike:4000/v1": "LITELLM_MASTER_KEY",
         "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
         "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
         "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",
@@ -436,10 +436,11 @@ in
     # The Studio container reaches Strata through pasta's host loopback
     # (packages/unsloth-studio/container.nix, option hostLoopback), so requests
     # arrive with this Host header. Strata 403s anything but localhost otherwise
-    # (DNS-rebinding protection). The tailnet's MagicDNS domain covers access by
-    # name over Tailscale (<node>.bee-blues.ts.net); IP addresses and the host's
-    # own name pass the check without an entry.
-    allowedHosts = [ "host.containers.internal" "169.254.1.2" ".bee-blues.ts.net" ];
+    # (DNS-rebinding protection). On the tailnet, the MagicDNS domain covers
+    # access by name over Tailscale (<node>.bee-blues.ts.net); on the LAN,
+    # short hostnames resolve locally and also pass the check. IP addresses
+    # and the host's own name pass the check without an entry.
+    allowedHosts = [ "host.containers.internal" "169.254.1.2" ];
     beforeLoad = "${config.home.homeDirectory}/.local/bin/unsloth-studio-unload.sh";
     apiKey = "strata";
     # Force the service to serve this declarative config so the UI cannot
@@ -475,7 +476,12 @@ in
   # Enable the shared developer tools (neovim, vscode, direnv, etc.)
   # LiteLLM proxy: rank gateway on laptop-p16 only, CachyOS variant.
   # NixOS hosts (server-nike, future laptop-p16) use the system module.
+  # Forward to server-nike's proxy first (central spend log + metrics) and fall
+  # back to the local deployments when server-nike is unreachable.
   litellm-proxy.enable = isP16 && isCachyOS;
+  # Empty unless the service runs, so the helper's guard is only exercised on
+  # hosts that actually start the proxy.
+  litellm-proxy.delegateProxyBaseURL = if isP16 && isCachyOS then "http://server-nike:4000/v1" else "";
 
   commonHm.enableDeveloperTools = true;
 

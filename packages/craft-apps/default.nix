@@ -12,6 +12,9 @@
 #   $out/share/icons/hicolor/  — hicolor icon set at multiple sizes
 #   $out/share/metainfo/       — AppStream metainfo (flatpak store listings)
 #   $out/share/mime/packages/  — MIME type registration
+#   $out/share/{bash-completion,fish,zsh,man}/ — CLI shell completions and
+#                            man pages, when the app ships them (photocraft,
+#                            soundcraft, anicraft, cadcraft)
 #
 # Update one app: `nix-update --flake <pname>` bumps version + hash together.
 # Run it one app per invocation, never in a loop over several apps: with two
@@ -39,12 +42,15 @@
 # some Craft binaries (notably PhotoCraft) have internal startup logic that
 # breaks when they are launched through the dynamic linker as if they were a
 # shared object, causing every command-line argument to be misinterpreted.
-# GPU driver libraries are deliberately NOT in LD_LIBRARY_PATH: the Vulkan ICD
-# and EGL vendor dispatch resolve them through the system's own
-# /run/opengl-driver mechanisms, so the wrapper follows the host's driver. It
-# uses the system Vulkan drivers from /run/opengl-driver on NixOS
-# (provided by hardware.graphics.enable), or falls back to OpenGL/mesa
-# software rendering.
+# GPU driver libraries are deliberately NOT in LD_LIBRARY_PATH: the wrapper
+# resolves them per host OS at run time. On NixOS, the Vulkan ICD and EGL
+# vendor dispatch resolve through the system's /run/opengl-driver mechanisms
+# (hardware.graphics.enable), so the wrapper follows the host's driver. On
+# distros without that directory (laptop-p16 runs CachyOS + standalone
+# home-manager, users/flake.nix) the wrapper adds this closure's mesa Vulkan
+# ICDs and EGL vendor config to the search, keeping the distro's own driver
+# dirs so a vendor stack (e.g. NVIDIA under /usr/share) still works, with
+# mesa's lavapipe as the guaranteed software fallback.
 { pkgs
 ,
 }:
@@ -58,6 +64,16 @@ let
   # mesa/LLVM chain behind the OpenGL fallback (libgallium NEEDs libLLVM and
   # libstdc++, so both must be reachable even on GPU hosts, where the EGL
   # vendor dispatch loads mesa alongside the GPU vendor).
+  #
+  # No native font libraries here on purpose: the apps discover fonts without
+  # them. Font lookup parses /etc/fonts/fonts.conf in pure Rust (the
+  # fontconfig_parser crate reads the XML config; no libfontconfig dlopen),
+  # anicraft's fontdb scans /usr/share/fonts, /usr/local/share/fonts,
+  # ~/.local/share/fonts and ~/.fonts directly, and font files are parsed
+  # and shaped by the pure-Rust skrifa/read-fonts/harfrust stack, with
+  # epaint_default_fonts (Ubuntu Light, Hack) compiled in as fallback.
+  # NixOS's fonts.fontconfig module writes /etc/fonts/fonts.conf with the
+  # system font dirs, so the apps see the same fonts as every other app.
   runtimeLibs = with pkgs; [
     glibc
     alsa-lib
@@ -123,7 +139,10 @@ let
 
       # The tarball extracts into <pname>-<version>-linux-x86_64/ with a
       # conventional layout: bin/, share/applications/, share/icons/hicolor/,
-      # share/metainfo/, share/mime/packages/.
+      # share/metainfo/, share/mime/packages/, share/doc/<pname>/. Some apps
+      # add share/{bash-completion,fish,zsh,man}/ (CLI completions and man
+      # pages), share/thumbnailers/ and — pdfcraft only — share/pdfcraft/
+      # (OCR models); every copy below is guarded on existence.
 
       installPhase = ''
                 mkdir -p $out/bin $out/share/applications $out/share/icons/hicolor \
@@ -145,7 +164,36 @@ let
                   patchelf --set-interpreter ${glibc}/lib/ld-linux-x86-64.so.2 "$f.bin"
                   cat > "$f" <<EOF
         #!${stdenvNoCC.shell}
-        export LD_LIBRARY_PATH="${libraryPath}${"\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"}"
+        export LD_LIBRARY_PATH="${libraryPath}${"\\\${LD_LIBRARY_PATH:+:\\\$LD_LIBRARY_PATH}"}"
+        # GPU drivers: NixOS provides /run/opengl-driver, which the nixpkgs
+        # Vulkan loader and libglvnd search on their own. On distros without
+        # it (CachyOS + standalone home-manager), add this closure's mesa
+        # ICDs and EGL vendor config to the search, keeping the distro's own
+        # driver dirs so a vendor stack (e.g. NVIDIA) still works. The gate
+        # is run-time, so one derivation serves both OS layouts.
+        if [ ! -d /run/opengl-driver ]; then
+          craft_icds=""
+          for craft_icd in ${pkgs.mesa}/share/vulkan/icd.d/*.json; do
+            [ -e "\$craft_icd" ] || continue
+            if [ -n "\$craft_icds" ]; then
+              craft_icds="\$craft_icds:\$craft_icd"
+            else
+              craft_icds="\$craft_icd"
+            fi
+          done
+          if [ -n "\$VK_ADD_DRIVER_FILES" ]; then
+            VK_ADD_DRIVER_FILES="\$craft_icds:\$VK_ADD_DRIVER_FILES"
+          else
+            VK_ADD_DRIVER_FILES="\$craft_icds"
+          fi
+          export VK_ADD_DRIVER_FILES
+          if [ -n "\$__EGL_VENDOR_LIBRARY_DIRS" ]; then
+            __EGL_VENDOR_LIBRARY_DIRS="\$__EGL_VENDOR_LIBRARY_DIRS:${pkgs.mesa}/share/glvnd/egl_vendor.d:/usr/local/share/glvnd/egl_vendor.d:/usr/share/glvnd/egl_vendor.d"
+          else
+            __EGL_VENDOR_LIBRARY_DIRS="${pkgs.mesa}/share/glvnd/egl_vendor.d:/usr/local/share/glvnd/egl_vendor.d:/usr/share/glvnd/egl_vendor.d"
+          fi
+          export __EGL_VENDOR_LIBRARY_DIRS
+        fi
         exec "$f.bin" "\$@"
         EOF
                   chmod +x "$f"
@@ -155,10 +203,11 @@ let
                 # which the desktop environment has in PATH. No substitution needed.
                 cp share/applications/*.desktop $out/share/applications/
 
-                # Icons, metainfo (AppStream), MIME types — metainfo and MIME types
-                # are optional; craft-anything ships neither, so the copy loops
-                # guard on file existence to avoid "missing destination file operand"
-                # when the glob expands to nothing (failing under set -e).
+                # Icons, metainfo (AppStream), MIME types — MIME types are
+                # optional (craft-anything ships none), so the copy loops
+                # guard on file existence to avoid "missing destination file
+                # operand" when the glob expands to nothing (failing under
+                # set -e).
                 cp -r share/icons/hicolor/* $out/share/icons/hicolor/
                 for f in share/metainfo/*.xml; do
                   [ -e "$f" ] && cp "$f" $out/share/metainfo/
@@ -170,6 +219,27 @@ let
                   mkdir -p $out/share/thumbnailers
                   cp share/thumbnailers/* $out/share/thumbnailers/
                 fi
+                # App data directory: pdfcraft ships share/pdfcraft/models/
+                # (the OCR text-detection and text-recognition ONNX models,
+                # with their licence texts and ATTRIBUTION.txt). Without it
+                # pdfcraft's OCR has no models. Guarded, so apps without an
+                # app-specific data dir are unaffected.
+                if [ -d "share/${pname}" ]; then
+                  mkdir -p "$out/share/${pname}"
+                  cp -r "share/${pname}/." "$out/share/${pname}/"
+                fi
+                # Shell completions and man pages for the CLI: shipped by
+                # some apps only (photocraft, soundcraft, anicraft, cadcraft
+                # at the time of writing), each guarded on existence. The
+                # subtrees are standard FHS (bash-completion/completions/,
+                # fish/vendor_completions.d/, zsh/site-functions/, man/man1/),
+                # so a recursive copy preserves the layout.
+                for d in bash-completion fish zsh man; do
+                  if [ -d "share/$d" ]; then
+                    mkdir -p "$out/share/$d"
+                    cp -r "share/$d/." "$out/share/$d/"
+                  fi
+                done
                 if [ -d share/doc/${pname} ]; then
                   mkdir -p $out/share/doc/${pname}
                   cp -r share/doc/${pname}/* $out/share/doc/${pname}/
@@ -211,15 +281,15 @@ in
 
   filmcraft = mkCraftApp {
     pname = "filmcraft";
-    version = "0.20.1";
-    hash = "sha256-Pk/qPLjUc+aPGJoKh5K6RhYPq1B62rOriSAHP9QfJPo=";
+    version = "0.21.0";
+    hash = "sha256-QCP4yGTuK/m2YxnNW25xnmbF9JuJJyCueL9iJTr4050=";
     description = "Non-linear video editor (clean-room Premiere Pro reimplementation)";
   };
 
   lightcraft = mkCraftApp {
     pname = "lightcraft";
-    version = "0.21.1";
-    hash = "sha256-sSPeFpFYCaeeZLpO467p4c3tbvI7c3wG+Bzcfi8obWI=";
+    version = "0.22.0";
+    hash = "sha256-EDsxeAR752jSn4hhYwhgSjR0wwVXW9QvkiEDk58VJGw=";
     description = "Photo library and raw developer (clean-room Lightroom reimplementation)";
   };
 
@@ -232,22 +302,22 @@ in
 
   effectcraft = mkCraftApp {
     pname = "effectcraft";
-    version = "0.25.1";
-    hash = "sha256-byn/fgNZkJ/h2/b9PP2EMKA2I0m2EsXrLPyP7nueJ2A=";
+    version = "0.26.0";
+    hash = "sha256-0XYDXv1auwqLVeOHUEqpz3HQC0+9Vi0g9o+t9v7HN1c=";
     description = "Motion graphics and visual effects (clean-room After Effects reimplementation)";
   };
 
   anicraft = mkCraftApp {
     pname = "anicraft";
-    version = "0.2.1";
-    hash = "sha256-o6h5W9aupLS8XKDybCJqByMw04/pP07fVSY2Dr9xVv0=";
+    version = "0.3.0";
+    hash = "sha256-yDt4wSk783kgrv6L3KREPPHVP+xFBJmHL8f+UkPrEU0=";
     description = "2D vector animation: timeline, tweens, symbols, buttons and ActionScript (clean-room Adobe Animate reimplementation)";
   };
 
   designcraft = mkCraftApp {
     pname = "designcraft";
-    version = "0.21.1";
-    hash = "sha256-IR50ufXO5b/DzbRpg9C9sf29CRZL/YB/T/cHBpNdQK4=";
+    version = "0.22.0";
+    hash = "sha256-zvOVbLvU3xCHvIRSAOWeXEeGZqQLGCnUuWWS4Af9m6Y=";
     description = "Page layout and publishing (clean-room InDesign reimplementation)";
   };
 
@@ -274,36 +344,36 @@ in
 
   wordcraft = mkCraftApp {
     pname = "wordcraft";
-    version = "0.18.1";
-    hash = "sha256-MSoFfUbdgFl8EtzP0Ql84l7epAuqrrULy28BrBrrrbU=";
+    version = "0.19.1";
+    hash = "sha256-7I2MwrkgSsA9E4DOyRDe/fLohQ2T6bh9YYTq/vYZaLQ=";
     description = "Word processing (clean-room Microsoft Word reimplementation)";
   };
 
   soundcraft = mkCraftApp {
     pname = "soundcraft";
-    version = "0.20.1";
-    hash = "sha256-yu/PhcTxE4cX1ZLTHOW+B/L8phbsNtY/rGdgze++KKk=";
+    version = "0.21.0";
+    hash = "sha256-hlwAQwX4cE/FVouUoo229s5cKAmgo840oC9iwH/az5g=";
     description = "Digital audio workstation: recording, editing and mixing (clean-room Pro Tools reimplementation)";
   };
 
   deckcraft = mkCraftApp {
     pname = "deckcraft";
-    version = "0.18.1";
-    hash = "sha256-W659VWZjhiRBHvlo8lMqszWNwoCIQURYPkl8VjHbiiY=";
+    version = "0.20.0";
+    hash = "sha256-O6J2y5lLWYqiDfw9MqqjmgJd7qxZrquixVwSCwfZIMg=";
     description = "Presentations and slide shows (clean-room PowerPoint reimplementation)";
   };
 
   cadcraft = mkCraftApp {
     pname = "cadcraft";
-    version = "0.20.1";
-    hash = "sha256-V7bxtBtPPFQqgvEDIC7Rp3lEDl/40lwI72ar2hqMsbk=";
+    version = "0.21.0";
+    hash = "sha256-tjan5+WkF/PzQlFnATuEipgpuWHyE3JgNlSlUjUk3/Q=";
     description = "Computer-aided design and drafting (clean-room AutoCAD reimplementation)";
   };
 
   gridcraft = mkCraftApp {
     pname = "gridcraft";
-    version = "0.19.1";
-    hash = "sha256-jZe7otW7AP1p7VUGSFLB/ZFN5A1ezVXKAcjfgbgolG0=";
+    version = "0.20.0";
+    hash = "sha256-yZC7gRaNUDgqxRlLCcuT20zTeiHM1RfBkPVVf1cjMWU=";
     description = "Spreadsheets and data analysis (clean-room Excel reimplementation)";
   };
 

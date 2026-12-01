@@ -14,10 +14,11 @@
 # callers that want the model itself. The unranked pool is CheaperInference only
 # (plus glm-5.3-payg, the cash twin of the Coding Plan's glm-5.3). The proxy
 # runs on server-nike and on laptop-p16 (same config). A host uses the local
-# instance when it runs one (laptop-p16 on NixOS → http://127.0.0.1:4000/v1,
-# so its ranks keep resolving with no network at all), the server-nike
-# gateway over Tailscale everywhere else:
-# http://server-nike.bee-blues.ts.net:4000/v1.
+# instance when it runs one (server-nike and laptop-p16 →
+# http://127.0.0.1:4000/v1, so its ranks keep resolving with no network at
+# all, and the proxy does not depend on the Tailscale daemon state), the
+# server-nike gateway over Tailscale everywhere else:
+# http://server-nike:4000/v1.
 #
 # API keys are NOT stored here or in the nix store. They are read at runtime via
 # opencode's `{file:...}` substitution from per-key files that the
@@ -34,7 +35,7 @@
 # that overrides strata.apiKey must update these literals too.
 #
 # Backends behind the proxy (the proxy config is the source of truth):
-#   strata      http://laptop-p16.bee-blues.ts.net:8080/v1   (Strata on
+#   strata      http://laptop-p16:8080/v1   (Strata on
 #                  laptop-p16, and :8080 on server-nike for the local tiers;
 #                  key: the literal `strata` (the STRATA_API_KEY default); the
 #                  engine's served window is 262144 — `--max-context`
@@ -71,17 +72,20 @@ let
   # from every host over Tailscale, so the proxy provider is not gated by this).
   hasLocalInference = hn == "laptop-p16" || hn == "server-nike";
 
-  # The proxy gateway this host's opencode/pi talk to. laptop-p16 runs its own
-  # litellm-proxy instance (services/litellm-proxy.nix, same config as
-  # server-nike) on NixOS, so its clients use the local proxy and the rank
-  # names keep resolving with no network at all (Strata answers on loopback).
-  # CachyOS on laptop-p16 now runs the same proxy via home-manager
-  # (packages/litellm-proxy/home.nix), so it also uses the local gateway.
+  # The proxy gateway this host's opencode/pi/hermes talk to. server-nike and
+  # laptop-p16 each run their own litellm-proxy instance
+  # (services/litellm-proxy.nix). server-nike is the primary. laptop-p16's
+  # instance forwards every model to server-nike first and falls back to its
+  # local deployments when server-nike is unreachable, so its loopback
+  # endpoint still answers during a Tailscale outage, one failover step later.
+  # CachyOS on laptop-p16 runs the same proxy via home-manager
+  # (packages/litellm-proxy/home.nix). Every other host reaches the server-nike
+  # instance over Tailscale.
   proxyBaseURL =
-    if hn == "laptop-p16" then
+    if hn == "laptop-p16" || hn == "server-nike" then
       "http://127.0.0.1:4000/v1"
     else
-      "http://server-nike.bee-blues.ts.net:4000/v1";
+      "http://server-nike:4000/v1";
 
   # Unsloth Studio on this host (every family host runs one per user; the
   # inference hosts run nicky's). Local loopback: Studio's keyless-localhost
@@ -98,7 +102,7 @@ let
     if hn == "laptop-p16" && ! config.commonHm.isCachyOS then
       "http://127.0.0.1:8888/mcp/decisions/"
     else
-      "http://server-nike.bee-blues.ts.net:8888/mcp/decisions/";
+      "http://server-nike:8888/mcp/decisions/";
 
   # ---------------------------------------------------------------------------
   # ArtCraft "Crafting Apps" MCP servers (packages/craft-apps).
@@ -731,7 +735,7 @@ let
     strata-nike = {
       package = "aisdk:@ai-sdk/openai-compatible";
       settings = {
-        baseURL = "http://server-nike.bee-blues.ts.net:8080/v1";
+        baseURL = "http://server-nike:8080/v1";
         apiKey = "strata";
       };
       models = strataModels;
@@ -739,7 +743,7 @@ let
     strata-p16 = {
       package = "aisdk:@ai-sdk/openai-compatible";
       settings = {
-        baseURL = "http://laptop-p16.bee-blues.ts.net:8080/v1";
+        baseURL = "http://laptop-p16:8080/v1";
         apiKey = "strata";
       };
       models = strataModels;
@@ -830,9 +834,9 @@ in
         Base URL of the LiteLLM rank gateway this host's agents talk to: the
         `proxy` provider in opencode.json / models.json, and the hermes
         custom_providers entry the writeHermesConfig activations generate.
-        Default: the local proxy when this host runs one (laptop-p16 on NixOS,
-        http://127.0.0.1:4000/v1), the server-nike gateway over Tailscale
-        everywhere else.
+        Default: the local proxy when this host runs one (server-nike and
+        laptop-p16 on NixOS, http://127.0.0.1:4000/v1), the server-nike
+        gateway over Tailscale everywhere else.
       '';
     };
   };
@@ -1083,11 +1087,11 @@ in
           # lookup key, never the URL opencode requests.
           "https://api.z.ai/api/paas/v4/": "zai.key",
           "https://api.z.ai/api/coding/paas/v4": "zai.key",
-          "http://server-nike.bee-blues.ts.net:8888/v1": "unsloth.key",
+          "http://server-nike:8888/v1": "unsloth.key",
           "https://api.cheaperinference.com/v1": "cheaperinference.key",
           # LiteLLM proxy master key (also used by services/litellm-proxy.nix).
-          "http://server-nike.bee-blues.ts.net:4000/v1": "litellm-proxy.key",
-          # local proxy (laptop-p16, both CachyOS and NixOS).
+          "http://server-nike:4000/v1": "litellm-proxy.key",
+          # local proxy (server-nike and laptop-p16, both CachyOS and NixOS).
           # Same master key value regardless of host.
           "http://127.0.0.1:4000/v1": "litellm-proxy.key",
       }

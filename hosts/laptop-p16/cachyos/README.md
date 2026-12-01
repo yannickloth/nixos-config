@@ -55,7 +55,7 @@ which of the two is in use.
 ## nix-serve cache (nicky user service)
 
 The peer Nix cache the other laptops substitute from (`roles/nix.nix` lists
-`http://laptop-p16.bee-blues.ts.net:5000/`) is a **nicky user service**
+`http://laptop-p16:5000/`) is a **nicky user service**
 managed by the standalone home-manager deployment (`users/nix-serve.nix`);
 the NixOS `services/nix-serve.nix` system unit does not apply on CachyOS. It
 starts at login and keeps running after logout because the orca-server
@@ -76,7 +76,7 @@ home-manager switch --flake ~/code/nixos-config/users#nicky
 systemctl --user status nix-serve
 curl -s http://127.0.0.1:5000/nix-cache-info
 # from a peer laptop (xps/hera):
-curl -s http://laptop-p16.bee-blues.ts.net:5000/nix-cache-info
+curl -s http://laptop-p16:5000/nix-cache-info
 ```
 
 ## /data automount (`automount-data.sh`)

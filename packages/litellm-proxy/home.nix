@@ -27,8 +27,7 @@ let
   '';
 
   # Derives /tmp/litellm-proxy.env from the shared opencode-keys secret.
-  # Writes: all LITELLM_* keys + LITELLM_MASTER_KEY (which the NixOS
-  # derive-keys-env.py forgot to include).
+  # Writes: all LITELLM_* keys, including LITELLM_MASTER_KEY.
   # Uses pkgs.writeText (not writeShellApplication) so the Python code
   # stays in a .py file and is invoked with python3 — avoiding the bash
   # wrapper mangling Python f-string syntax like {var}.
@@ -58,8 +57,8 @@ let
 
     # env var -> base URL under which the key is stored in the secret
     mapping = {
-        "LITELLM_MASTER_KEY": "http://server-nike.bee-blues.ts.net:4000/v1",
-        "LITELLM_UNSLOTH_API_KEY": "http://server-nike.bee-blues.ts.net:8888/v1",
+        "LITELLM_MASTER_KEY": "http://server-nike:4000/v1",
+        "LITELLM_UNSLOTH_API_KEY": "http://server-nike:8888/v1",
         "LITELLM_HETZNER_API_KEY": "https://inference.hetzner.com/api/v1",
         "LITELLM_DEEPSEEK_API_KEY": "https://api.deepseek.com",
         "LITELLM_ZAI_API_KEY": "https://api.z.ai/api/paas/v4/",
@@ -314,6 +313,7 @@ let
       # Captain (OF-2) — DeepSeek V4.1 Flash
       - model_name: "captain"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-flash
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -325,6 +325,7 @@ let
           supports_vision: false
       - model_name: "captain-v"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-flash
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -527,6 +528,7 @@ let
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           reasoning_effort: high
           timeout: 600
@@ -544,6 +546,7 @@ let
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           reasoning_effort: high
           timeout: 600
@@ -565,6 +568,7 @@ let
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           reasoning_effort: high
           timeout: 600
@@ -580,6 +584,7 @@ let
         litellm_params:
           model: openai/k3
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -594,6 +599,7 @@ let
         litellm_params:
           model: openai/k3-256k
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -608,6 +614,7 @@ let
         litellm_params:
           model: openai/kimi-for-coding
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -624,6 +631,7 @@ let
         litellm_params:
           model: openai/glm-5.3
           api_base: https://api.z.ai/api/coding/paas/v4
+          order: 1
           api_key: os.environ/LITELLM_ZAI_API_KEY
           reasoning_effort: max
           timeout: 600
@@ -639,6 +647,7 @@ let
         litellm_params:
           model: openai/glm-5.3-flash
           api_base: https://api.z.ai/api/coding/paas/v4
+          order: 1
           api_key: os.environ/LITELLM_ZAI_API_KEY
           reasoning_effort: max
           timeout: 600
@@ -654,6 +663,7 @@ let
         litellm_params:
           model: openai/glm-5-turbo
           api_base: https://api.z.ai/api/coding/paas/v4
+          order: 1
           api_key: os.environ/LITELLM_ZAI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -668,6 +678,7 @@ let
       # DeepSeek API (pay-per-token)
       - model_name: "deepseek-flash"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-flash
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -678,6 +689,7 @@ let
 
       - model_name: "deepseek-v4-pro"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-v4-pro
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -692,6 +704,7 @@ let
         litellm_params:
           model: openai/Qwen/Qwen3.6-35B-A3B
           api_base: https://inference.hetzner.com/v1
+          order: 1
           api_key: os.environ/LITELLM_HETZNER_API_KEY
           timeout: 300
           stream_timeout: 60
@@ -707,6 +720,7 @@ let
         litellm_params:
           model: openai/Qwen/Qwen3.6-35B-A3B-FP8
           api_base: https://inference.hetzner.com/v1
+          order: 1
           api_key: os.environ/LITELLM_HETZNER_API_KEY
           timeout: 300
           stream_timeout: 60
@@ -722,6 +736,7 @@ let
         litellm_params:
           model: openai/Qwen/Qwen3.8-27B
           api_base: https://inference.hetzner.com/v1
+          order: 1
           api_key: os.environ/LITELLM_HETZNER_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -737,6 +752,7 @@ let
         litellm_params:
           model: openai/Qwen3.8-27B
           api_base: https://inference.hetzner.com/v1
+          order: 1
           api_key: os.environ/LITELLM_HETZNER_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -755,6 +771,7 @@ let
         litellm_params:
           model: openai/deepseek-v4.1-flash
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -768,6 +785,7 @@ let
         litellm_params:
           model: openai/gpt-5.6-luna
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -780,6 +798,7 @@ let
         litellm_params:
           model: openai/claude-sonnet-5.5
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -793,6 +812,7 @@ let
         litellm_params:
           model: openai/claude-opus-5.5
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -806,6 +826,7 @@ let
         litellm_params:
           model: openai/glm-5.3
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -842,6 +863,23 @@ let
       master_key: os.environ/LITELLM_MASTER_KEY
   '';
 
+  # ---------------------------------------------------------------------------
+  # Primary-proxy delegation — shared with services/litellm-proxy.nix through
+  # lib/litellm-delegation.nix (unit-tested in tests/unit.nix).
+  #
+  # CachyOS on laptop-p16 sets delegateProxyBaseURL to server-nike's proxy, so
+  # that instance forwards every model to the primary first and falls back to
+  # the local deployments (unchanged failover) only when the primary is
+  # unreachable.
+  # ---------------------------------------------------------------------------
+  delegation = import ../../lib/litellm-delegation.nix;
+
+  configText = delegation.apply {
+    inherit proxyConfig;
+    delegateProxyBaseURL = cfg.delegateProxyBaseURL;
+    hostName = config.commonHm.hostName;
+  };
+
 in
 {
   options.litellm-proxy = {
@@ -850,6 +888,21 @@ in
       type = lib.types.port;
       default = 4000;
       description = "TCP port the proxy listens on.";
+    };
+    delegateProxyBaseURL = lib.mkOption {
+      # Reject values that would loop (this host's own loopback) or that lack
+      # the /v1 suffix the OpenAI SDK needs.
+      type = lib.types.addCheck lib.types.str delegation.validBaseURL;
+      default = "";
+      example = "http://server-nike:4000/v1";
+      description = ''
+        Base URL of the primary LiteLLM proxy this instance forwards to before
+        serving a request itself. When set, every model gets one extra order-0
+        deployment that calls this URL with the master key; the local
+        deployments stay as the fallback when the primary is unreachable. Empty
+        means no delegation. CachyOS on laptop-p16 sets
+        http://server-nike:4000/v1.
+      '';
     };
   };
 
@@ -904,7 +957,7 @@ in
       Service = {
         Type = "simple";
         ExecStart =
-          "${pkgs.litellm}/bin/litellm --config ${pkgs.writeText "litellm-config.yaml" proxyConfig} "
+          "${pkgs.litellm}/bin/litellm --config ${pkgs.writeText "litellm-config.yaml" configText} "
           + "--host 0.0.0.0 --port ${toString cfg.port}";
         EnvironmentFile = "/tmp/litellm-proxy.env";
         Environment = [

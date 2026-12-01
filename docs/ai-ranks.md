@@ -188,7 +188,7 @@ Every deployment behind a `-v` name (or carrying `attachment = true`) must actua
     idat = zlib.compress(b'\x00\xff\x00\x00')
     png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', idat) + chunk(b'IEND', b'')
     print(base64.b64encode(png).decode())")
-    curl -s http://server-nike.bee-blues.ts.net:4000/v1/chat/completions \
+    curl -s http://server-nike:4000/v1/chat/completions \
       -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
       -d "{\"model\":\"k3\",\"max_tokens\":20,\"messages\":[{\"role\":\"user\",\"content\":[
             {\"type\":\"text\",\"text\":\"What color is this image? One word.\"},

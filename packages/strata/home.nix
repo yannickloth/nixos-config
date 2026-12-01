@@ -208,8 +208,8 @@ in
         phone on the LAN or a tailnet peer. Note the server's Host-header
         check (DNS-rebinding protection): beyond loopback it answers to its
         own name and LAN addresses automatically, and IP-address Host headers
-        always pass, but a MagicDNS name (`.bee-blues.ts.net`) needs an
-        `allowedHosts` entry.
+        always pass, but a MagicDNS name (`.bee-blues.ts.net`) or a non-local
+        short hostname needs an `allowedHosts` entry.
       '';
       example = "0.0.0.0";
     };

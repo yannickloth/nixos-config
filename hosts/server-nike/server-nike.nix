@@ -274,7 +274,9 @@ with lib;
 
   # LiteLLM proxy: the rank gateway all hosts' opencode/pi point at (see
   # services/litellm-proxy.nix for the config and docs/litellm-proxy-design.md
-  # for the design).
+  # for the design). This host is the primary: it does not delegate
+  # (delegateProxyBaseURL stays empty), so it is where the global spend log and
+  # the latency metrics are collected.
   services.litellm-proxy.enable = true;
 
   # videoDrivers, the kernel and the driver package come from

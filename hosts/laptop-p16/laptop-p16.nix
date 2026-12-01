@@ -26,8 +26,9 @@ with lib;
     ../../apps/wine.nix
 
     # LiteLLM rank gateway (services/litellm-proxy.nix): the same proxy
-    # server-nike runs, so this host's opencode/pi use the local gateway on
-    # loopback and their ranks keep resolving with no network at all.
+    # server-nike runs. This host's opencode/pi use the local gateway on
+    # loopback; that proxy delegates to server-nike first and falls back to the
+    # local deployments when server-nike is unreachable.
     ../../services/litellm-proxy.nix
 
     # Proprietary NVIDIA driver, kernel and driver from one evaluation. The same
@@ -180,4 +181,8 @@ with lib;
   # services/litellm-proxy.nix for the config and docs/litellm-proxy-design.md
   # for the design).
   services.litellm-proxy.enable = true;
+  # This host is not the primary: forward to server-nike's proxy first, so it
+  # logs and prices the global AI use, and fall back to the local deployments
+  # (unchanged failover) when server-nike is unreachable.
+  services.litellm-proxy.delegateProxyBaseURL = "http://server-nike:4000/v1";
 }

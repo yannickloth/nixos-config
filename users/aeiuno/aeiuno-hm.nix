@@ -65,8 +65,9 @@
   orca.enable = true;
 
   # hermes-agent: route through the LiteLLM rank gateway (per-host gateway URL:
-  # the local proxy on NixOS laptop-p16, the server-nike gateway elsewhere —
-  # the same value opencode/pi use, config.opencode.proxyBaseURL). Same pattern
+  # the local proxy on NixOS server-nike / laptop-p16, the server-nike gateway
+  # elsewhere — the same value opencode/pi use, config.opencode.proxyBaseURL).
+  # Same pattern
   # as nicky's config (see nicky-hm.nix). The custom_providers entries and
   # writeHermesEnv ensure hermes can authenticate the proxy
   # (LITELLM_MASTER_KEY) and the two subscription backends (ZAI, Kimi).
@@ -132,7 +133,7 @@
     envfile = next((p for p in candidates if p and os.path.exists(p)), None)
     env_path = os.path.join(home, ".hermes", ".env")
     mapping = {
-        "http://server-nike.bee-blues.ts.net:4000/v1": "LITELLM_MASTER_KEY",
+        "http://server-nike:4000/v1": "LITELLM_MASTER_KEY",
         "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
         "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
         "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",

@@ -6,7 +6,7 @@
 # only — the same always-on pattern as the orca runtime server on p16 (whose
 # activation also enables lingering, so this unit keeps running after logout).
 #
-# Peers already list http://laptop-p16.bee-blues.ts.net:5000/ as a substituter
+# Peers already list http://laptop-p16:5000/ as a substituter
 # and trust laptop-p16-cache-1 (roles/nix.nix), so only the server is missing
 # on the CachyOS install.
 #

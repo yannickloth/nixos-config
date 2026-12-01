@@ -116,8 +116,9 @@ in
   };
 
   # hermes-agent: route through the LiteLLM rank gateway (per-host gateway URL:
-  # the local proxy on NixOS laptop-p16, the server-nike gateway elsewhere —
-  # the same value opencode/pi use, config.opencode.proxyBaseURL). Same pattern
+  # the local proxy on NixOS server-nike / laptop-p16, the server-nike gateway
+  # elsewhere — the same value opencode/pi use, config.opencode.proxyBaseURL).
+  # Same pattern
   # as aeiuno/nicky but without the orca-status plugin (kids don't need the
   # runtime status plugin). Overlay-gated like the rest of the AI block.
   home.activation.writeHermesConfig =
@@ -178,7 +179,7 @@ in
     envfile = next((p for p in candidates if p and os.path.exists(p)), None)
     env_path = os.path.join(home, ".hermes", ".env")
     mapping = {
-        "http://server-nike.bee-blues.ts.net:4000/v1": "LITELLM_MASTER_KEY",
+        "http://server-nike:4000/v1": "LITELLM_MASTER_KEY",
         "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
         "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
         "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",

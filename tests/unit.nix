@@ -2,6 +2,7 @@
 # Run with: nix-unit tests/unit.nix   (or `nix flake check`)
 let
   helpers = import ../lib;
+  delegation = import ../lib/litellm-delegation.nix;
   # Minimal stand-ins for the NixOS `users.users` attrset.
   users = {
     alice = { uid = 1000; home = "/home/alice"; };
@@ -136,6 +137,76 @@ in
         keys = [ { user = "alice"; home = "/home/alice"; secret = "/run/agenix/ssh-user-alice"; } ];
       }
     ) != null;
+    expected = true;
+  };
+
+  # LiteLLM proxy delegation (lib/litellm-delegation.nix).
+  testDelegationDisabled = {
+    expr = delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n";
+      delegateProxyBaseURL = "";
+    };
+    expected = "model_list:\n  - model_name: \"a\"\n";
+  };
+
+  testDelegationPerModel = {
+    expr =
+      let
+        out = delegation.apply {
+          proxyConfig = "model_list:\n  - model_name: \"a\"\n  - model_name: \"b\"\n  max_fallbacks: 2\n";
+          delegateProxyBaseURL = "http://server-nike:4000/v1";
+        };
+        count = sep: s: builtins.length (builtins.filter builtins.isString (builtins.split sep s)) - 1;
+      in
+      [
+        (count "order: 0" out)
+        (count "max_fallbacks: 7" out)
+        (count "api_base: http://server-nike:4000/v1" out)
+      ];
+    expected = [
+      2
+      1
+      2
+    ];
+  };
+
+  # An unquoted model name would silently lose its rank; the guard must throw.
+  testDelegationGuard = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: a\n  max_fallbacks: 2\n";
+      delegateProxyBaseURL = "http://server-nike:4000/v1";
+    })).success;
+    expected = true;
+  };
+
+  testDelegationBaseURL = {
+    expr = map delegation.validBaseURL [
+      "http://server-nike:4000/v1"
+      "https://server-nike:4000/v1"
+      "http://127.0.0.1:4000/v1"
+      "http://127.1.2.3:4000/v1"
+      "http://[::1]:4000/v1"
+      "http://server-nike:4000"
+      ""
+    ];
+    expected = [
+      true
+      true
+      false
+      false
+      false
+      false
+      true
+    ];
+  };
+
+  # Delegating to this host would recurse through the same model group.
+  testDelegationSelfHost = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: 2\n";
+      delegateProxyBaseURL = "http://laptop-p16:4000/v1";
+      hostName = "laptop-p16";
+    })).success;
     expected = true;
   };
 }
