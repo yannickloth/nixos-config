@@ -161,10 +161,17 @@ rec {
   # The config the proxy actually runs: the input unchanged on the primary
   # (empty base URL), otherwise with the delegation deployments prepended.
   apply = { proxyConfig, delegateProxyBaseURL, hostName ? "" }:
+    # Defence in depth: the option type already checks this, so a direct
+    # caller of the helper cannot splice a malformed URL into the config.
+    assert delegateProxyBaseURL == "" || validBaseURL delegateProxyBaseURL;
     assert delegateProxyBaseURL == ""
       || (parsesCompletely proxyConfig && builtins.length (maxFallbacksLines proxyConfig) == 1);
-    # The self-host compare is case-sensitive, like DNS.
+    # The self-host compare is case-sensitive, like DNS, and a trailing dot
+    # would hide the host name.
     assert delegateProxyBaseURL == "" || hostName == "" || builtins.match ".*[A-Z].*" hostName == null;
+    assert delegateProxyBaseURL == ""
+      || hostName == ""
+      || builtins.substring (builtins.stringLength hostName - 1) 1 hostName != ".";
     assert delegateProxyBaseURL == ""
       || hostName == ""
       || !(selfHost delegateProxyBaseURL hostName);

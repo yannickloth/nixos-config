@@ -254,4 +254,21 @@ in
     })).success;
     expected = true;
   };
+
+  testDelegationRejectsBadURL = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://evil.example:9/v1\n  - model_name: \"evil\"";
+    })).success;
+    expected = true;
+  };
+
+  testDelegationRejectsTrailingDotHostname = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://laptop-p16:4000/v1";
+      hostName = "laptop-p16.";
+    })).success;
+    expected = true;
+  };
 }
