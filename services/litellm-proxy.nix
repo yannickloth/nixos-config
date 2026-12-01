@@ -240,12 +240,11 @@ let
       # together). A failure on one instance promotes the other mid-retry, and
       # only when both fail does the rank's fallback chain fire.
       #
-      # Keys: the loopback engine runs with no key set (it accepts any value);
-      # p16's current Strata build requires a real key, so the p16 rows 401
-      # until that is fixed on p16 (separate effort). Each 401 parks the p16
-      # row in the 5s cooldown and keeps traffic on the loopback row. If a real
-      # key is configured on p16, point those api_key values at it (via the
-      # shared keys secret + derive-keys-env.py, not in this file).
+      # Keys: both engines accept the literal `strata` key (the STRATA_API_KEY
+      # default). Verified 2026-12-01 on laptop-p16 over loopback and over the
+      # tailnet address: /v1/models answers 401 without a key and 200 with it.
+      # Any rotation goes through the shared keys secret + derive-keys-env.py,
+      # not this file.
       #
       # Timeouts: stream_timeout is the first-token budget and must cover the
       # engine's lazy load (~130 s after an idle unload), so the Strata rows
@@ -277,7 +276,7 @@ let
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_key: strata            # both engines accept the strata key
           temperature: 0.1        # deterministic execution
           order: 1
           timeout: 300
@@ -355,7 +354,7 @@ let
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_key: strata            # both engines accept the strata key
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -411,7 +410,7 @@ let
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_key: strata            # both engines accept the strata key
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -469,7 +468,7 @@ let
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_key: strata            # both engines accept the strata key
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -516,7 +515,7 @@ let
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_key: strata            # both engines accept the strata key
           order: 1
           timeout: 600
           stream_timeout: 180
@@ -560,7 +559,7 @@ let
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_key: strata            # both engines accept the strata key
           order: 1
           timeout: 600
           stream_timeout: 180
