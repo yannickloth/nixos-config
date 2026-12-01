@@ -153,14 +153,14 @@ in
     expr =
       let
         out = delegation.apply {
-          proxyConfig = "model_list:\n  - model_name: \"a\"\n  - model_name: \"b\"\n  max_fallbacks: 2\n";
+          proxyConfig = "model_list:\n  - model_name: \"a\"\n  - model_name: \"b\"\n  max_fallbacks: ${delegation.fromCap}\n";
           delegateProxyBaseURL = "http://server-nike:4000/v1";
         };
         count = sep: s: builtins.length (builtins.filter builtins.isString (builtins.split sep s)) - 1;
       in
       [
         (count "order: 0" out)
-        (count "max_fallbacks: 7" out)
+        (count "max_fallbacks: ${delegation.toCap}" out)
         (count "api_base: http://server-nike:4000/v1" out)
       ];
     expected = [
@@ -170,10 +170,23 @@ in
     ];
   };
 
+  # The cap explanation must land on both module paths.
+  testDelegationHeaderLands = {
+    expr =
+      let
+        out = delegation.apply {
+          proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+          delegateProxyBaseURL = "http://server-nike:4000/v1";
+        };
+      in
+      builtins.length (builtins.filter (l: builtins.match ".*rises to ${delegation.toCap}.*" l != null) (delegation.lines out));
+    expected = 1;
+  };
+
   # An unquoted model name would silently lose its rank; the guard must throw.
   testDelegationGuard = {
     expr = !(builtins.tryEval (delegation.apply {
-      proxyConfig = "model_list:\n  - model_name: a\n  max_fallbacks: 2\n";
+      proxyConfig = "model_list:\n  - model_name: a\n  max_fallbacks: ${delegation.fromCap}\n";
       delegateProxyBaseURL = "http://server-nike:4000/v1";
     })).success;
     expected = true;
@@ -183,15 +196,29 @@ in
     expr = map delegation.validBaseURL [
       "http://server-nike:4000/v1"
       "https://server-nike:4000/v1"
+      "http://100.127.64.5:4000/v1"
       "http://127.0.0.1:4000/v1"
       "http://127.1.2.3:4000/v1"
       "http://[::1]:4000/v1"
+      "http://localhost.localdomain:4000/v1"
+      "http://LOCALHOST:4000/v1"
+      "http://user:pass@server-nike:4000/v1"
       "http://server-nike:4000"
+      "http://:4000/v1"
+      "http://[::1/v1"
+      "http://server-nike:4000/v1\nx: y"
       ""
     ];
     expected = [
       true
       true
+      true
+      false
+      false
+      false
+      false
+      false
+      false
       false
       false
       false
@@ -200,11 +227,29 @@ in
     ];
   };
 
+  # The cap guard must fire when the literal carries another value.
+  testDelegationCapGuard = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: 3\n";
+      delegateProxyBaseURL = "http://server-nike:4000/v1";
+    })).success;
+    expected = true;
+  };
+
   # Delegating to this host would recurse through the same model group.
   testDelegationSelfHost = {
     expr = !(builtins.tryEval (delegation.apply {
-      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: 2\n";
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
       delegateProxyBaseURL = "http://laptop-p16:4000/v1";
+      hostName = "laptop-p16";
+    })).success;
+    expected = true;
+  };
+
+  testDelegationSelfHostFqdn = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://laptop-p16.bee-blues.ts.net:4000/v1";
       hostName = "laptop-p16";
     })).success;
     expected = true;

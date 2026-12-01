@@ -12,6 +12,16 @@
 # the request, so counting the passed-through usage again would double the
 # spend.
 rec {
+  # Fallback budget before and after delegation. LiteLLM spends the budget on
+  # the order tiers before the cross-rank cascade, so the walk is cumulative:
+  # lieutenant tier 1 (1) -> second-lieutenant tier 0 (2), tier 1 (3), tier 2
+  # (4) -> warrant-officer tier 0 (5), tier 1 (6), tier 2 (7). A smaller cap
+  # ends the walk inside second-lieutenant and makes the documented cascade
+  # unreachable. A build that carries the requested tier into the cascade skips
+  # the target's delegated row and needs fewer hops; 7 covers both.
+  fromCap = "2";
+  toCap = "7";
+
   # Lines of a multiline string (builtins.split interleaves its separators, so
   # keep the strings only).
   lines = text: builtins.filter builtins.isString (builtins.split "\n" text);
@@ -38,35 +48,72 @@ rec {
     builtins.length (strictNames text) == builtins.length (looseNameLines text)
     && modelNames text != [ ];
 
-  # The one `max_fallbacks: 2` line the splice rewrites. A format change that
-  # hid it would leave the host on the pre-delegation cap with no error.
+  # The one `max_fallbacks:` line the splice rewrites. A format change that hid
+  # it would leave the host on the pre-delegation cap with no error.
   maxFallbacksLines = text:
-    builtins.filter (l: builtins.match "[[:space:]]*max_fallbacks:[[:space:]]*2[[:space:]]*" l != null) (
+    builtins.filter (l: builtins.match "[[:space:]]*max_fallbacks:[[:space:]]*${fromCap}[[:space:]]*" l != null) (
       lines text
     );
 
-  # The base URL is handed to the OpenAI client, which appends
-  # /chat/completions, so it must end in /v1. A loopback or own-host target
-  # would make the proxy call its own model group again.
-  hasLoopback = s:
-    builtins.length (builtins.split "127[.]" s) > 1
-    || builtins.length (builtins.split "::1" s) > 1
-    || builtins.length (builtins.split "localhost" s) > 1;
-
-  # Host component of a URL, without scheme, port or path: exact, so a host
-  # name from the module can be compared without regex escaping.
+  # Host component of a URL: scheme, userinfo, port and path removed. An IPv6
+  # literal keeps its brackets, so `[::1]` stays comparable.
   urlHost = v:
     let
       scheme = builtins.split "://" v;
+      # Authority only: cut at the first "/", so an "@" in the path cannot be
+      # mistaken for userinfo. "://" split yields [before, sep, rest].
+      afterScheme = if builtins.length scheme < 3 then "" else builtins.elemAt scheme 2;
+      authority = builtins.head (builtins.split "/" afterScheme);
+      atParts = builtins.split "@" authority;
+      hostPart = builtins.elemAt atParts (builtins.length atParts - 1);
     in
-    if builtins.length scheme < 3 then "" else builtins.head (builtins.split "[:/]" (builtins.elemAt scheme 2));
+    if builtins.match "\\[.*" hostPart != null
+    then builtins.substring 0 (builtins.stringLength (builtins.head (builtins.split "]" hostPart)) + 1) hostPart
+    else builtins.head (builtins.split "[:/]" hostPart);
 
+  # True when `s` equals `p` or continues it with a dot: `localhost`,
+  # `localhost.localdomain`, `laptop-p16`, `laptop-p16.example.ts.net`.
+  prefixDot = s: p:
+    s == p
+    || (
+      builtins.stringLength s > builtins.stringLength p
+      && builtins.substring 0 (builtins.stringLength p) s == p
+      && builtins.substring (builtins.stringLength p) 1 s == "."
+    );
+
+  # Loopback for the authority only: an unanchored match would also reject
+  # Tailscale addresses such as 100.127.64.5 and ULA IPv6.
+  hasLoopback = v:
+    let
+      h = urlHost v;
+    in
+    h == "::1" || h == "[::1]" || prefixDot h "localhost" || builtins.substring 0 4 h == "127.";
+
+  # A host is present, and a bracketed IPv6 literal is closed.
+  hasValidHost = v:
+    let
+      h = urlHost v;
+    in
+    builtins.stringLength h > 0
+    && (builtins.substring 0 1 h != "[" || builtins.substring (builtins.stringLength h - 1) 1 h == "]");
+
+  # True when the URL names this host, either bare or with a search domain.
+  selfHost = v: host: prefixDot (urlHost v) host;
+
+  # The base URL is handed to the OpenAI client, which appends
+  # /chat/completions, so it must end in /v1. DNS host names are lower case,
+  # and userinfo in the URL would hide the real authority. A line break would
+  # splice arbitrary YAML into the generated config.
   validBaseURL = v:
     v == ""
     || (
       builtins.stringLength v >= 11
       && (builtins.substring 0 7 v == "http://" || builtins.substring 0 8 v == "https://")
       && builtins.substring (builtins.stringLength v - 3) 3 v == "/v1"
+      && builtins.match ".*[A-Z@].*" v == null
+      && builtins.length (builtins.split "\n" v) == 1
+      && builtins.length (builtins.split "\r" v) == 1
+      && hasValidHost v
       && !(hasLoopback v)
     );
 
@@ -84,6 +131,9 @@ rec {
     "  # the primary is unreachable, with their unchanged order and failover."
     "  # Delegated rows are pinned to zero cost: the primary prices the request,"
     "  # so counting the passed-through usage here again would double the spend."
+    "  #"
+    "  # max_fallbacks rises to ${toCap}: LiteLLM spends that budget on the order"
+    "  # tiers before the cross-rank cascade, so the walk is cumulative."
     "  # ---------------------------------------------------------------------------"
     ""
   ];
@@ -110,31 +160,26 @@ rec {
 
   # The config the proxy actually runs: the input unchanged on the primary
   # (empty base URL), otherwise with the delegation deployments prepended.
-  #
-  # max_fallbacks rises from 2 to 7. LiteLLM spends the fallback budget on the
-  # order tiers before the cross-rank cascade, so the walk is cumulative:
-  # lieutenant tier 1 (1) -> second-lieutenant tier 0 (2), tier 1 (3), tier 2
-  # (4) -> warrant-officer tier 0 (5), tier 1 (6), tier 2 (7). A smaller cap
-  # ends the walk inside second-lieutenant and makes the documented cascade
-  # unreachable.
   apply = { proxyConfig, delegateProxyBaseURL, hostName ? "" }:
     assert delegateProxyBaseURL == ""
       || (parsesCompletely proxyConfig && builtins.length (maxFallbacksLines proxyConfig) == 1);
+    # The self-host compare is case-sensitive, like DNS.
+    assert delegateProxyBaseURL == "" || hostName == "" || builtins.match ".*[A-Z].*" hostName == null;
     assert delegateProxyBaseURL == ""
       || hostName == ""
-      || urlHost delegateProxyBaseURL != hostName;
+      || !(selfHost delegateProxyBaseURL hostName);
     if delegateProxyBaseURL == ""
     then proxyConfig
     else
       builtins.replaceStrings
         [
           "model_list:\n"
-          "  max_fallbacks: 2\n"
+          "  max_fallbacks: ${fromCap}\n"
           "  # lieutenant -> second-lieutenant -> warrant-officer is two hops.\n"
         ]
         [
           "model_list:\n\n${header}${concatMapStrings (deployment delegateProxyBaseURL) (modelNames proxyConfig)}"
-          "  max_fallbacks: 7\n"
+          "  max_fallbacks: ${toCap}\n"
           "  # lieutenant -> second-lieutenant -> warrant-officer: the budget below\n  # covers every order tier of each rank on the way.\n"
         ]
         proxyConfig;

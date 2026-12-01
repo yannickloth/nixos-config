@@ -63,9 +63,14 @@ primary then routes the request. The primary also writes the request to its
 PostgreSQL spend log. A delegated request is priced and counted once, on
 server-nike. The delegated row on laptop-p16 carries zero cost. The same
 usage is never counted twice. Delegation also raises `router_settings`'s
-`max_fallbacks` from 2 to 7. The order tiers use the fallback budget first.
-The cap must cover the whole walk: lieutenant tier 1, second-lieutenant tiers
-0 to 2, then warrant-officer tiers 0 to 2.
+`max_fallbacks` from 2 to 7. LiteLLM spends the fallback budget on the order
+tiers before the cross-rank cascade. The longest cascade is lieutenant to
+second-lieutenant to warrant-officer. Starting from lieutenant's delegated row,
+one hop reaches lieutenant's local tier, three walk second-lieutenant's tiers,
+and three more cover warrant-officer: 7. A LiteLLM build that carries the
+requested tier into the cascade skips the target's delegated row and needs
+fewer hops. 7 is the maximum over the documented chains, so it covers both
+behaviours.
 
 When server-nike is unreachable, the `order: 0` deployment fails. The router
 then drops to the local deployments that follow it. Those rows are unchanged.
