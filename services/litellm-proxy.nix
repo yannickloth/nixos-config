@@ -227,9 +227,11 @@ let
       # LiteLLM has NO cross-model_name deployment reference: a model_name cannot
       # "use" another model_name's deployments. So every rank that uses Strata
       # carries the instance pair itself — two same-order deployments, one per
-      # instance, each max_parallel_requests: 1. simple-shuffle picks randomly
-      # within the order tier (two in-flight slots, vs. 1 on any single
-      # instance); a failure on one instance promotes the other mid-retry, and
+      # instance, each max_parallel_requests: 1. simple-shuffle makes a
+      # *weighted* pick within the order tier (weight 65 on the server-nike
+      # engine, 35 on laptop-p16: measured ~65-70 vs ~35-40 tok/s, so the
+      # slower engine receives proportionally less work and both queues drain
+      # together). A failure on one instance promotes the other mid-retry, and
       # only when both fail does the rank's fallback chain fire.
       #
       # Keys: the loopback engine runs with no key set (it accepts any value);
@@ -251,6 +253,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: 65
           api_key: strata            # loopback Strata runs with no key set
           temperature: 0.1        # deterministic execution
           order: 1
@@ -267,6 +270,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
           api_key: strata            # p16 key pending; see standing-stack note
           temperature: 0.1        # deterministic execution
           order: 1
@@ -324,6 +328,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: 65
           api_key: strata            # loopback Strata runs with no key set
           order: 2
           timeout: 600
@@ -343,6 +348,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
           api_key: strata            # p16 key pending; see standing-stack note
           order: 2
           timeout: 600
@@ -379,6 +385,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: 65
           api_key: strata            # loopback Strata runs with no key set
           order: 2
           timeout: 600
@@ -397,6 +404,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
           api_key: strata            # p16 key pending; see standing-stack note
           order: 2
           timeout: 600
@@ -436,6 +444,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: 65
           api_key: strata            # loopback Strata runs with no key set
           order: 2
           timeout: 600
@@ -453,6 +462,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
           api_key: strata            # p16 key pending; see standing-stack note
           order: 2
           timeout: 600
@@ -482,6 +492,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: 65
           api_key: strata            # loopback Strata runs with no key set
           order: 1
           timeout: 600
@@ -498,6 +509,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
           api_key: strata            # p16 key pending; see standing-stack note
           order: 1
           timeout: 600
@@ -524,6 +536,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: 65
           api_key: strata            # loopback Strata runs with no key set
           order: 1
           timeout: 600
@@ -540,6 +553,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
           api_key: strata            # p16 key pending; see standing-stack note
           order: 1
           timeout: 600
@@ -1222,9 +1236,11 @@ let
     # Router
     # -----------------------------------------------------------------------------
     router_settings:
-      # simple-shuffle (the recommended default): random pick within the
-      # current order tier. No rpm/tpm/weight anywhere, so order is a pure
-      # priority: local primary, redundant/cheaper tiers behind it.
+      # simple-shuffle (the recommended default): weighted random pick within
+      # the current order tier. The Strata pairs carry weight 65/35 (server-nike
+      # / laptop-p16, measured ~65-70 vs ~35-40 tok/s), so the slower engine
+      # gets proportionally less work. No rpm/tpm anywhere; order stays a pure
+      # priority between tiers: local primary, redundant/cheaper tiers behind it.
       routing_strategy: simple-shuffle
 
       # LiteLLM's own retry loop. `max_retries` in a request is IGNORED by the

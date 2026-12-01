@@ -98,6 +98,27 @@ Two operational notes:
   stays on MagicDNS and adds no static host entry. A down tailnet then fails
   the name early. It does not hold a stale address.
 
+## Load distribution across the Strata engines
+
+The two Strata engines do not run at the same speed: server-nike measures about
+65-70 tokens per second, laptop-p16 about 35-40. Each rank that uses Strata
+therefore carries a weight per deployment: `weight: 65` on the server-nike
+engine and `weight: 35` on the laptop-p16 engine. `simple-shuffle` makes a
+weighted pick inside the order tier, so the slower engine receives less work
+and both engines drain their queues together. The weights are constants
+measured on 2026-12-01. A hardware change needs a new measurement.
+
+A weight must be present on every deployment of its order tier. LiteLLM reads
+the weight of the first deployment in the tier and gives a missing weight 0, so
+a partial weighting would starve the unweighted row.
+
+LiteLLM runs the cross-rank cascade only for a model group with more than one
+order level. The delegating host always has two levels, because delegation adds
+`order: 0`. On the primary, `lieutenant` and `lieutenant-v` have a single
+balanced level, so their cascade stays inert there. Giving them two levels
+would turn the balanced pair into a priority pair and defeat the shared load,
+so the cascade is left off for those two ranks on the primary.
+
 The proxy `After=` `user@1000.service` so it waits for the user manager,
 within which `strata.service` runs (same unit ordering on server-nike and
 laptop-p16). `Wants=`, not `Requires=`, so the proxy still boots if the user

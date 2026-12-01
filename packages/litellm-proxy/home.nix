@@ -134,13 +134,16 @@ let
       # RANK LADDER
       # ===========================================================================
 
-      # Sergeant (OR-4) — fast executor. Local first: the Strata instance pair
-      # at order 1 (shuffle server-nike + laptop-p16), Unsloth Studio fallback
-      # only when Strata is absent (order 2, costs a model load).
+      # Sergeant (OR-4) — fast executor. Local first: this host's Strata engine
+      # at order 1 (weight 35, the laptop-p16 throughput; the instance delegates
+      # to server-nike, so these rows only serve during a primary outage),
+      # Unsloth Studio fallback only when Strata is absent (order 2, costs a
+      # model load).
       - model_name: "sergeant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata (this host)
+          weight: 35
           api_key: strata
           temperature: 0.1
           order: 1
@@ -191,6 +194,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
+          weight: 35
           api_key: strata
           order: 2
           timeout: 600
@@ -224,6 +228,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
+          weight: 35
           api_key: strata
           order: 2
           timeout: 600
@@ -257,6 +262,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
+          weight: 35
           api_key: strata
           order: 2
           timeout: 600
@@ -275,6 +281,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
+          weight: 35
           api_key: strata
           order: 1
           timeout: 600
@@ -293,6 +300,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
+          weight: 35
           api_key: strata
           order: 1
           timeout: 600
