@@ -175,6 +175,12 @@ let
 
   # The proxy configuration. Rationale for every section:
   # docs/litellm-proxy-design.md ("The configuration" + doc references).
+  # Measured Strata throughput per engine: server-nike ~65-70 tok/s,
+  # laptop-p16 ~35-40. The loopback row is this host's own engine, so its
+  # weight follows the host, not the file. CachyOS is the same machine as
+  # laptop-p16 (packages/litellm-proxy/home.nix), so its rows are all 35.
+  localStrataWeight = if config.networking.hostName == "laptop-p16" then "35" else "65";
+
   proxyConfig = ''
     # =============================================================================
     # LiteLLM proxy — rank gateway (server-nike:4000)
@@ -253,7 +259,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: 65
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           temperature: 0.1        # deterministic execution
           order: 1
@@ -328,7 +334,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: 65
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 2
           timeout: 600
@@ -385,7 +391,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: 65
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 2
           timeout: 600
@@ -444,7 +450,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: 65
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 2
           timeout: 600
@@ -492,7 +498,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: 65
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 1
           timeout: 600
@@ -536,7 +542,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: 65
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 1
           timeout: 600
@@ -1237,10 +1243,11 @@ let
     # -----------------------------------------------------------------------------
     router_settings:
       # simple-shuffle (the recommended default): weighted random pick within
-      # the current order tier. The Strata pairs carry weight 65/35 (server-nike
-      # / laptop-p16, measured ~65-70 vs ~35-40 tok/s), so the slower engine
-      # gets proportionally less work. No rpm/tpm anywhere; order stays a pure
-      # priority between tiers: local primary, redundant/cheaper tiers behind it.
+      # the current order tier. The Strata rows carry a weight by engine
+      # (65 server-nike, 35 laptop-p16, measured ~65-70 vs ~35-40 tok/s), so the
+      # slower engine gets proportionally less work. No rpm/tpm anywhere; order
+      # stays a pure priority between tiers: local primary, redundant/cheaper
+      # tiers behind it.
       routing_strategy: simple-shuffle
 
       # LiteLLM's own retry loop. `max_retries` in a request is IGNORED by the

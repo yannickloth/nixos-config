@@ -106,7 +106,9 @@ therefore carries a weight per deployment: `weight: 65` on the server-nike
 engine and `weight: 35` on the laptop-p16 engine. `simple-shuffle` makes a
 weighted pick inside the order tier, so the slower engine receives less work
 and both engines drain their queues together. The weights are constants
-measured on 2026-12-01. A hardware change needs a new measurement.
+measured on 2026-12-01. A hardware change needs a new measurement. The
+loopback row takes the weight of the host's own engine, so laptop-p16's NixOS
+instance labels its own engine 35, not 65.
 
 A weight must be present on every deployment of its order tier. LiteLLM reads
 the weight of the first deployment in the tier and gives a missing weight 0, so
