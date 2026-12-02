@@ -61,8 +61,19 @@ let
 
     # Use configurePhase instead of cmakeFlags with -S, because Nix's cmake
     # integration treats -S<path> specially and mangles the path.
+    #
+    # STRATA_ENABLE_CUDA=ON is REQUIRED. engine/src/inkling2/CMakeLists.txt
+    # declares the project as `LANGUAGES C CXX` only and wraps the whole CUDA
+    # endpoint (strata_inkling_ep_cuda, INKLING_ENABLE_EP_CUDA) in
+    # `if(STRATA_ENABLE_CUDA)`; the option is not defined in that file, so
+    # without -D it is false and the build silently produces a CPU-only
+    # binary (~1.7 MB, backend=cpu) that reads 1 tok/s and never opens a CUDA
+    # context. The other shape engines pass this flag (shape_engine.nix), and
+    # hy4 declares CUDA unconditionally in its project() line. Expect a
+    # ~100 MB binary with the CUDA kernels linked in.
     configurePhase = ''
       cmake -Sengine/src/inkling2 -Bbuild \
+        -DSTRATA_ENABLE_CUDA=ON \
         -DCMAKE_CUDA_ARCHITECTURES="${cudaArch}-real;${cudaArch}-virtual" \
         -DSTRATA_INK_CUDA_ARCHS=${cudaArch} \
         -DCMAKE_INSTALL_PREFIX=$out

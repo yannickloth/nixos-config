@@ -5,10 +5,12 @@ the NixOS system modules do not apply here. Two engine requirements therefore
 live in `/etc`:
 
 - **2 MiB hugetlb pool** large enough for Strata's whole expert arena. The
-  arena is one ~40 GiB anonymous mmap with `MAP_HUGETLB|MAP_HUGE_2MB`
+  arena is one large anonymous mmap with `MAP_HUGETLB|MAP_HUGE_2MB`
   (`src/core/pinned.cu`); the mmap is all-or-nothing, so a pool even one page
-  short makes the whole arena fall back to 4 KiB pages (8.3M TLB entries). The
-  IQ3_XXS arena is 39.97 GiB = 20465 pages; `22528` = 44 GiB.
+  short makes the whole arena fall back to 4 KiB pages (8.3M TLB entries). Size
+  it for the largest arena (engine logs from server-nike, 2026-11-29): IQ3_XXS
+  is 39.97 GiB = 20465 pages and IQ3_S is 46.84 GiB = 23983 pages. `24576` = 48 GiB
+  covers IQ3_S and leaves 593 pages (1.16 GiB) of headroom.
 - **Unlimited `RLIMIT_MEMLOCK`** for nicky's shells and for the systemd user
   manager, because `MAP_HUGETLB` charges the mapping to `MEMLOCK`. The strata
   user unit already sets `LimitMEMLOCK=infinity` (`packages/strata/home.nix`),
@@ -25,14 +27,14 @@ early at boot, before Strata starts, so it never competes with the live pinned
 arena. Verify:
 
 ```sh
-grep HugePages_Total /proc/meminfo          # 22528
+grep HugePages_Total /proc/meminfo          # 24576
 ulimit -l                                   # unlimited
 ```
 
 ### Swappiness (Strata's cold load)
 
 The engine's cold load faults in ~24 GiB of model file pages and `mlock`s
-them while the desktop and the 44 GiB parked hugepage pool share the rest of
+them while the desktop and the 48 GiB parked hugepage pool share the rest of
 the 125 GiB. A high `vm.swappiness` (CachyOS's stock value is 100-150) spends
 that time compressing anonymous pages into zram instead of dropping file
 cache. The live cold load ran ~869 s here versus ~116 s on server-nike

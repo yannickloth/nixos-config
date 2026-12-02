@@ -84,17 +84,29 @@ with lib;
   # 128 GiB RAM -> run browser profiles in RAM.
   roles.psd.enable = true;
 
-  # Strata's 39.97 GiB expert arena uses MAP_HUGETLB|MAP_HUGE_2MB and needs the
-  # whole mmap covered (all-or-nothing, else it falls back to 4 KiB pages).
-  # 22528 * 2 MiB = 44 GiB: the arena plus ~4 GiB headroom. Only reserve it when
-  # nicky's home-manager profile actually enables Strata on this host; a fixed
-  # pool is parked RAM that normal allocations cannot use. 44 GiB covers ONE
-  # engine: a second concurrent engine needs its own ~40 GiB arena.
+  # Strata's expert arena uses MAP_HUGETLB|MAP_HUGE_2MB and needs the whole mmap
+  # covered (all-or-nothing, else it falls back to 4 KiB pages).
+  #
+  # Size the pool for the LARGEST arena this host serves, not for the smallest.
+  # The engine logs from server-nike (2026-11-29) give the two sizes both hosts
+  # ask for:
+  #   iq3_xxs  39.97 GiB = 20465 pages  (7 run logs, 128k and 256k contexts)
+  #   iq3_s    46.84 GiB = 23983 pages  (Swift 1.5 and Qwen3.8-Flash-Next logs)
+  # 22528 pages (44 GiB) covered iq3_xxs with 2063 pages to spare, and is 1455
+  # pages (2.84 GiB) short of iq3_s: on that pool an IQ3_S run reads its experts
+  # from the file instead of the arena (3.6 tok/s measured, against 67-70 tok/s
+  # for IQ3_XXS). 24576 * 2 MiB = 48 GiB covers the iq3_s arena and leaves 593
+  # pages (1.16 GiB) of headroom; server-nike sets the same pool.
+  # vm.nr_overcommit_hugepages stays 0: the arena must be fully covered at mmap
+  # time. Only reserve it when nicky's home-manager profile actually enables
+  # Strata on this host; a fixed pool is parked RAM that normal allocations
+  # cannot use. 48 GiB covers ONE engine: a second concurrent engine needs its
+  # own ~40 GiB arena.
   boot.kernel.sysctl."vm.nr_hugepages" =
-    lib.mkIf (config.home-manager.users.nicky.strata.enable or false) 22528;
+    lib.mkIf (config.home-manager.users.nicky.strata.enable or false) 24576;
 
   # While the Strata engine loads, it faults in ~24 GiB of model file pages
-  # and locks them (mlock), while the desktop and the 44 GiB parked hugepage
+  # and locks them (mlock), while the desktop and the 48 GiB parked hugepage
   # pool share the rest of the 125 GiB. A high swappiness (CachyOS runs 100-150)
   # spends the load time compressing anonymous pages into zram instead of
   # dropping file cache, which is what the 14-minute cold load on the live

@@ -85,7 +85,7 @@ let
     if hn == "laptop-p16" || hn == "server-nike" then
       "http://127.0.0.1:4000/v1"
     else
-      "http://server-nike:4000/v1";
+"http://server-nike:4000/v1"
 
   # Unsloth Studio on this host (every family host runs one per user; the
   # inference hosts run nicky's). Local loopback: Studio's keyless-localhost

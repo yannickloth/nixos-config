@@ -46,6 +46,14 @@ with lib;
         # waiting 15 s × 5 retries per cache during evaluation (direnv, nixd).
         connect-timeout = 3;
 
+        # A peer cache that is down, rebooting or off the tailnet is NOT a build
+        # failure: the substituters below are a speed-up when they answer and
+        # nothing more, so Nix must fall back to cache.nixos.org and then to a
+        # local build. Nix defaults this to false, which turns one unreachable
+        # peer into "error: unable to download ...narinfo" and aborts the whole
+        # switch (seen on 2026-11-29 with desktop-leto and laptop-xps both down).
+        fallback = true;
+
         #         # set explicit binary cache and add additional binary caches
         # CachyOS kernel binary cache; re-enable together with a
         # kernels.cachyos-bore-lto module (see the `kernels` set in flake.nix):

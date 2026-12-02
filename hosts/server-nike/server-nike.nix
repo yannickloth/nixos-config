@@ -204,14 +204,30 @@ with lib;
   roles.nix.cores = 0;
 
   # Strata's expert arena uses MAP_HUGETLB|MAP_HUGE_2MB and needs the whole mmap
-  # covered (all-or-nothing, else it falls back to 4 KiB pages). 22528 * 2 MiB =
-  # 44 GiB: the arena plus headroom, the value this host ran with on 2026-11-19
-  # (its own settings.json calibration). Only reserve it while nicky's
-  # home-manager profile enables Strata here; a fixed pool is parked RAM that
-  # normal allocations cannot use, and Unsloth Studio runs beside Strata on this
-  # 94 GiB host. laptop-p16 sets the same pool in its own host file.
+  # covered (all-or-nothing, else it falls back to 4 KiB pages).
+  #
+  # Size the pool for the LARGEST arena this host serves, not for the smallest.
+  # The engine logs of 2026-11-29 give the two sizes this host asks for:
+  #   iq3_xxs  39.97 GiB = 20465 pages  (7 run logs, 128k and 256k contexts)
+  #   iq3_s    46.84 GiB = 23983 pages  (Swift 1.5 and Qwen3.8-Flash-Next logs)
+  # 22528 pages (44 GiB) covered iq3_xxs with 2063 pages to spare, and could not
+  # cover iq3_s: that arena is 1455 pages (2.84 GiB) more than the old pool.
+  # On that pool the iq3_xxs runs got the arena ("expert arena: hugetlb 2 MB
+  # pages") and decoded at 67-70 tok/s; the iq3_s runs did not ("not enough RAM
+  # for the expert arena ... this run reads the experts from the file") and
+  # decoded at 3.6 tok/s (Swift) and 14.1 tok/s (Qwen). Only the pool size is
+  # asserted here: the iq3_s logs also show the arena waiting 20 s for another
+  # engine to exit, so free RAM at load time matters as well.
+  # 24576 * 2 MiB = 48 GiB covers the iq3_s arena and leaves 593 pages (1.16 GiB)
+  # of headroom. vm.nr_overcommit_hugepages stays 0: the arena must be fully
+  # covered at mmap time.
+  #
+  # Only reserve it while nicky's home-manager profile enables Strata here; a
+  # fixed pool is parked RAM that normal allocations cannot use, and Unsloth
+  # Studio runs beside Strata on this host. laptop-p16 sets the same pool in its
+  # own host file.
   boot.kernel.sysctl."vm.nr_hugepages" =
-    lib.mkIf (config.home-manager.users.nicky.strata.enable or false) 22528;
+    lib.mkIf (config.home-manager.users.nicky.strata.enable or false) 24576;
 
   # Strata's expert arena uses MAP_HUGETLB|MAP_HUGE_2MB; that needs both the
   # global hugepage pool (boot.kernel.sysctl) and an unlimited locked-memory
