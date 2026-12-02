@@ -215,6 +215,7 @@ in
         "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
         "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
         "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",
+        "https://api.deepseek.com": "DEEPSEEK_API_KEY",
     }
     managed = set(mapping.values())
     if envfile is None:
