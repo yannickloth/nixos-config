@@ -85,6 +85,59 @@ rec {
   optArg = v: if v == null then "none" else toString v;
   jsonArg = v: if v == null then "none" else builtins.toJSON v;
 
+  # JSON text for a generated config file, with two spaces of indentation per
+  # nesting level. jsonArg above stays on one line on purpose: it is a command
+  # argument. This one is for files the user opens in an editor.
+  #
+  # builtins.toJSON writes the whole document on one line. That is fine for a
+  # parser and unreadable in ~/.config/opencode/opencode.json: every switch
+  # leaves one very long line there, and a diff of that file is one line too.
+  #
+  # This helper adds whitespace only. Keys, strings, numbers, booleans, null,
+  # escapes and derivation rendering all go through builtins.toJSON, so the two
+  # renderings describe the same document (the unit tests in tests/unit.nix
+  # assert that by parsing the indented text back). Key order is
+  # builtins.attrNames, the order builtins.toJSON uses. The text ends with a
+  # newline, so the installed file is a plain text file: editors and `diff`
+  # treat the last line as a line.
+  jsonFile =
+    let
+      indent = 2;
+      spaces = n: builtins.concatStringsSep "" (builtins.genList (_: " ") n);
+      render =
+        level: v:
+        let
+          t = builtins.typeOf v;
+        in
+        if v == null then
+          "null"
+        else if t == "list" then
+          if v == [ ] then "[ ]"
+          else
+            "[\n"
+            + builtins.concatStringsSep ",\n"
+              (map (x: spaces (level + indent) + render (level + indent) x) v)
+            + "\n" + spaces level + "]"
+        # builtins.toJSON renders a derivation as its outPath. Walking the
+        # attrset would instead spell out all of its attributes.
+        else if t == "set" && v ? outPath && v ? drvPath then
+          builtins.toJSON v
+        else if t == "set" then
+          if v == { } then "{ }"
+          else
+            "{\n"
+            + builtins.concatStringsSep ",\n"
+              (map
+                (k: spaces (level + indent) + builtins.toJSON k + ": " + render (level + indent) v.${k})
+                (builtins.attrNames v)
+              )
+            + "\n" + spaces level + "}"
+        else
+          builtins.toJSON v;
+    in
+    value: render 0 value + "\n";
+
+
   # Private source ranges used by the scoped service rules (LAN + CGNAT +
   # link-local for IPv4; ULA + link-local for IPv6).
   privateV4 = "192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10";

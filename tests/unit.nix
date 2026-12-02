@@ -82,6 +82,77 @@ in
     expected = "none";
   };
 
+  testJsonFileIndented = {
+    expr = helpers.jsonFile { a = 1; b = [ "x" ]; };
+    expected = "{\n  \"a\": 1,\n  \"b\": [\n    \"x\"\n  ]\n}\n";
+  };
+
+  testJsonFileEmptyContainers = {
+    expr = helpers.jsonFile { a = { }; b = [ ]; };
+    expected = "{\n  \"a\": { },\n  \"b\": [ ]\n}\n";
+  };
+
+  testJsonFileScalarRendering = {
+    # Floats, null, bools and escapes render exactly as builtins.toJSON does.
+    expr =
+      let
+        value = {
+          f = 0.35;
+          n = null;
+          b = true;
+          s = "a\nb\"c\\d";
+        };
+      in builtins.toJSON (builtins.fromJSON (helpers.jsonFile value)) == builtins.toJSON value;
+    expected = true;
+  };
+
+  testJsonFileMatchesCompactDocument = {
+    # The indented text describes the same document as the one-line text.
+    expr =
+      let
+        value = {
+          model = "proxy/lieutenant";
+          providers = {
+            proxy = {
+              npm = "ai";
+              options = {
+                baseURL = "http://127.0.0.1:4000/v1";
+                ranks = [
+                  "lieutenant"
+                  {
+                    name = "sergeant";
+                    cost = 0.25;
+                  }
+                ];
+              };
+            };
+          };
+        };
+      in builtins.toJSON (builtins.fromJSON (helpers.jsonFile value)) == builtins.toJSON value;
+    expected = true;
+  };
+
+  testJsonFileDerivationIsOutPath = {
+    # builtins.toJSON renders a derivation as its outPath; the indented text
+    # must not expand the derivation into its attributes.
+    expr =
+      let
+        value = {
+          tool = derivation {
+            name = "fake";
+            system = "x86_64-linux";
+            builder = "/bin/sh";
+            args = [ "-c" "true" ];
+          };
+        };
+      in
+      builtins.length
+        (builtins.filter (l: builtins.match ".*drvPath.*" l != null)
+          (builtins.filter builtins.isString (builtins.split "\n" (helpers.jsonFile value))))
+      == 0;
+    expected = true;
+  };
+
   testParseAppRefMalformed = {
     expr = helpers.parseAppRef "not-an-app-ref";
     expectedError.type = "ThrownError";
