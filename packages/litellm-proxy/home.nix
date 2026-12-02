@@ -94,8 +94,36 @@ let
     print("litellm-proxy: wrote " + DST + " (" + str(len(lines)) + " keys)")
   '';
 
-  # Writable, pre-restructured copy of the packaged UI.
-  # The same preparation the NixOS module does, but under the user's home.
+  # Derives DATABASE_URL from the pg-nicky-password agenix secret.
+  # The same secret used by the NixOS postgresql module (services/postgresql.nix).
+  # This script runs at activation time to produce /tmp/litellm-db-url.env
+  # with a single DATABASE_URL= line that the proxy reads from its env.
+  deriveDbUrlPy = pkgs.writeText "litellm-proxy-derive-db-url.py" ''
+    #!${pkgs.python3.interpreter}
+    import os, sys
+
+    RUN_AGENIX = os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000") + "/agenix"
+    pw_file = RUN_AGENIX + "/pg-nicky-password"
+
+    if not os.path.isfile(pw_file):
+        print("litellm-proxy: pg-nicky-password secret not found at " + pw_file, file=sys.stderr)
+        sys.exit(1)
+
+    with open(pw_file) as fh:
+        pw = fh.read().strip()
+
+    dst = "/tmp/litellm-db-url.env"
+    with open(dst, "w") as out:
+        out.write("DATABASE_URL=postgresql://litellm:" + pw + "@127.0.0.1:5432/litellm\n")
+    print("litellm-proxy: wrote DATABASE_URL to " + dst)
+  '';
+
+  # Restructure the UI for the home-manager variant.
+  # The UI files from LiteLLM's package use flat routes (login.html) but
+  # LiteLLM expects nested routes (login/index.html) for SPA fallback.
+  # This activation script restructures them once; the UI then works for
+  # read-only pages (model list, API reference). Login for admin features
+  # still requires PostgreSQL which isn't available on CachyOS.
   litellmHomeDir = "$HOME/.local/state/litellm-proxy";
   prepareUi = pkgs.writeShellScript "litellm-prepare-ui-home" ''
     set -euo pipefail
@@ -931,21 +959,23 @@ in
       };
     };
 
-    # Writable, pre-restructured copy of the packaged UI.
-    systemd.user.services.litellm-proxy-ui = {
-      Unit = {
-        Description = "Prepare writable, pre-restructured LiteLLM admin UI";
-        After = [ "default.target" "litellm-proxy-derive-keys.service" ];
-        Before = [ "litellm-proxy.service" ];
-      };
+    systemd.user.services.litellm-proxy-derive-db-url = {
+      Unit.Description = "Derive LiteLLM proxy DATABASE_URL from litellm-db-password secret";
+      Unit.After = [ "default.target" ];
       Install.WantedBy = [ "default.target" ];
       Service = {
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = prepareUi;
-        Path = [ pkgs.coreutils pkgs.findutils ];
+        ExecStart = "${pkgs.python3}/bin/python3 ${deriveDbUrlPy}";
       };
     };
+
+    # Restructure UI at activation (not a service — just a home-manager
+    # activation script). The UI needs HTML route restructuring
+    # (login.html -> login/index.html) for SPA fallback to work.
+    home.activation.restructureLitellmUi = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      ${prepareUi}
+    '';
 
     # The proxy itself.
     systemd.user.services.litellm-proxy = {
@@ -954,11 +984,13 @@ in
         After = [
           "network-online.target"
           "litellm-proxy-derive-keys.service"
-          "litellm-proxy-ui.service"
+          "litellm-proxy-derive-db-url.service"
+          "postgresql-init.service"
         ];
         Requires = [
           "litellm-proxy-derive-keys.service"
-          "litellm-proxy-ui.service"
+          "litellm-proxy-derive-db-url.service"
+          "postgresql-init.service"
         ];
         Wants = [ "network-online.target" ];
       };
@@ -967,11 +999,11 @@ in
         ExecStart =
           "${pkgs.litellm}/bin/litellm --config ${pkgs.writeText "litellm-config.yaml" configText} "
           + "--host 0.0.0.0 --port ${toString cfg.port}";
-        EnvironmentFile = "/tmp/litellm-proxy.env";
+        EnvironmentFile = [ "/tmp/litellm-proxy.env" "/tmp/litellm-db-url.env" ];
         Environment = [
-          # Writable UI copy: LiteLLM restructures exported HTML routes
-          # (e.g. login.html -> login/index.html) on first start.
-          "LITELLM_UI_PATH=/home/nicky/.local/state/litellm-proxy/ui"
+          # Serve the UI from the LiteLLM package directory so login/admin
+          # pages render (but require a running PostgreSQL backend).
+          "LITELLM_UI_PATH=${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/_experimental/out"
           # Prisma CLI cache (unused without --use_prisma_db_push, but present
           # for compatibility).
           "PRISMA_BINARY_CACHE_DIR=${prismaCli}"

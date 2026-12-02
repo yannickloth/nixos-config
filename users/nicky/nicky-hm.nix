@@ -644,6 +644,8 @@ in
     zotero
 
     tresoritFHS
+
+    postgresql_18 # User-level PostgreSQL for litellm-proxy admin UI
   ];
   home.file.".npmrc".text = ''
     prefix=${config.home.homeDirectory}/.npm-global
@@ -802,7 +804,7 @@ in
   # on every activation so the service always serves a valid key.
   # Paths are host-conditional: p16 uses /data/, server-nike uses ~/.local/share/.
   home.file.".config/strata/run.json" = {
-    text = builtins.toJSON {
+    text = (import ../../lib).jsonFile {
       exe = "component:strata-engine";
       args = [
         "--pack"
@@ -933,6 +935,108 @@ in
     secrets."pg-nicky-password" = {
       file = ../../secrets/pg-nicky-password.age;
       mode = "0400";
+    };
+  };
+
+  # PostgreSQL 18 — user-level database server for the litellm-proxy admin UI.
+  # services.postgresql (NixOS module) does not exist in home-manager; instead
+  # we install postgresql_18 as a package and manage it via user-level systemd.
+  # Provides the PostgreSQL backend that LiteLLM requires for its admin UI
+  # (virtual keys, spend tracking, model management pages).
+  # (Package declared in the existing home.packages block above.)
+
+  # First-run: initialize PostgreSQL data directory and create the litellm
+  # database/role if they don't exist yet.
+  systemd.user.services.postgresql-init = {
+    Unit.Description = "Initialize PostgreSQL 18 data directory and litellm database";
+    # No postgresql-setup.service on CachyOS (NixOS-only); this service handles init.
+    Install.WantedBy = [ "default.target" ];
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "postgresql-init" ''
+        set -euo pipefail
+
+        PGDATA="${config.home.homeDirectory}/.local/share/postgresql/18"
+        PG=${pkgs.postgresql_18}
+
+        mkdir -p "$PGDATA"
+        if [ ! -d "$PGDATA/base" ]; then
+          echo "Initializing PostgreSQL data directory at $PGDATA" >&2
+          "$PG/bin/initdb" --auth=trust -D "$PGDATA"
+        fi
+
+        # CachyOS has no /run/postgresql; put the socket in PGDATA.
+        echo "unix_socket_directories = '.'" >> "$PGDATA/postgresql.conf"
+        export PGHOST="$PGDATA"
+
+        # If the litellm database already exists we are done — do not try to
+        # start/stop the server (the postgresql.service may already be running).
+        if "$PG/bin/psql" -X -tAc "SELECT 1 FROM pg_database WHERE datname='litellm';" -d postgres 2>/dev/null | grep -q 1; then
+          echo "litellm database already exists, skipping init" >&2
+          exit 0
+        fi
+
+        echo "Creating litellm database/role" >&2
+        "$PG/bin/pg_ctl" -D "$PGDATA" -l "$PGDATA/logfile" start
+        "$PG/bin/psql" -X -v ON_ERROR_STOP=1 -d postgres \
+          -c "CREATE ROLE litellm WITH LOGIN SUPERUSER CREATEDB;"
+        "$PG/bin/psql" -X -v ON_ERROR_STOP=1 -d postgres \
+          -c "CREATE DATABASE litellm OWNER litellm;"
+        "$PG/bin/pg_ctl" -D "$PGDATA" -l "$PGDATA/logfile" stop
+        echo "PostgreSQL init complete" >&2
+      '';
+    };
+  };
+
+  # Start and stop PostgreSQL as a user-level systemd service.
+  # Runs as the home user (nicky); PostgreSQL does not need its own
+  # system user when running under user-level systemd.
+  systemd.user.services.postgresql = {
+    Unit = {
+      Description = "PostgreSQL 18 — user-level database server for litellm-proxy";
+      After = [ "postgresql-init.service" ];
+      # postgresql-setup.service doesn't exist on CachyOS (NixOS-only);
+      # we rely on postgresql-init.service for data directory creation.
+    };
+    Service = {
+      ExecStart = pkgs.writeShellScript "postgresql-user-run" ''
+        exec ${pkgs.postgresql_18}/bin/postgres -D ${config.home.homeDirectory}/.local/share/postgresql/18
+      '';
+      ExecStop = pkgs.writeShellScript "postgresql-user-stop" ''
+        ${pkgs.postgresql_18}/bin/pg_ctl stop -D ${config.home.homeDirectory}/.local/share/postgresql/18
+      '';
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # Set the litellm role password from agenix. Mirrors services/postgresql.nix
+  # pattern: run after postgresql-setup so the role exists.
+  systemd.user.services.postgresql-set-litellm-password = {
+    Unit = {
+      Description = "Set PostgreSQL litellm role password from agenix secret";
+      After = [ "postgresql.service" ];
+    };
+    Install.WantedBy = [ "default.target" ];
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "postgresql-set-litellm-password" ''
+        set -euo pipefail
+
+        pw_file="$XDG_RUNTIME_DIR/agenix/pg-nicky-password"
+        if [ ! -r "$pw_file" ]; then
+          echo "postgresql: $pw_file is missing or unreadable - is agenix activated?" >&2
+          exit 1
+        fi
+        pw="$(cat "$pw_file")"
+
+        ${pkgs.postgresql_18}/bin/psql -X -v ON_ERROR_STOP=1 -d postgres \
+          -v pw="$pw" \
+          -c "ALTER ROLE litellm WITH PASSWORD :'pw';" || true
+      '';
     };
   };
 

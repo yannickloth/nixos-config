@@ -1003,7 +1003,7 @@ in
             };
           };
         in
-        builtins.toJSON (baseConfig // {
+        (import ../lib).jsonFile (baseConfig // {
           # Default model: the LiteLLM rank gateway's lieutenant rank
           # (Swift 1.5 via Strata on laptop-p16). Same on every host.
           model = "proxy/lieutenant";
@@ -1014,7 +1014,7 @@ in
     # `providers` table above (see piProviders). A store symlink is safe here
     # because pi only reads models.json — its cache (models-store.json) and
     # settings.json live next to it and stay writable.
-    home.file.".pi/agent/models.json".text = builtins.toJSON {
+    home.file.".pi/agent/models.json".text = (import ../lib).jsonFile {
       "$schema" = "https://pi.dev/schemas/models.schema.json";
       providers = piProviders;
     };
