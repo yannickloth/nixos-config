@@ -64,7 +64,7 @@ with lib;
         # laptop-firewall.nix). desktop-leto now also participates: it serves
         # and substitutes from peers (has a per-host signing key in secrets/).
         substituters =
-          [ "http://192.168.178.156:5000/" ] # desktop-leto nix-serve (192.168.178.156)
+          [ "http://192.168.178.36:5000/" ] # desktop-leto nix-serve (192.168.178.36)
           ++ (if (config.networking.hostName != "laptop-xps") then [ "http://laptop-xps:5000/" ] else [ ]) # any other hosts should use laptop-xps as a nix store cache
           ++ (if (config.networking.hostName != "laptop-hera") then [ "http://laptop-hera:5000/" ] else [ ]) # any other hosts should use laptop-hera as a nix store cache
           ++ (if (config.networking.hostName != "laptop-p16") then [ "http://laptop-p16:5000/" ] else [ ]) # any other hosts should use laptop-p16 as a nix store cache
