@@ -42,6 +42,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **Conditional groups**: User groups are conditionally added based on enabled services
 - **Hardware abstraction**: Hardware-specific config separated from host logic
 - **Home Manager integration**: User configurations managed via home-manager modules
+- **Generated JSON files**: Write user-facing JSON with `(import ../lib).jsonFile { ... }`, not `builtins.toJSON`. `builtins.toJSON` emits the whole document on one line; `jsonFile` renders the same document indented, so `~/.config/opencode/opencode.json`, `~/.pi/agent/models.json` and `~/.config/strata/run.json` stay readable and diffable. `lib.jsonArg` stays one-line on purpose (it is a command argument).
 
 ### Host Configuration Flow
 1. `flake.nix` defines nixosConfigurations for each host
