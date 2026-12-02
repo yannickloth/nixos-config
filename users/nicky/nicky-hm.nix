@@ -215,6 +215,7 @@ in
         "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
         "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
         "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",
+        "https://api.deepseek.com": "DEEPSEEK_API_KEY",
     }
     managed = set(mapping.values())
     if envfile is None:
@@ -963,15 +964,26 @@ in
         mkdir -p "$PGDATA"
         if [ ! -d "$PGDATA/base" ]; then
           echo "Initializing PostgreSQL data directory at $PGDATA" >&2
-          "$PG/bin/initdb" --auth=scram-sha-256 --auth-host=scram-sha-256 -D "$PGDATA"
+          "$PG/bin/initdb" --auth=trust -D "$PGDATA"
         fi
 
-        # Start the server to create the litellm database/role
+        # CachyOS has no /run/postgresql; put the socket in PGDATA.
+        echo "unix_socket_directories = '.'" >> "$PGDATA/postgresql.conf"
+        export PGHOST="$PGDATA"
+
+        # If the litellm database already exists we are done — do not try to
+        # start/stop the server (the postgresql.service may already be running).
+        if "$PG/bin/psql" -X -tAc "SELECT 1 FROM pg_database WHERE datname='litellm';" -d postgres 2>/dev/null | grep -q 1; then
+          echo "litellm database already exists, skipping init" >&2
+          exit 0
+        fi
+
+        echo "Creating litellm database/role" >&2
         "$PG/bin/pg_ctl" -D "$PGDATA" -l "$PGDATA/logfile" start
         "$PG/bin/psql" -X -v ON_ERROR_STOP=1 -d postgres \
-          -c "CREATE ROLE litellm WITH LOGIN SUPERUSER CREATEDB;" 2>/dev/null || true
+          -c "CREATE ROLE litellm WITH LOGIN SUPERUSER CREATEDB;"
         "$PG/bin/psql" -X -v ON_ERROR_STOP=1 -d postgres \
-          -c "CREATE DATABASE litellm OWNER litellm;" 2>/dev/null || true
+          -c "CREATE DATABASE litellm OWNER litellm;"
         "$PG/bin/pg_ctl" -D "$PGDATA" -l "$PGDATA/logfile" stop
         echo "PostgreSQL init complete" >&2
       '';
