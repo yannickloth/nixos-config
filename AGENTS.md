@@ -60,6 +60,19 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **home-manager**: User environment and dotfile management
 - **Binary caches**: Uses cache.nixos.org with experimental features enabled
 
+## Software configuration
+
+Applies to any third-party software config — NixOS/home-manager modules, config files (litellm, …), systemd units, env files, containers — whether new, modified, or being debugged. Full workflow: the `configure-software` skill (`.opencode/skills/configure-software`).
+
+Non-negotiables, even if the skill is not loaded:
+
+- **Establish reality before changing.** Which machine is the target, what it actually runs (NixOS of this flake, NixOS of another flake, or non-NixOS + standalone home-manager), what serves the running instance (which file, flake and lock, profile, or unit), and its live state (unit status, journal, ports, on-disk artifacts). A config in this repo may apply to nothing on the machine the user means — e.g. laptop-p16 runs CachyOS + standalone home-manager, not the NixOS configuration in `hosts/laptop-p16/`.
+- **Verify hypotheses before writing.** Every option, flag, or capability claim (name, type, meaning, version applicability) must be checked against the pinned version's authoritative source: the pinned nixpkgs/home-manager source for Nix options, vendor docs + the installed package for config files and capabilities. Comments in the repo are user text and are never evidence. Eval errors and service crashes are backstops, not the discovery loop.
+- **Fix tasks: read the journal before the config.**
+- **Scope the change to the intended delivery path** and prove the other paths are untouched (one software often reaches several machines via different paths: NixOS hosts, standalone home-manager, containers).
+- **Validate before claiming done:** linters + `nix flake check` + build of the affected host(s); on the local target: apply, live-test every path the config claims, clean up stale leftovers; commit with the root cause, not just the diff. For non-trivial changes, have `software-config-auditor` (`.opencode/agents/`) verify the options pre- and post-write.
+- **Before running state-changing commands:** validate parameters and predict consequences — the `validate-command` skill (`.opencode/skills/validate-command`).
+
 ## Development Notes
 - All systems use `nixpkgs.config.allowUnfree = true`
 - Nix flakes and nix-command experimental features are enabled
