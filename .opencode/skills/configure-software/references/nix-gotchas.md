@@ -5,9 +5,9 @@ silent-failure class — check the relevant one before writing.
 
 1. **Assignment priority: plain < `mkDefault` < `mkForce`.** When overriding a
    value another module set, check how the original was declared. Canonical
-   example in this repo: the `TimeoutStartSec = mkForce "15m"` block in
-   flake.nix (comment: home-manager defines the unit with plain priority, so
-   plain assignment would lose).
+   example in this repo: the `TimeoutStartSec = pkgs.lib.mkForce "15m"` block
+   in flake.nix (comment: home-manager defines the unit with plain priority,
+   so plain assignment would lose).
 2. **Setting vs defining an option.** `services.foo.bar = …` must reference an
    option *defined* by a module in scope. Adding a new option means defining
    it — `options.foo = lib.mkOption { type = …; default = …; description = …; }`
@@ -26,10 +26,12 @@ silent-failure class — check the relevant one before writing.
    never inline values. Creating a new secret needs the age private keys,
    which live on the key-store machine — check the agent's host can create and
    decrypt the secret it needs.
-6. **Formatting: nixfmt (RFC style)** — the flake's formatter.
-   `nix fmt -- --check <changed files>` (exit 1 when unformatted); format
-   changed files only — the repo is not yet fully reformatted, don't
-   bulk-reformat.
+6. **Formatting: nixfmt (RFC style) — canonical rule.** The flake's formatter
+   is `pkgs.nixfmt` (`flake.nix:97`); `nixfmt-rfc-style` is a deprecated alias
+   for the same package. Check: `nix fmt -- --check <changed files>` (exit 1
+   when unformatted). Pass files, never `.` — deprecated for nixfmt and it
+   dies on the gitignored `users/result/` tree. Format changed files only: the
+   repo is not yet fully reformatted, so don't bulk-reformat.
 7. **User vs system units.** home-manager: `systemd.user.services.<name>` (in
    this repo: `packages/litellm-proxy/home.nix` — `systemd.user.services.litellm-proxy`);
    the newer `home.services.<name>` tree exists in the pinned home-manager

@@ -3,23 +3,16 @@ description: "Independent read-only auditor for third-party software config in t
 mode: subagent
 model: proxy/lieutenant
 permissions:
+  # Deny-by-default: edit is denied and ALL shell is denied. The allows below
+  # re-open the read-only commands plus three write-touching forms
+  # (nix build realization, the peer-cache pull, store-binary --help); the narrow
+  # denies at the end re-close write-capable variants of allowed readers.
+  # Rules are whole-value wildcards on the scanner command string, LAST MATCH WINS.
   - action: edit
     resource: "*"
     effect: deny
   - action: shell
     resource: "*"
-    effect: deny
-  # broad denies for realize/publish verbs; the narrow allows below re-open only
-  # their non-writing forms (rules match in order, last match wins).
-  # A middle "*" in a resource needs a LITERAL SPACE after the word before it.
-  - action: shell
-    resource: "nix build *"
-    effect: deny
-  - action: shell
-    resource: "nix copy --from *"
-    effect: deny
-  - action: shell
-    resource: "nix copy --to *"
     effect: deny
   # read-only allowlist (bare "hostname" only; the set-form is denied below)
   - action: shell
@@ -110,6 +103,9 @@ permissions:
     resource: "nix build --no-link --print-out-paths *"
     effect: allow
   - action: shell
+    resource: "nix build * --no-link --print-out-paths"
+    effect: allow
+  - action: shell
     resource: "nix path-info *"
     effect: allow
   - action: shell
@@ -135,9 +131,6 @@ permissions:
     effect: allow
   - action: shell
     resource: "nix show-config *"
-    effect: allow
-  - action: shell
-    resource: "nix copy --from *"
     effect: allow
   - action: shell
     resource: "nix profile list *"
@@ -181,6 +174,9 @@ permissions:
     resource: "find *-fp*"
     effect: deny
   - action: shell
+    resource: "find *-fls*"
+    effect: deny
+  - action: shell
     resource: "find *-ok*"
     effect: deny
   - action: shell
@@ -212,6 +208,18 @@ permissions:
     effect: deny
   - action: shell
     resource: "git branch --unset-upstream*"
+    effect: deny
+  - action: shell
+    resource: "git branch -u*"
+    effect: deny
+  - action: shell
+    resource: "git branch --set-upstream*"
+    effect: deny
+  - action: shell
+    resource: "git branch --track*"
+    effect: deny
+  - action: shell
+    resource: "git branch --edit-description*"
     effect: deny
   - action: shell
     resource: "hostname *"
@@ -275,34 +283,47 @@ only what you verified.
    journal are out of scope — `systemctl` and `journalctl` runs are not part of
    this audit; ask the writer for that evidence. Is the diff scoped to the
    intended delivery path (`git diff --stat`; other hosts' modules untouched)?
-4. You are read-only. Enforcement is an allowlist, not a blocklist (rules
-   match in order, last match wins): `edit` (edit/write/patch) is denied and
-   **all shell is denied by default**; the realize/publish verbs (`nix build`,
-   `nix copy --from`, `nix copy --to`) are denied broadly, the read-only
-   commands are allowed, and the narrow forms re-open
-   (`nix build --no-link --print-out-paths …`,
-   `nix copy --from … --to file:///tmp/…`, `/nix/store/<binary> --help`).
-   Appended last, the narrow denies beat their allows: write-capable flags of
-   allowed readers (`find -delete/-exec/-execdir/-fp*/-ok*`, `sed -n -i`,
-   `git branch -d/-D/-m/-c/--delete/--move/--copy/--unset-upstream`,
-   `hostname <name>`) and **every shell redirection** (`* > *`, `* >> *`,
-   `*>*`, `2>*`, `&>*`). Plaintext secret paths are denied for `read` as well
-   (`secrets/*`, `*.secrets`). The authoritative list is the `permissions`
-   block above; categories: file readers, git readers, nix readers, host
-   facts. What it does **not** buy you: matching is whole-value wildcards on
-   the scanner's command string, so flag variants of an allowed reader
-   (`git -C <path> log`, `git --no-pager log`) run, interpreters (`sh -c …`,
-   `python3 -c …`) match nothing and are blocked, unanalyzable commands
-   (`eval`, malformed syntax) fail while a shell deny applies, and an allowed
-   reader is not content-scoped. Two of the allows are not harmless reads:
-   `nix store ping/info/ls --store …` dials an arbitrary URL, and
-   `nix copy --from … --to file:///tmp/…` writes into that target.
-   Age-encrypted files are unreadable (no `age`); plaintext secret paths are
-   denied — quote the minimum line, never a whole file. The allowlist is a
-   speed bump, not a sandbox (docs: "prefer a narrow shell allowlist instead
-   of patterns intended to recognize every dangerous command"). Live unit
-   state is out of scope (§3). Anything you cannot verify with the allowed
-   verbs → mark UNVERIFIED and ask the writer.
+4. You are read-only. Enforcement is deny-by-default: `edit` (edit/write/patch)
+   is denied, **all shell is denied**, and the rules above *re-open* specific
+   forms (rules match in order, last match wins). Re-opened shell: file readers
+   (`cat`, `head`, `tail`, `rg`, `grep`, `find`, `ls`, `stat`, `file`, `wc`,
+   `diff`, `jq`, `sort`, `cut`, `uniq`, `sed -n`), git readers (`git log`,
+   `git diff`, `git show`, `git status`, `git ls-files`, `git rev-parse`,
+   `git branch`, `git blame`, `git clean -n`, `git stash list`,
+   `git remote -v`), nix readers (`nix eval`, `nix path-info`,
+   `nix show-derivation`, `nix derivation show`, `nix flake metadata`,
+   `nix flake show`, `nix store ls`, `nix store ping`, `nix store info`,
+   `nix show-config`, `nix profile list`), host facts (`hostname` read-only
+   form, `uname`, `ss`, `id`, `df`, `command -v`), and three forms that are
+   **not** harmless reads: `nix build --no-link --print-out-paths …` *realizes*
+   a derivation (store write; run it flags-first — the allow matches
+   `nix build --no-link --print-out-paths .#…`, and the flags-last form only if
+   the wildcard variant matches), `nix copy --from … --to file:///tmp/…` is a
+   network read **plus a write into that target**, and `nix eval --impure` with
+   `builtins.fetchTarball` (the resolver you are told to run) downloads a tree
+   into the local store. `/nix/store/<binary> --help` is a read of an already
+   realized path. Appended last, narrow denies re-close write-capable
+   variants: `find -delete/-exec/-execdir/-fp*/-fls*/-ok*`, `sed -n -i`,
+   `sed -n --in-place`, `git branch -d/-D/-m/-c/--delete/--move/--copy/
+   --unset-upstream/-u/--set-upstream*/--track*/--edit-description*`,
+   `hostname <name>`, and shell redirections (`* > *`, `* >> *`, `*>*`,
+   `2>*`, `&>*` — the spaced pair is measured; the compact forms are declared,
+   not measured). Plaintext secret paths are denied for `read` too
+   (`secrets/*`, `*.secrets`); age-encrypted files are unreadable (no `age`).
+   The `permissions` block is the authoritative list — prose follows it, never
+   the other way round. Limits: matching is whole-value wildcards on the
+   scanner's command string, so a form that does not textually match an allow
+   is blocked (`git -C <path> log`, `git --no-pager log`, `sh -c …`,
+   `python3 -c …` match nothing → blocked; re-run them in the plain allowed
+   form), unanalyzable commands (`eval`, malformed syntax) fail while a shell
+   deny applies, and an allowed reader is not content-scoped. Measured on this
+   box: the pattern `nix copy --from * --to file:///tmp/*` needed a trailing
+   space to match at all — wildcard patterns are not self-evident, so treat
+   rule effects as things to probe, not to reason about. The allowlist is a
+   speed bump, not a sandbox (docs: "prefer a narrow shell allowlist instead of
+   patterns intended to recognize every dangerous command"). Live unit state is
+   out of scope (§3). Anything you cannot verify with the allowed verbs → mark
+   UNVERIFIED and ask the writer.
 5. If a source is unreachable, mark the item UNVERIFIED (skill §1.4: never
    guess from memory).
 

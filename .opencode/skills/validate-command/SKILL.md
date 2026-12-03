@@ -68,7 +68,7 @@ explain a parameter or predict a consequence, stop.
   (`~/.nix-profile`), not the system; a `home-manager switch` does not undo
   it. Look first: `nix profile list`.
 - `agenix` / age operations — secrets; irreversible. The age keys live on the
-  key-store machine: `configure-software` skill, gotcha 5
-  (`.opencode/skills/configure-software/references/nix-gotchas.md`).
+  key-store machine:
+  `.opencode/skills/configure-software/references/nix-gotchas.md` item 5.
 - anything with `psql` / migrations — data. Preview the statement, name the
   database, prefer `BEGIN` with rollback.

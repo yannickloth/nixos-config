@@ -66,7 +66,7 @@ ls ~/.config/home-manager     # standalone home-manager? Its flake.lock has its 
 |---|---|
 | NixOS, managed by **this** flake, current generation | Standard chain, full local validation |
 | NixOS, but another/older flake or stale generation | Flag the divergence before editing |
-| Non-NixOS + standalone home-manager (e.g. laptop-p16 = CachyOS) | The repo's NixOS modules don't apply here. The same files may be served by the standalone flake — `~/.config/home-manager/home.nix` is a **symlink into this repo**: same file, **independent lock**. Compare the pins (they *may* differ; today nixpkgs matches, home-manager and nixpkgs-unstable do not). Determine what actually serves the software there |
+| Non-NixOS + standalone home-manager (e.g. laptop-p16 = CachyOS) | The repo's NixOS modules don't apply here. The same files may be served by the standalone flake — `~/.config/home-manager/home.nix` is a **symlink into this repo**: same file, **independent lock**. Compare the pins per path (worked example: 0.4). Determine what actually serves the software there |
 | Off-system dev box | Static verification only |
 
 ### 0.3 Service runtime state (if the software runs or should run)
@@ -114,8 +114,8 @@ that matters; paths can pin different versions — say so.
 | container | image docs; `podman inspect` of the running container |
 
 What the repo *ships* is never the spec: for every surface above, verify
-against the pinned-version source — not against a shipped yaml, env file, or
-unit (see 1.2).
+against the pinned-version source, not against a shipped yaml, env file, or
+unit (rule: 1.2).
 
 Presence and absence checks go through `find`/`rg` against the pinned
 source — never a directory eyeball (modules hide in category subdirs:
@@ -124,7 +124,9 @@ defining `services.litellm.{enable,package,stateDir,host,port,settings,
 environment,environmentFile,openFirewall}`). The repo's
 `services.litellm-proxy` (system) and `litellm-proxy` (home-manager) are
 separate in-tree surfaces layered on the package — check the upstream
-module's option set and yaml schema before inventing raw-config options.
+module's option set and yaml schema before inventing raw-config options
+(recipes + rationale: `references/nixpkgs-source.md`, "Grep option
+definitions in the pinned sources").
 
 ## Phase 1 — Verify hypotheses
 
@@ -136,9 +138,11 @@ module's option set and yaml schema before inventing raw-config options.
   package for the claimed feature, check schema/manifest files, check that
   claimed binaries exist in the package.
 
-### 1.2 Repo comments are never evidence
+### 1.2 Repo comments and shipped artifacts are never evidence
 Comments in this repo are user-written and rot. They may record *why*, never
-*what the software does*.
+*what the software does*. The same applies to what the repo *ships* (generated
+yaml, env files, units): verify against the pinned-version source (0.6), not
+against the shipped artifact.
 
 ### 1.3 Live perturbation (fix tasks)
 If the root-cause hypothesis is cheaply testable at runtime, run the smallest
@@ -164,9 +168,9 @@ and state in the report that the independent check was skipped.
 
 ### Case A — from scratch
 Minimal config; only verified options. Environment conventions:
-- Nix: generated JSON per gotcha 4 (`jsonFile`, not `builtins.toJSON`);
-  secrets per gotcha 5 (agenix only); placement: `services/` / `apps/` /
-  `hosts/<host>/` following neighbours.
+- Nix: generated JSON per `references/nix-gotchas.md` item 4 (`jsonFile`, not
+  `builtins.toJSON`); secrets per item 5 (agenix only); placement:
+  `services/` / `apps/` / `hosts/<host>/` following neighbours.
 - systemd: user vs system unit; `EnvironmentFile=` targets must exist (or be
   created by a preceding unit).
 - config files: the vendor's canonical example for the feature, adapted — not
@@ -185,11 +189,12 @@ Minimal config; only verified options. Environment conventions:
 
 ### 3.1 Static
 - changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`) —
-  pass files, never `.` (deprecated, and it dies on the gitignored
-  `users/result/` tree);
-  `statix check` (exit 1 on warnings — compare against the pre-change
-  baseline), `deadnix .` (direnv activates the repo devShell; otherwise run
-  them under `nix develop -c`);
+  pass files to `nix fmt`, never `.` (deprecated there, and it dies on the
+  gitignored `users/result/` tree); `statix check` (exit 1 on warnings —
+  compare against the pre-change baseline), `deadnix .` (a directory is fine
+  there; direnv activates the repo devShell, otherwise run under
+  `nix develop -c`). Canonical formatting rule: `references/nix-gotchas.md`
+  item 6;
 - repo: `nix flake check`; static-only pass with `--no-build` (it skips
   building `checks.*` — namaka, nix-unit, shellcheck …; the host
   configurations are *evaluated* in both modes, never built by that check);

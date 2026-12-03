@@ -118,8 +118,8 @@ to pick the address, not a name. Peer caches are **read-only**: nix-serve is
 `starman` + `nix-serve.psgi` with read routes only (`/nix-cache-info`,
 `/*.narinfo`, `/nar/…`, `/log/…`) and `404` for anything else — no upload
 route, so `nix copy --to http://<peer>:5000/ …` can never publish:
-- probe: `nix store ping --store http://<peer>:5000/` (also for `nix path-info`,
-  `nix store ls` — these tools take `--store`, not `--from`);
+- probe: `nix store ping --store http://<peer>:5000/` (also `nix path-info`,
+  `nix store ls` — flag note below);
 - pull: `nix copy --from http://<peer>:5000/ --to file:///tmp/<name> /nix/store/<path>`
   (a plain `--to /tmp/<name>` is a *chroot* store target — the `file://` prefix
   is the file/binary-cache form; the destination is your choice, so a copy is

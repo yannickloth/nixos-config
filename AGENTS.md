@@ -8,9 +8,14 @@ this repository.
 ### System Management
 - **Update packages**: `nix flake update` (updates flake.lock)
 - **Apply configuration**: `sudo nixos-rebuild switch --flake ./`
-- **Format Nix files**: `nix fmt` (repo formatter is `pkgs.nixfmt`, `flake.nix:97`;
-  `nixfmt-rfc-style` is a deprecated alias for the same package)
-- **Check syntax**: `nix fmt -- --check <files>`; lint: `statix check` (exit 1 on warnings), `deadnix .`; static eval: `nix flake check --no-build` (plain `check` also builds every `checks.*` — see the `configure-software` skill, 3.1). (`nil`/`nixd` are editor language servers — OpenCode does not run LSPs, so they are not an agent check step.)
+- **Format Nix files**: `nix fmt -- --check <files>` / `nix fmt <files>` (repo
+  formatter `pkgs.nixfmt`, `flake.nix:97`; full rule incl. "never pass `.`":
+  `.opencode/skills/configure-software/references/nix-gotchas.md` item 6)
+- **Check syntax / lint**: `statix check` (exit 1 on warnings), `deadnix .`;
+  static eval: `nix flake check --no-build` (plain `check` also builds every
+  `checks.*` — see the `configure-software` skill, 3.1). (`nil`/`nixd` are
+  editor language servers — OpenCode does not run LSPs, so they are not an
+  agent check step.)
 
 ### Build and Test
 - **Test configuration**: `sudo nixos-rebuild test --flake ./` (applies without making it default)
@@ -21,7 +26,7 @@ this repository.
 This is a modular NixOS configuration using Nix flakes with the following structure:
 
 ### Core Architecture
-- **Flake-based**: Uses `flake.nix` as entry point with `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
+- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
 - **Multi-host support**: Configurations for five hosts — three laptops (laptop-hera, laptop-p16, laptop-xps), one desktop (desktop-leto), and one server (server-nike)
 - **Modular design**: Separates concerns into roles, apps, services, users, and hardware-specific modules
 
@@ -43,7 +48,6 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - `secrets-structure/`: agenix key-store and re-keying model (`README.md`)
 
 ### Key Configuration Patterns
-- **Feature modules**: Each module under `apps/`, `services/`, `desktop/`, `games/`, `security/` enables specific functionality
 - **Conditional groups**: User groups are conditionally added based on enabled services
 - **Hardware abstraction**: Hardware-specific config separated from host logic
 - **Home Manager integration**: User configurations managed via home-manager modules
@@ -62,7 +66,10 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - Login password hashes are agenix secrets at `secrets/passwords/<user>.hash.age`
   (`users/passwords.nix`, consumed as `hashedPasswordFile`) — never inline in `.nix`
 - Plaintext secret files are gitignored; the encrypted `.age` forms are committed
-- CIFS credentials per mount in `secrets/cifs/<name>.secrets.age` (dir gitignored; the decrypted unit reads it at `/etc/nixos/cifs/<name>.secrets`)
+- CIFS credentials follow the pattern `secrets/cifs/<name>.secrets.age` →
+  decrypted at `/etc/nixos/cifs/<name>.secrets` (dir gitignored; consumer
+  `services/cifs-nestor.nix`, whose agenix mapping is commented out and whose
+  host import is not active yet)
 
 ### External Dependencies
 - **nixos-hardware**: Hardware-specific configurations from NixOS/nixos-hardware
@@ -80,16 +87,15 @@ Applies to any third-party software config — NixOS/home-manager modules, confi
 
 Non-negotiables, even if the skill is not loaded:
 
-- **Establish reality before changing.** Which machine is the target, what it actually runs (NixOS of this flake, NixOS of another flake, or non-NixOS + standalone home-manager), what serves the running instance (which file, flake and lock, profile, or unit), and its live state (unit status, journal, ports, on-disk artifacts). A config in this repo may apply to nothing on the machine the user means — e.g. laptop-p16 runs CachyOS + standalone home-manager, not the NixOS configuration in `hosts/laptop-p16/`.
-- **Verify hypotheses before writing.** Every option, flag, or capability claim (name, type, meaning, version applicability) must be checked against the pinned version's authoritative source: the pinned nixpkgs/home-manager source for Nix options, vendor docs + the installed package for config files and capabilities. Comments in the repo are user text and are never evidence. Eval errors and service crashes are backstops, not the discovery loop.
-- **Fix tasks: read the journal before the config.**
-- **Scope the change to the intended delivery path** and prove the other paths are untouched (one software often reaches several machines via different paths: NixOS hosts, standalone home-manager, containers).
-- **Validate before claiming done:** linters + `nix flake check` + build of the affected host(s); on the local target: apply, live-test every path the config claims, clean up stale leftovers; commit with the root cause, not just the diff. For non-trivial changes, have `software-config-auditor` (`.opencode/agents/`) verify the options pre- and post-write.
+- **Establish reality before changing** (skill 0.1-0.6). Which machine is the target, what it actually runs (NixOS of this flake, NixOS of another flake, or non-NixOS + standalone home-manager), what serves the running instance (which file, flake and lock, profile, or unit), and its live state (unit status, journal, ports, on-disk artifacts). A config in this repo may apply to nothing on the machine the user means — e.g. laptop-p16 runs CachyOS + standalone home-manager, not the NixOS configuration in `hosts/laptop-p16/`.
+- **Verify hypotheses before writing** (skill 1.1-1.2, source map 0.6). Every option, flag, or capability claim (name, type, meaning, version applicability) must be checked against the pinned version's authoritative source: the pinned nixpkgs/home-manager source for Nix options, vendor docs + the installed package for config files and capabilities. Comments in the repo are user text and are never evidence. Eval errors and service crashes are backstops, not the discovery loop.
+- **Fix tasks: read the journal before the config** (skill 0.1).
+- **Scope the change to the intended delivery path** (skill 0.4, 3.2) and prove the other paths are untouched (one software often reaches several machines via different paths: NixOS hosts, standalone home-manager, containers).
+- **Validate before claiming done** (skill 3.1-3.7): linters + `nix flake check` + build of the affected host(s); on the local target: apply, live-test every path the config claims, clean up stale leftovers; commit with the root cause, not just the diff. For non-trivial changes, have `software-config-auditor` (`.opencode/agents/`) verify the options pre- and post-write.
 - **Before running state-changing commands:** validate parameters and predict consequences — the `validate-command` skill (`.opencode/skills/validate-command`).
 - The auditor gate needs a primary agent permitted to launch subagents; if it is not permitted, self-verify the **whole claim set** against the pinned source (the triviality rule's self-verify path, at full scope) and report that the independent audit was skipped.
 
 ## Development Notes
 - All systems use `nixpkgs.config.allowUnfree = true`
-- Nix flakes and nix-command experimental features are enabled
-- Store optimization and garbage collection are configured
+- GC and store optimization: `roles/nix-gc.nix`
 - Systems use mutable users disabled by default for security
