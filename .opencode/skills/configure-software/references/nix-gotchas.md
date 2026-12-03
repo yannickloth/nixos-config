@@ -13,8 +13,11 @@ silent-failure class — check the relevant one before writing.
    it — `options.foo = lib.mkOption { type = …; default = …; description = …; }`
    in your module — not merely assigning to it. ("The option … does not exist"
    is the eval backstop; verify in the pinned source first.)
-3. **`lib.mkIf` for conditionals** — the repo's standard pattern (e.g.
-   `config = lib.mkIf cfg.enable { … }` in `packages/litellm-proxy/home.nix`).
+3. **`lib.mkIf` for conditionals** — the repo's standard pattern: the
+   home-manager module wraps its whole config in
+   `config = lib.mkIf cfg.enable { … }`
+   (`packages/litellm-proxy/home.nix`, the `mkIf cfg.enable` block — grep by
+   content, line refs drift).
 4. **Generated JSON: `(import ../lib).jsonFile { … }`**, never
    `builtins.toJSON` in a generated file — one-liner output destroys diffs and
    readability (AGENTS.md, Key Configuration Patterns). `lib.jsonArg` stays

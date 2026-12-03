@@ -60,8 +60,8 @@ explain a parameter or predict a consequence, stop.
   for every host in the fleet. Scope it: `nix flake update <input>`.
 - `git push` — shared state. Show `git log origin/<branch>..HEAD` and the
   diff scope first.
-- `nix-store --gc` / `nix-collect-garbage` / `nix gc` (`nix store gc`) —
-  destroys generations, including rollback targets. Never run unless the user
+- `nix-store --gc` / `nix-collect-garbage` / `nix store gc` — destroys
+  generations, including rollback targets. Never run unless the user
   explicitly asked.
 - `nix profile install/remove/upgrade` — mutates the **user** profile
   (`~/.nix-profile`), not the system; a `home-manager switch` does not undo

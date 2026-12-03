@@ -10,7 +10,7 @@ this repository.
 - **Apply configuration**: `sudo nixos-rebuild switch --flake ./`
 - **Format Nix files**: `nix fmt` (repo formatter is `pkgs.nixfmt`, `flake.nix:97`;
   `nixfmt-rfc-style` is a deprecated alias for the same package)
-- **Check syntax**: `nil` (the Nix language server in the repo devShell, `flake.nix:77`); `statix lint` for anti-patterns
+- **Check syntax**: `nix fmt -- --check <files>`; lint: `statix lint`, `deadnix`; full eval: `nix flake check`. (`nil`/`nixd` are editor language servers — OpenCode does not run LSPs, so they are not an agent check step.)
 
 ### Build and Test
 - **Test configuration**: `sudo nixos-rebuild test --flake ./` (applies without making it default)
@@ -47,7 +47,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **Conditional groups**: User groups are conditionally added based on enabled services
 - **Hardware abstraction**: Hardware-specific config separated from host logic
 - **Home Manager integration**: User configurations managed via home-manager modules
-- **Generated JSON files**: Write user-facing JSON with `(import ../lib).jsonFile { ... }`, not `builtins.toJSON` — `builtins.toJSON` emits the whole document on one line, which destroys diffs. Mechanics: `.opencode/skills/configure-software/references/nix-gotchas.md` item 4.
+- **Generated JSON files**: Write user-facing JSON with `(import ../lib).jsonFile { ... }`, not `builtins.toJSON` — `builtins.toJSON` emits the whole document on one line, which destroys diffs. `jsonFile` is `lib/default.nix:103`; mechanics: `.opencode/skills/configure-software/references/nix-gotchas.md` item 4.
 
 ### Host Configuration Flow
 1. `flake.nix` defines nixosConfigurations for each host
@@ -67,8 +67,10 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **home-manager**: User environment and dotfile management
 - **Binary caches**: `cache.nixos.org` plus the fleet's own nix-serve peer caches
   (desktop-leto on the LAN, laptop-xps/laptop-hera/laptop-p16 over Tailscale,
-  `roles/nix.nix:66-71`), `fallback = true` so an unreachable peer never aborts
-  a build; experimental features enabled (`nix-command`, `flakes`)
+  `roles/nix.nix:66-71`, per-host signing keys at `roles/nix.nix:77-82`),
+  `fallback = true` so an unreachable peer never aborts a build; experimental
+  features enabled (`nix-command`, `flakes`). The CachyOS (lantian) and cachix
+  substituter lines there are commented out.
 
 ## Software configuration
 

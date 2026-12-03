@@ -15,9 +15,9 @@ Check which channel a package comes from before quoting its version — the
 overlay swaps specific packages to unstable.
 
 ## Revs from the lock
-Both `flake.lock` files (this repo and standalone
-`~/.config/home-manager`) are v7 **nodes** format; older clones used the
-classic `locks` format. Generic form (handles both):
+The repo's `flake.lock` and standalone `~/.config/home-manager/flake.lock` are
+both v7 **nodes** format (the classic `locks` layout appears only in older
+locks). Form-agnostic lookup:
 
 ```sh
 jq -r 'if .nodes then .nodes.nixpkgs.locked else .locks.nixpkgs.locked end' flake.lock
@@ -39,8 +39,16 @@ in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.re
   evaluates packages (the repo sets `allowUnfree` at `flake.nix:49,58`);
   `(import $SRC {})` is fine for `lib.*` only. Both trees are bare — plain
   `import` works, no `callPackage` wrapper needed.
-- `HM=` is the same resolver with `<name>` = `"home-manager"`; recipes using
-  `$HM` assume it is set. Its `modules/` sits at the tree root.
+- `HM=` is the same resolver for `"home-manager"` — set it explicitly:
+  ```sh
+  HM=$(nix eval --raw --impure --expr 'let
+    lock = builtins.fromJSON (builtins.readFile ./flake.lock);
+    l = (if lock ? nodes then lock.nodes else lock.locks)."home-manager".locked;
+  in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.repo}/tarball/${l.rev}"; }')
+  ```
+  Its `modules/` (the home modules) sits at the tree root — verified:
+  `$HM/modules/default.nix`; the NixOS-side module is the `home-manager/`
+  directory in the same tree.
 - If the input is not in the store yet, this downloads from api.github.com —
   some hosts restrict that DNS; materialize via any repo flake eval on a
   machine with connectivity, or run the resolver there.
@@ -72,9 +80,11 @@ nix eval .#nixosConfigurations.<host>.config.<option.path>
 ```sh
 # nixpkgs option definition (type, default, docstring sit in the same block)
 rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $SRC/nixos/modules
-# the module file itself, if it exists — modules live in category subdirs;
-# eyeballing one directory under-concludes and false-negatives
-find $SRC/nixos/modules -iname '<name>.nix'   # → services/misc/litellm.nix
+# the module file, if it is named after the module — modules live in category
+# subdirs, so eyeballing one directory under-concludes. Scoped + -type f:
+find $SRC/nixos/modules/services -type f -iname '<name>.nix'   # → services/misc/litellm.nix, databases/postgresql.nix
+# Many modules are a directory with a default.nix (openssh → services/networking/ssh/sshd.nix),
+# so a name-based find misses them: the option-name grep above is the primary recipe.
 # home-manager (HM) option definitions
 rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $HM/modules   # $HM from the resolver above
 ```
@@ -87,11 +97,15 @@ B=$(nix build --no-link --print-out-paths \
 ```
 An eval'd `outPath` is only a path string — the store path is **not
 realized**; `nix build --no-link --print-out-paths` realizes it. For a big
-interpreted package (litellm) that build is expensive, so prefer pulling the
-closure from a peer that already has it: the fleet serves its store over
-nix-serve (`roles/nix.nix:66-71`), e.g.
-`nix copy --from http://laptop-xps:5000/ /nix/store/<path>`, or run the
-`--help` on the machine that has the path.
+interpreted package (litellm) that build is expensive, so pull the closure
+from a peer that already has it — the fleet serves its store over nix-serve
+on :5000 (`roles/nix.nix:66-71`):
+`nix copy --from http://<peer>:5000/ --to file:///tmp/<name> /nix/store/<path>`
+(a plain `--to /tmp/<name>` is a *chroot* store target; the `file://` prefix is
+the binary-cache/file form), and `nix copy --to http://<peer>:5000/
+/nix/store/<path>` publishes the other way. `nix store ls` needs a URL store,
+so the "is it realized there?" check is `nix store ls --from http://<peer>:5000/
+/nix/store/<path>`, not a bare path.
 
 ## namaka snapshots (`tests/snapshots`)
 Layout (verified):
@@ -104,11 +118,17 @@ The flake's `snapshots` check (namaka.lib.load) throws on any mismatch or
 missing snapshot.
 
 Regenerate after an intentional change:
-- CLI (binary ships in nixpkgs — pinned, cached):
+- CLI (binary ships in nixpkgs — pinned, cached; `nix shell` needs the
+  experimental-features flags in pure mode):
   ```sh
-  nix shell nixpkgs#namaka -c namaka check    # write pending snapshots
-  nix shell nixpkgs#namaka -c namaka review   # accept/reject
+  nix shell nixpkgs#namaka --extra-experimental-features 'nix-command flakes' \
+      -c namaka check    # wraps `nix flake check`; writes pending snapshots for failures
+  nix shell nixpkgs#namaka --extra-experimental-features 'nix-command flakes' \
+      -c namaka review   # reviews pending snapshots; accept/reject
   ```
+  `check` is the wrapper around `nix flake check` that prepares snapshots for
+  failed tests; `review` reads the pending ones (`tests/snapshots/*/_snaptmp`)
+  and does not run the check.
 - Manual, for a failed `<name>` with format `"string"`:
   ```sh
   cd tests/snapshots/<name>
@@ -117,5 +137,5 @@ Regenerate after an intentional change:
   `--raw` matters: plain `nix eval` quotes the string and the snapshot then
   fails the `snapshots` check (verified byte-identical with `--raw`).
   (`"json"`: `#json` + the `builtins.toJSON` rendering, raw; `"pretty"`:
-  `lib.generators.toPretty` rendering, raw.) `cmp` against the previous
-  file before replacing it; then re-run `nix flake check`.
+  `lib.generators.toPretty` rendering, raw.) `cmp` against the stored snapshot
+  before replacing it; then re-run `nix flake check`.

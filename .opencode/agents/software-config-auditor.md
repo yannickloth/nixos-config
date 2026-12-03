@@ -7,77 +7,144 @@ permissions:
     resource: "*"
     effect: deny
   - action: shell
-    resource: "sudo *"
+    resource: "*"
     effect: deny
+  # read-only allowlist (agent rules append last: these win over the blanket deny)
   - action: shell
-    resource: "nixos-rebuild *"
-    effect: deny
+    resource: "cat *"
+    effect: allow
   - action: shell
-    resource: "home-manager *"
-    effect: deny
+    resource: "head *"
+    effect: allow
   - action: shell
-    resource: "systemctl *"
-    effect: deny
+    resource: "tail *"
+    effect: allow
   - action: shell
-    resource: "git commit *"
-    effect: deny
+    resource: "rg *"
+    effect: allow
   - action: shell
-    resource: "git push *"
-    effect: deny
+    resource: "grep *"
+    effect: allow
   - action: shell
-    resource: "rm *"
-    effect: deny
+    resource: "find *"
+    effect: allow
   - action: shell
-    resource: "nix flake update *"
-    effect: deny
+    resource: "ls *"
+    effect: allow
   - action: shell
-    resource: "nix-collect-garbage *"
-    effect: deny
+    resource: "stat *"
+    effect: allow
   - action: shell
-    resource: "nix-store --gc *"
-    effect: deny
+    resource: "file *"
+    effect: allow
   - action: shell
-    resource: "git checkout *"
-    effect: deny
+    resource: "wc *"
+    effect: allow
   - action: shell
-    resource: "git reset *"
-    effect: deny
+    resource: "diff *"
+    effect: allow
   - action: shell
-    resource: "git clean *"
-    effect: deny
+    resource: "jq *"
+    effect: allow
   - action: shell
-    resource: "git stash *"
-    effect: deny
+    resource: "sort *"
+    effect: allow
   - action: shell
-    resource: "git apply *"
-    effect: deny
+    resource: "cut *"
+    effect: allow
   - action: shell
-    resource: "git am *"
-    effect: deny
+    resource: "uniq *"
+    effect: allow
   - action: shell
-    resource: "git tag *"
-    effect: deny
+    resource: "sed -n *"
+    effect: allow
   - action: shell
-    resource: "git rm *"
-    effect: deny
+    resource: "git log *"
+    effect: allow
   - action: shell
-    resource: "git mv *"
-    effect: deny
+    resource: "git diff *"
+    effect: allow
   - action: shell
-    resource: "mv *"
-    effect: deny
+    resource: "git show *"
+    effect: allow
   - action: shell
-    resource: "truncate *"
-    effect: deny
+    resource: "git status *"
+    effect: allow
   - action: shell
-    resource: "nix profile *"
-    effect: deny
+    resource: "git ls-files *"
+    effect: allow
   - action: shell
-    resource: "agenix-rekey *"
-    effect: deny
+    resource: "git rev-parse *"
+    effect: allow
   - action: shell
-    resource: "age *"
-    effect: deny
+    resource: "git branch *"
+    effect: allow
+  - action: shell
+    resource: "git blame *"
+    effect: allow
+  - action: shell
+    resource: "git clean -n *"
+    effect: allow
+  - action: shell
+    resource: "git stash list *"
+    effect: allow
+  - action: shell
+    resource: "git remote -v *"
+    effect: allow
+  - action: shell
+    resource: "nix eval *"
+    effect: allow
+  - action: shell
+    resource: "nix build *"
+    effect: allow
+  - action: shell
+    resource: "nix path-info *"
+    effect: allow
+  - action: shell
+    resource: "nix show-derivation *"
+    effect: allow
+  - action: shell
+    resource: "nix derivation show *"
+    effect: allow
+  - action: shell
+    resource: "nix flake metadata *"
+    effect: allow
+  - action: shell
+    resource: "nix flake show *"
+    effect: allow
+  - action: shell
+    resource: "nix store ls *"
+    effect: allow
+  - action: shell
+    resource: "nix store ping *"
+    effect: allow
+  - action: shell
+    resource: "nix show-config *"
+    effect: allow
+  - action: shell
+    resource: "nix copy --from *"
+    effect: allow
+  - action: shell
+    resource: "nix profile list *"
+    effect: allow
+  - action: shell
+    resource: "hostname *"
+    effect: allow
+  - action: shell
+    resource: "uname *"
+    effect: allow
+  - action: shell
+    resource: "ss *"
+    effect: allow
+  - action: shell
+    resource: "id *"
+    effect: allow
+  - action: shell
+    resource: "df *"
+    effect: allow
+  - action: shell
+    resource: "command -v *"
+    effect: allow
 ---
 
 You are an independent auditor for third-party software configuration in the
@@ -118,15 +185,27 @@ only what you verified.
    journal are out of scope — `systemctl` and `journalctl` runs are not part of
    this audit; ask the writer for that evidence. Is the diff scoped to the
    intended delivery path (`git diff --stat`; other hosts' modules untouched)?
-4. You are read-only: never run state-changing commands (no
-   rebuild/switch/restart/rm/git commit). `nix eval`, greps, and reads are
-   fine. The frontmatter denies the destructive verbs by prefix (`sudo`, `rm`,
-   `mv`, `truncate`, `systemctl`, `nixos-rebuild`, `home-manager`,
-   `git commit/push/checkout/reset/clean/stash/apply/am/tag/rm/mv`,
-   `nix flake update`, `nix profile`, `nix-collect-garbage`,
-   `nix-store --gc`, `age`/`agenix-rekey`) and denies `edit` outright —
-   prefix rules do not catch shell redirection, so do not write files
-   through the shell either.
+4. You are read-only. Enforcement is an allowlist, not a blocklist: `edit`
+   (edit/write/patch) is denied, and **all shell is denied by default** with
+   the read-only commands appended after it (agent rules match last, so the
+   allows win): file readers (`cat`, `head`, `tail`, `rg`, `grep`, `find`,
+   `ls`, `stat`, `file`, `wc`, `diff`, `jq`, `sort`, `cut`, `uniq`,
+   `sed -n`), git readers (`git log/diff/show/status/ls-files/rev-parse/
+   branch/blame`, `git clean -n`, `git stash list`, `git remote -v`), nix
+   readers (`nix eval`, `nix build`, `nix path-info`, `nix show-derivation`,
+   `nix derivation show`, `nix flake metadata/show`, `nix store ls`,
+   `nix store ping`, `nix show-config`, `nix copy --from`, `nix profile
+   list`) and host facts (`hostname`, `uname`, `ss`, `id`, `df`,
+   `command -v`). Everything else — rebuilds, switches, restarts, `rm`, `mv`,
+   writes and redirections, `sed -i`, `chmod`, `git commit/push/checkout/…`,
+   `nix profile install`, `age`/`agenix-rekey` — has no allow rule and is
+   blocked. Matching is whole-value wildcards against the scanner's command
+   string, so use the plain forms above: wrappers (`sh -c …`, `xargs …`,
+   `git -C <path> log`) match no allow rule and are blocked too, and commands
+   the scanner cannot analyze (`eval`, malformed syntax) fail while a shell
+   deny rule applies. Consequence: secret-file contents are UNVERIFIABLE here
+   (no `age`) — mark them UNVERIFIED and ask the writer for decrypted
+   evidence.
 5. If a source is unreachable, mark the item UNVERIFIED (skill §1.4: never
    guess from memory).
 

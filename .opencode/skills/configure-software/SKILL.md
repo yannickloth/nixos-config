@@ -106,6 +106,7 @@ that matters; paths can pin different versions — say so.
 |---|---|
 | NixOS/home-manager option | the **pinned nixpkgs/home-manager source on disk** (option definition + docstring) — not nixos.org (tracks another revision) |
 | Config file (yaml/json/toml) | vendor docs **at the pinned version**; published schema if any |
+| yaml/env/systemd config the repo *ships* | the software's own docs — repo text is not the spec (see 1.2) |
 | CLI flags | `--help`/man **of the pinned store binary** |
 | systemd unit | `systemd.unit(5)` |
 | env vars / .env | vendor docs at the pinned version |
@@ -144,7 +145,10 @@ systemctl --user restart <unit>`). Only on the target machine, only what a
 Non-trivial change → launch `software-config-auditor` (hypothesis-check mode)
 with: software, pinned version + source paths, target host + state, serving
 chain, and the intended option/claim set with your stated meanings.
-**No option is written that failed the check.** Failed/absent option → adapt
+**No option is written that failed the check.** The subagent runs in the
+background and reports when it goes idle — the gate closes only when its
+report lands, so write nothing before that report arrives. Failed/absent
+option → adapt
 (correct name/shape) or escalate to the user (bump version? overlay? different
 module?). Source unreachable → mark UNVERIFIED and stop; never guess from
 memory. If the auditor cannot be launched (the parent agent lacks `subagent`
@@ -176,9 +180,10 @@ Minimal config; only verified options. Environment conventions:
 
 ### 3.1 Static
 - changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`),
-  `statix lint`, `deadnix` (direnv activates the repo devShell; otherwise run
-  both under `nix develop -c`);
-- repo: `nix flake check`;
+  `statix lint`, `deadnix .` (direnv activates the repo devShell; otherwise
+  run both under `nix develop -c`);
+- repo: `nix flake check` — static only with `--no-build` (plain `nix flake
+  check` builds every `checks.*`, incl. the full nixosConfigurations matrices);
 - affected host(s): `nix build .#nixosConfigurations.<host>`;
 - other surfaces: `systemd-analyze verify`, schema check, the software's own
   check/validate mode where it has one.
@@ -207,8 +212,9 @@ itself can break things.
 
 ### 3.6 Re-verify + audit
 Re-run 3.4. Non-trivial → `software-config-auditor` (audit mode) with the
-diff, the reality claims, and your ledger. On FAIL: present the findings to
-the user before proceeding.
+diff, the reality claims, and your ledger — same background rule as 1.4:
+wait for its report. On FAIL: present the findings to the user before
+proceeding.
 
 ### 3.7 Commit + report
 Commit message (root cause, not just the diff):
