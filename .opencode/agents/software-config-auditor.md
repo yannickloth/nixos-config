@@ -11,8 +11,7 @@ permissions:
     effect: deny
   # broad denies for realize/publish verbs; the narrow allows below re-open only
   # their non-writing forms (rules match in order, last match wins).
-  # A middle "*" in a resource requires a literal space after the word
-  # before it — "nix copy --from * --to file:///tmp/*" never matches.
+  # A middle "*" in a resource needs a LITERAL SPACE after the word before it.
   - action: shell
     resource: "nix build *"
     effect: deny
@@ -22,7 +21,7 @@ permissions:
   - action: shell
     resource: "nix copy --to *"
     effect: deny
-  # read-only allowlist
+  # read-only allowlist (bare "hostname" only; the set-form is denied below)
   - action: shell
     resource: "cat *"
     effect: allow
@@ -132,6 +131,9 @@ permissions:
     resource: "nix store ping *"
     effect: allow
   - action: shell
+    resource: "nix store info *"
+    effect: allow
+  - action: shell
     resource: "nix show-config *"
     effect: allow
   - action: shell
@@ -144,7 +146,7 @@ permissions:
     resource: "/nix/store/* --help"
     effect: allow
   - action: shell
-    resource: "hostname *"
+    resource: "hostname"
     effect: allow
   - action: shell
     resource: "uname *"
@@ -164,7 +166,8 @@ permissions:
   - action: shell
     resource: "nix copy --from * --to file:///tmp/* "
     effect: allow
-  # narrow denies, appended last so they beat the allows they match
+  # narrow denies, appended last so they beat the allows they match: write-capable
+  # flags of allowed readers, and every shell redirection
   - action: shell
     resource: "find *-delete*"
     effect: deny
@@ -175,7 +178,16 @@ permissions:
     resource: "find *-execdir*"
     effect: deny
   - action: shell
+    resource: "find *-fp*"
+    effect: deny
+  - action: shell
+    resource: "find *-ok*"
+    effect: deny
+  - action: shell
     resource: "sed -n *-i*"
+    effect: deny
+  - action: shell
+    resource: "sed -n --in-place*"
     effect: deny
   - action: shell
     resource: "git branch -d*"
@@ -185,6 +197,46 @@ permissions:
     effect: deny
   - action: shell
     resource: "git branch --delete*"
+    effect: deny
+  - action: shell
+    resource: "git branch -m*"
+    effect: deny
+  - action: shell
+    resource: "git branch --move*"
+    effect: deny
+  - action: shell
+    resource: "git branch -c*"
+    effect: deny
+  - action: shell
+    resource: "git branch --copy*"
+    effect: deny
+  - action: shell
+    resource: "git branch --unset-upstream*"
+    effect: deny
+  - action: shell
+    resource: "hostname *"
+    effect: deny
+  - action: shell
+    resource: "* > *"
+    effect: deny
+  - action: shell
+    resource: "* >> *"
+    effect: deny
+  - action: shell
+    resource: "*>*"
+    effect: deny
+  - action: shell
+    resource: "2>*"
+    effect: deny
+  - action: shell
+    resource: "&>*"
+    effect: deny
+  # plaintext secret paths: no read, even via cat/rg
+  - action: read
+    resource: "secrets/*"
+    effect: deny
+  - action: read
+    resource: "*.secrets"
     effect: deny
 ---
 
@@ -229,25 +281,28 @@ only what you verified.
    `nix copy --from`, `nix copy --to`) are denied broadly, the read-only
    commands are allowed, and the narrow forms re-open
    (`nix build --no-link --print-out-paths …`,
-   `nix copy --from … --to file:///tmp/…`, `/nix/store/<binary> --help`)
-   while write-capable variants stay denied (`find -delete/-exec/-execdir`,
-   `sed -n -i`, `git branch -d/-D/--delete`, `nix copy --to …`). The
-   authoritative list is the `permissions` block above; categories: file
-   readers, git readers, nix readers, host facts. What that does **not** buy
-   you: matching is whole-value wildcards against the scanner's command
-   string, so a redirect on an allowed reader (`cat x > file`) matches the
-   allow rule and runs — never write through the shell; interpreters and
-   shells (`sh -c …`, `python3 -c …`, `python -c …`) match no allow rule and
-   are blocked, and unanalyzable commands (`eval`, malformed syntax) fail
-   while a shell deny applies. Flag-only variants of an allowed reader
-   (`git -C <path> log`, `git --no-pager log`) *do* run — the list keys on
-   leading words, not on flags. The allowlist is a speed bump, not a sandbox —
-   docs: "prefer a narrow shell allowlist instead of patterns intended to
-   recognize every dangerous command". Consequences you must respect:
-   `nix copy --from …` accepts any `--to file://<dir>`, so a pull is a write;
-   secret-file contents are UNVERIFIABLE here (no `age`); live unit state is
-   out of scope (§3). Mark such items UNVERIFIED and ask the writer for the
-   evidence.
+   `nix copy --from … --to file:///tmp/…`, `/nix/store/<binary> --help`).
+   Appended last, the narrow denies beat their allows: write-capable flags of
+   allowed readers (`find -delete/-exec/-execdir/-fp*/-ok*`, `sed -n -i`,
+   `git branch -d/-D/-m/-c/--delete/--move/--copy/--unset-upstream`,
+   `hostname <name>`) and **every shell redirection** (`* > *`, `* >> *`,
+   `*>*`, `2>*`, `&>*`). Plaintext secret paths are denied for `read` as well
+   (`secrets/*`, `*.secrets`). The authoritative list is the `permissions`
+   block above; categories: file readers, git readers, nix readers, host
+   facts. What it does **not** buy you: matching is whole-value wildcards on
+   the scanner's command string, so flag variants of an allowed reader
+   (`git -C <path> log`, `git --no-pager log`) run, interpreters (`sh -c …`,
+   `python3 -c …`) match nothing and are blocked, unanalyzable commands
+   (`eval`, malformed syntax) fail while a shell deny applies, and an allowed
+   reader is not content-scoped. Two of the allows are not harmless reads:
+   `nix store ping/info/ls --store …` dials an arbitrary URL, and
+   `nix copy --from … --to file:///tmp/…` writes into that target.
+   Age-encrypted files are unreadable (no `age`); plaintext secret paths are
+   denied — quote the minimum line, never a whole file. The allowlist is a
+   speed bump, not a sandbox (docs: "prefer a narrow shell allowlist instead
+   of patterns intended to recognize every dangerous command"). Live unit
+   state is out of scope (§3). Anything you cannot verify with the allowed
+   verbs → mark UNVERIFIED and ask the writer.
 5. If a source is unreachable, mark the item UNVERIFIED (skill §1.4: never
    guess from memory).
 

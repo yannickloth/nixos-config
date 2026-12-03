@@ -38,9 +38,10 @@ in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.re
 - Import form: `(import $SRC { config.allowUnfree = true; })` for package
   evaluation — it matches what `nix build .#…` does in this repo (the repo sets
   `allowUnfree` at `flake.nix:49,58`). `(import $SRC {})` evaluates `lib.*` and
-  free packages (unfree ones only warn); use it when you want the repo's
-  guard-free view. Both trees are bare — plain `import` works, no
-  `callPackage` wrapper needed.
+  free packages; an **unfree package throws at eval**
+  (`Refusing to evaluate package 'spotify-…' … because it has an unfree license`),
+  it does not warn — pass `{ config.allowUnfree = true; }` for those. Both
+  trees are bare — plain `import` works, no `callPackage` wrapper needed.
 - `HM=` is the same resolver for `"home-manager"` — set it explicitly:
   ```sh
   HM=$(nix eval --raw --impure --expr 'let
@@ -49,8 +50,9 @@ in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.re
   in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.repo}/tarball/${l.rev}"; }')
   ```
   Its `modules/` (the home modules) sits at the tree root — verified:
-  `$HM/modules/default.nix`; the NixOS-side module is the `home-manager/`
-  directory in the same tree.
+  `$HM/modules/default.nix`. The **NixOS-side module is `$HM/nixos/`**
+  (`flake.nix`: `nixosModules.home-manager = ./nixos`); `$HM/home-manager/`
+  is the `home-manager` CLI package, not the module.
 - If the input is not in the store yet, this downloads from api.github.com —
   some hosts restrict that DNS; materialize via any repo flake eval on a
   machine with connectivity, or run the resolver there.
@@ -80,16 +82,20 @@ nix eval .#nixosConfigurations.<host>.config.<option.path>
 
 ## Grep option definitions in the pinned sources
 ```sh
-# nixpkgs option definition (type, default, docstring sit in the same block)
-rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $SRC/nixos/modules
+# nixpkgs option definition (type, default, docstring sit in the same block).
+# Use the LEAF option name, never the dotted path: `services.litellm = lib.mkOption`
+# matches nothing (modules declare `services.litellm = {`), and plain `mkOption`
+# misses enable/package declarations → include mkEnableOption and mkPackageOption:
+rg -n -B2 -A20 "^\s*<leafName> = lib\.mk(Option|EnableOption|PackageOption)" $SRC/nixos/modules
 # the module file, if it is named after the module — modules live in category
-# subdirs, so eyeballing one directory under-concludes. Scoped + -type f:
-find $SRC/nixos/modules/services -type f -iname '<name>.nix'   # → services/misc/litellm.nix, databases/postgresql.nix
+# subdirs, so eyeballing one directory under-concludes. Whole tree + -type f
+# (cifs is under tasks/filesystems/, ssh under programs/ — a services/ scope misses them):
+find $SRC/nixos/modules -type f -iname '<name>.nix'   # → services/misc/litellm.nix, databases/postgresql.nix
 # Module file names do not track option names: services.openssh → services/networking/ssh/sshd.nix,
 # programs.ssh → programs/ssh.nix; some services are a directory with a default.nix.
-# A name-based find false-negatives, so the option-name rg above stays the primary recipe.
+# A name-based find false-negatives, so the leaf-name rg above stays the primary recipe.
 # home-manager (HM) option definitions
-rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $HM/modules   # $HM from the resolver above
+rg -n -B2 -A20 "^\s*<leafName> = lib\.mk(Option|EnableOption|PackageOption)" $HM/modules   # $HM from the resolver above
 ```
 
 ## Pinned binary `--help`
@@ -108,8 +114,10 @@ by `roles/nix.nix` on the **NixOS** hosts (a CachyOS box has only
 `cache.nixos.org`); the substituter names are Tailscale/MagicDNS names
 (`laptop-xps:5000`, `laptop-hera:5000`, `laptop-p16:5000`) except
 desktop-leto, pinned as a LAN IP (`192.168.178.36:5000`) — use `hostname -I`
-to pick the address, not a name. Peer caches are **read-only** (nix-serve has
-no upload route — PUT/POST on `http://<peer>:5000/nar/…` → 500):
+to pick the address, not a name. Peer caches are **read-only**: nix-serve is
+`starman` + `nix-serve.psgi` with read routes only (`/nix-cache-info`,
+`/*.narinfo`, `/nar/…`, `/log/…`) and `404` for anything else — no upload
+route, so `nix copy --to http://<peer>:5000/ …` can never publish:
 - probe: `nix store ping --store http://<peer>:5000/` (also for `nix path-info`,
   `nix store ls` — these tools take `--store`, not `--from`);
 - pull: `nix copy --from http://<peer>:5000/ --to file:///tmp/<name> /nix/store/<path>`
@@ -134,8 +142,11 @@ The flake's `snapshots` check (namaka.lib.load) throws on any mismatch or
 missing snapshot.
 
 Regenerate after an intentional change:
-- CLI (binary ships in nixpkgs — pinned, cached; `nix shell` needs the
-  experimental-features flags in pure mode):
+- CLI (binary ships in nixpkgs — pinned, cached; `nix shell` needs
+  `--extra-experimental-features 'nix-command flakes'` only where `nix-command`
+  is not enabled — the repo enables it for NixOS hosts at `roles/nix.nix:91-93`
+  and laptop-p16 in `~/.config/nix/nix.conf`, so the plain form works here;
+  `pure-eval` is a different setting and does not gate it):
   ```sh
   nix shell nixpkgs#namaka --extra-experimental-features 'nix-command flakes' \
       -c namaka check    # wraps `nix flake check`; writes pending snapshots for failures

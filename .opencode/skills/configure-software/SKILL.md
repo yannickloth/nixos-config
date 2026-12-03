@@ -184,7 +184,9 @@ Minimal config; only verified options. Environment conventions:
 ## Phase 3 — Validate against reality
 
 ### 3.1 Static
-- changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`),
+- changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`) —
+  pass files, never `.` (deprecated, and it dies on the gitignored
+  `users/result/` tree);
   `statix check` (exit 1 on warnings — compare against the pre-change
   baseline), `deadnix .` (direnv activates the repo devShell; otherwise run
   them under `nix develop -c`);

@@ -69,7 +69,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **home-manager**: User environment and dotfile management
 - **Binary caches**: `cache.nixos.org` plus the fleet's own nix-serve peer caches
   (desktop-leto on the LAN, laptop-xps/laptop-hera/laptop-p16 over Tailscale,
-  `roles/nix.nix:66-71`, per-host signing keys at `roles/nix.nix:78-83`),
+  `roles/nix.nix:66-71`, per-host signing keys at `roles/nix.nix:80-83`),
   `fallback = true` so an unreachable peer never aborts a build; experimental
   features enabled (`nix-command`, `flakes`). The CachyOS (lantian) and cachix
   substituter lines there are commented out.
