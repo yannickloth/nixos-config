@@ -4,7 +4,7 @@ mode: subagent
 model: proxy/lieutenant
 permissions:
   # Deny-by-default: edit is denied and ALL shell is denied. The allows below
-  # re-open the read-only commands plus the write-touching forms named in §4;
+  # re-open the read-only commands plus the write-touching forms named in Method step 4;
   # the narrow denies at the end re-close write-capable variants of allowed
   # readers. Rules are whole-value wildcards on the scanner command string
   # (* = zero or more chars, ? = exactly one), LAST MATCH WINS. A pattern
@@ -16,8 +16,9 @@ permissions:
   - action: shell
     resource: "*"
     effect: deny
-  # read-only allowlist (bare "hostname" and bare "git branch" only; arg forms
-  # allowed individually, any other argument denied below)
+  # shell allowlist (bare "hostname" and bare "git branch" only; arg forms
+  # allowed individually, any other argument denied below; the write-touching
+  # forms named in Method step 4 sit within this block)
   - action: shell
     resource: "cat *"
     effect: allow
@@ -295,7 +296,7 @@ permissions:
     resource: "git branch --show-current*"
     effect: allow
   # plaintext secret paths: denied for the read tool (shell readers are
-  # NOT path-scoped — see §4; /etc/nixos/cifs is also shell-denied above)
+  # NOT path-scoped — see Method step 4; /etc/nixos/cifs is also shell-denied above)
   - action: read
     resource: "secrets/*"
     effect: deny
@@ -405,7 +406,7 @@ only what you verified.
    probe, not to reason about. The allowlist is a
    speed bump, not a sandbox (docs: "prefer a narrow shell allowlist instead of
    patterns intended to recognize every dangerous command"). Live unit state is
-   out of scope (§3). Anything you cannot verify with the allowed verbs → mark
+   out of scope (Method step 3). Anything you cannot verify with the allowed verbs → mark
    UNVERIFIED and ask the writer.
 5. If a source is unreachable, mark the item UNVERIFIED (skill §1.4: never
    guess from memory).

@@ -189,8 +189,7 @@ Minimal config; only verified options. Environment conventions:
 
 ### 3.1 Static
 - changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`) —
-  pass files to `nix fmt`, never `.` (deprecated there, and it dies on the
-  gitignored `users/result/` tree); `statix check` (exit 1 on warnings —
+  pass files to `nix fmt`, never `.`; `statix check` (exit 1 on warnings —
   compare against the pre-change baseline), `deadnix .` (a directory is fine
   there, but it exits 0 even when it reports dead code — gate on `statix`;
   direnv activates the repo devShell, otherwise run under `nix develop -c`).

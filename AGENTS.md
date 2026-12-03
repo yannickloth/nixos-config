@@ -57,7 +57,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 ### Host Configuration Flow
 1. `flake.nix` defines nixosConfigurations for each host
 2. Host configuration imports base modules, user configs, and hardware configs
-3. Feature modules are selectively imported to enable features
+3. Roles, apps, services, and user modules are imported per host from the `hosts/` configuration
 4. Hardware modules provide device-specific settings
 
 ### Secrets Management
