@@ -5,16 +5,19 @@ Everything here was verified against this repo's flake (nodes-format
 
 ## The two channels
 - `nixpkgs` = nixos-26.05 (stable base for everything).
-- `nixpkgs-unstable` = only for the AI-tooling overlay
-  (`overlays/ai-unstable.nix`, consumed via `users/ai-pkgs.nix`).
+- `nixpkgs-unstable` = the AI-tooling overlay
+  (`overlays/ai-unstable.nix`, consumed via `users/ai-pkgs.nix`) plus the
+  uv2nix/pyproject toolchain and the hermes-agent build
+  (`flake.nix:33-41,61`).
 - `home-manager` = release-26.05.
 
 Check which channel a package comes from before quoting its version — the
 overlay swaps specific packages to unstable.
 
 ## Revs from the lock
-This repo's `flake.lock` is in the **nodes** format; standalone
-`~/.config/home-manager/flake.lock` is classic (`locks`). Generic form:
+Both `flake.lock` files (this repo and standalone
+`~/.config/home-manager`) are v7 **nodes** format; older clones used the
+classic `locks` format. Generic form (handles both):
 
 ```sh
 jq -r 'if .nodes then .nodes.nixpkgs.locked else .locks.nixpkgs.locked end' flake.lock
@@ -65,17 +68,24 @@ nix eval .#nixosConfigurations.<host>.config.<option.path>
 ```sh
 # nixpkgs option definition (type, default, docstring sit in the same block)
 rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $SRC/nixos/modules
-# the module file itself, if it exists
-ls $SRC/nixos/modules/services/<name>.nix        # absence = no module (litellm: none)
+# the module file itself, if it exists — modules live in category subdirs;
+# eyeballing one directory under-concludes and false-negatives
+find $SRC/nixos/modules -iname '<name>.nix'   # → services/misc/litellm.nix
 # home-manager (HM) option definitions
 rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $HM/modules
 ```
 
 ## Pinned binary `--help`
 ```sh
-B=$(nix eval --raw --impure --expr "(import $SRC { config.allowUnfree = true; }).<pkg>.outPath")
+B=$(nix build --no-link --print-out-paths \
+    --expr "(import $SRC { config.allowUnfree = true; }).<pkg>")
 "$B/bin/<name>" --help
 ```
+An eval'd `outPath` is only a path string — the store path is **not
+realized**; `nix build --no-link --print-out-paths` realizes it. If the
+package was built elsewhere (user-service builds on CachyOS have their own
+paths), copy it in first (`nix copy`) or run the `--help` on the machine
+that has it.
 
 ## namaka snapshots (`tests/snapshots`)
 Layout (verified):
@@ -88,16 +98,18 @@ The flake's `snapshots` check (namaka.lib.load) throws on any mismatch or
 missing snapshot.
 
 Regenerate after an intentional change:
-- CLI (builds the Rust binary on first use — slow once, then cached):
+- CLI (binary ships in nixpkgs — pinned, cached):
   ```sh
-  nix shell github:nix-community/namaka/v0.2.1 -c namaka check    # write pending snapshots
-  nix shell github:nix-community/namaka/v0.2.1 -c namaka review   # accept/reject
+  nix shell nixpkgs#namaka -c namaka check    # write pending snapshots
+  nix shell nixpkgs#namaka -c namaka review   # accept/reject
   ```
-  (The nixpkgs `namaka` package is library-only — no binary.)
 - Manual, for a failed `<name>` with format `"string"`:
   ```sh
   cd tests/snapshots/<name>
-  { echo "#string"; nix eval --impure --expr "$(cat expr.nix)"; } > ../_snapshots/<name>
+  { echo "#string"; nix eval --raw --impure --expr "$(cat expr.nix)"; } > ../_snapshots/<name>
   ```
-  (`"json"`: file content is `#json` + `builtins.toJSON` of the value;
-  `"pretty"`: `lib.generators.toPretty`.) Then re-run `nix flake check`.
+  `--raw` matters: plain `nix eval` quotes the string and the snapshot then
+  fails the `snapshots` check (verified byte-identical with `--raw`).
+  (`"json"`: `#json` + the `builtins.toJSON` rendering, raw; `"pretty"`:
+  `lib.generators.toPretty` rendering, raw.) `cmp` against the previous
+  file before replacing it; then re-run `nix flake check`.

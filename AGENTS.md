@@ -8,7 +8,8 @@ this repository.
 ### System Management
 - **Update packages**: `nix flake update` (updates flake.lock)
 - **Apply configuration**: `sudo nixos-rebuild switch --flake ./`
-- **Format Nix files**: `nixpkgs-fmt` or `nixfmt-rfc-style`
+- **Format Nix files**: `nix fmt` (repo formatter is `pkgs.nixfmt`, `flake.nix:97`;
+  `nixfmt-rfc-style` is a deprecated alias for the same package)
 - **Check syntax**: Use `nixd` language server for Nix files
 
 ### Build and Test
@@ -51,8 +52,10 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 4. Hardware modules provide device-specific settings
 
 ### Secrets Management
-- No specific secret management tool is used
-- Secrets are either hashed in .nix files or excluded from repo
+- Secrets are managed with [agenix](https://github.com/ryantm/agenix): age-encrypted
+  `.age` files committed to git, recipients declared in `secrets.nix` — see
+  `secrets-structure/README.md` for the key-store and re-keying model
+- Password hashes live in `.nix` files; non-secret config is excluded from the repo
 - CIFS credentials stored per mount in `secrets/cifs/<name>.secrets` (gitignored)
 
 ### External Dependencies

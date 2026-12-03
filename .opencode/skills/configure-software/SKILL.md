@@ -59,7 +59,7 @@ the process failed.
 hostname                      # in this fleet the hostname IS the flake host name
 test -d /etc/nixos && echo NIXOS || echo NOT-NIXOS
 head -3 /etc/os-release
-nixos-rebuild list | head -3  # current generation (NixOS only)
+nixos-rebuild list-generations | head -3  # current generation (NixOS only; nixos-rebuild-ng has no plain "list")
 ls ~/.config/home-manager     # standalone home-manager? Its flake.lock has its OWN pins
 ```
 | Target state | Consequences |
@@ -112,9 +112,14 @@ that matters; paths can pin different versions — say so.
 | env vars / .env | vendor docs at the pinned version |
 | container | image docs; `podman inspect` of the running container |
 
-Note: the absence check matters too — litellm has **no** `services.litellm`
-module in the pinned nixpkgs 26.05, so the repo's own module + raw config file
-are the whole surface there.
+Presence and absence checks go through `find`/`rg` against the pinned
+source — never a directory eyeball (modules hide in category subdirs:
+litellm's upstream module is `nixos/modules/services/misc/litellm.nix`,
+defining `services.litellm.{enable,package,stateDir,host,port,settings,
+environment,environmentFile,openFirewall}`). The repo's
+`services.litellm-proxy` (system) and `litellm-proxy` (home-manager) are
+separate in-tree surfaces layered on the package — check the upstream
+module's option set and yaml schema before inventing raw-config options.
 
 ## Phase 1 — Verify hypotheses
 
@@ -173,7 +178,8 @@ Minimal config; only verified options. Environment conventions:
 
 ### 3.1 Static
 - changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`),
-  `statix lint`, `deadnix`;
+  `statix lint`, `deadnix` (from the repo devShell — direnv activates it;
+  otherwise `nix develop -c statix lint`);
 - repo: `nix flake check`;
 - affected host(s): `nix build .#nixosConfigurations.<host>`;
 - other surfaces: `systemd-analyze verify`, schema check, the software's own

@@ -1,5 +1,5 @@
 ---
-description: Independent read-only auditor for third-party software config in this repo. Two modes — hypothesis-check (pre-write: verify the intended options/claims against the pinned version's authoritative sources) and audit (post-write: re-verify a diff and the writer's reality claims). Re-derives everything; does not trust the writer's ledger.
+description: "Independent read-only auditor for third-party software config in this repo. Two modes — hypothesis-check (pre-write: verify the intended options/claims against the pinned version's authoritative sources) and audit (post-write: re-verify a diff and the writer's reality claims). Re-derives everything; does not trust the writer's ledger."
 mode: subagent
 model: proxy/lieutenant
 permissions:
@@ -35,6 +35,48 @@ permissions:
     effect: deny
   - action: shell
     resource: "nix-store --gc *"
+    effect: deny
+  - action: shell
+    resource: "git checkout *"
+    effect: deny
+  - action: shell
+    resource: "git reset *"
+    effect: deny
+  - action: shell
+    resource: "git clean *"
+    effect: deny
+  - action: shell
+    resource: "git stash *"
+    effect: deny
+  - action: shell
+    resource: "git apply *"
+    effect: deny
+  - action: shell
+    resource: "git am *"
+    effect: deny
+  - action: shell
+    resource: "git tag *"
+    effect: deny
+  - action: shell
+    resource: "git rm *"
+    effect: deny
+  - action: shell
+    resource: "git mv *"
+    effect: deny
+  - action: shell
+    resource: "mv *"
+    effect: deny
+  - action: shell
+    resource: "truncate *"
+    effect: deny
+  - action: shell
+    resource: "nix profile *"
+    effect: deny
+  - action: shell
+    resource: "agenix-rekey *"
+    effect: deny
+  - action: shell
+    resource: "age *"
     effect: deny
 ---
 
@@ -75,7 +117,13 @@ only what you verified.
    path (`git diff --stat`; other hosts' modules untouched)?
 4. You are read-only: never run state-changing commands (no
    rebuild/switch/restart/rm/git commit). `nix eval`, greps, and reads are
-   fine.
+   fine. The frontmatter denies the destructive verbs by prefix (`sudo`, `rm`,
+   `mv`, `truncate`, `systemctl`, `nixos-rebuild`, `home-manager`,
+   `git commit/push/checkout/reset/clean/stash/apply/am/tag/rm/mv`,
+   `nix flake update`, `nix profile`, `nix-collect-garbage`,
+   `nix-store --gc`, `age`/`agenix-rekey`) and denies `edit` outright —
+   prefix rules do not catch shell redirection, so do not write files
+   through the shell either.
 5. If a source is unreachable, mark the item UNVERIFIED. Never guess from
    memory.
 
