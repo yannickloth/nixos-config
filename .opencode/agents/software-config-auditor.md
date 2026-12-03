@@ -4,17 +4,19 @@ mode: subagent
 model: proxy/lieutenant
 permissions:
   # Deny-by-default: edit is denied and ALL shell is denied. The allows below
-  # re-open the read-only commands plus three write-touching forms
-  # (nix build realization, the peer-cache pull, store-binary --help); the narrow
-  # denies at the end re-close write-capable variants of allowed readers.
-  # Rules are whole-value wildcards on the scanner command string, LAST MATCH WINS.
+  # re-open the read-only commands plus the write-touching forms named in §4;
+  # the narrow denies at the end re-close write-capable variants of allowed
+  # readers. Rules are whole-value wildcards on the scanner command string
+  # (* = zero or more chars, ? = exactly one), LAST MATCH WINS. A pattern
+  # ending in " *" also matches the command with no arguments (docs), so the
+  # bare-arg exception uses "hostname" + the deny uses "hostname ?*".
   - action: edit
     resource: "*"
     effect: deny
   - action: shell
     resource: "*"
     effect: deny
-  # read-only allowlist (bare "hostname" only; the set-form is denied below)
+  # read-only allowlist (bare "hostname" only; any argument is denied below)
   - action: shell
     resource: "cat *"
     effect: allow
@@ -222,7 +224,7 @@ permissions:
     resource: "git branch --edit-description*"
     effect: deny
   - action: shell
-    resource: "hostname *"
+    resource: "hostname ?*"
     effect: deny
   - action: shell
     resource: "* > *"
@@ -306,7 +308,9 @@ only what you verified.
    variants: `find -delete/-exec/-execdir/-fp*/-fls*/-ok*`, `sed -n -i`,
    `sed -n --in-place`, `git branch -d/-D/-m/-c/--delete/--move/--copy/
    --unset-upstream/-u/--set-upstream*/--track*/--edit-description*`,
-   `hostname <name>`, and shell redirections (`* > *`, `* >> *`, `*>*`,
+   `hostname <name>` (denied as `hostname ?*` — `?` is exactly one character,
+   and a `hostname *` deny would also match the bare command, since a pattern
+   ending in ` *` matches the no-argument form), and shell redirections (`* > *`, `* >> *`, `*>*`,
    `2>*`, `&>*` — the spaced pair is measured; the compact forms are declared,
    not measured). Plaintext secret paths are denied for `read` too
    (`secrets/*`, `*.secrets`); age-encrypted files are unreadable (no `age`).

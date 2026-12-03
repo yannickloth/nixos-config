@@ -113,8 +113,12 @@ pull the closure from a peer that already has it. Peer caches are configured
 by `roles/nix.nix` on the **NixOS** hosts (a CachyOS box has only
 `cache.nixos.org`); the substituter names are Tailscale/MagicDNS names
 (`laptop-xps:5000`, `laptop-hera:5000`, `laptop-p16:5000`) except
-desktop-leto, pinned as a LAN IP (`192.168.178.36:5000`) — use `hostname -I`
-to pick the address, not a name. Peer caches are **read-only**: nix-serve is
+desktop-leto, pinned as a LAN IP (`192.168.178.36:5000`) — to pick *which*
+local address reaches that peer, use `ip route get 192.168.178.36` (prints
+`src <your-LAN-IP>`) or `ip -4 addr show`. `hostname -I` does **not** work
+here: hostname is GNU inetutils, which has no `-I` (exit 64, "invalid option")
+and its `-i` returns `127.0.1.1` from `/etc/hosts`, not a LAN address. Peer
+caches are **read-only**: nix-serve is
 `starman` + `nix-serve.psgi` with read routes only (`/nix-cache-info`,
 `/*.narinfo`, `/nar/…`, `/log/…`) and `404` for anything else — no upload
 route, so `nix copy --to http://<peer>:5000/ …` can never publish:
@@ -122,8 +126,11 @@ route, so `nix copy --to http://<peer>:5000/ …` can never publish:
   `nix store ls` — flag note below);
 - pull: `nix copy --from http://<peer>:5000/ --to file:///tmp/<name> /nix/store/<path>`
   (a plain `--to /tmp/<name>` is a *chroot* store target — the `file://` prefix
-  is the file/binary-cache form; the destination is your choice, so a copy is
-  a write, not a read),
+  is the file/binary-cache form; measured here: the `file://` form exits 0 and
+  fills the target with `*.narinfo`/`nar`, the plain form builds a
+  `/tmp/<name>/nix/store/…` tree and dies with `cannot add path '…' because it
+  lacks a signature by a trusted key` on a box without the peers' keys; the
+  destination is your choice, so a copy is a write, not a read),
 - publish: `nix copy --to ssh://<peer> /nix/store/<path>` (SSH store, not the
   peer's :5000),
 - "is it realized there?": local `nix store ls /nix/store/<path>`; remote

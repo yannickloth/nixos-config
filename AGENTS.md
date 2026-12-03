@@ -11,7 +11,8 @@ this repository.
 - **Format Nix files**: `nix fmt -- --check <files>` / `nix fmt <files>` (repo
   formatter `pkgs.nixfmt`, `flake.nix:97`; full rule incl. "never pass `.`":
   `.opencode/skills/configure-software/references/nix-gotchas.md` item 6)
-- **Check syntax / lint**: `statix check` (exit 1 on warnings), `deadnix .`;
+- **Check syntax / lint**: `statix check` (exit 1 on warnings), `deadnix .`
+  (exits 0 even when it reports dead code);
   static eval: `nix flake check --no-build` (plain `check` also builds every
   `checks.*` — see the `configure-software` skill, 3.1). (`nil`/`nixd` are
   editor language servers — OpenCode does not run LSPs, so they are not an
