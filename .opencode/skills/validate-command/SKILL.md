@@ -1,6 +1,6 @@
 ---
 name: Validate Command
-description: Use before running any state-changing or high-blast-radius command in this environment — nixos-rebuild or home-manager switch, systemctl stop/restart, rm/mv on state or env files, nix flake update, nix gc, git push, database operations, secrets operations.
+description: Use before running any state-changing or high-blast-radius command in this environment — nixos-rebuild or home-manager switch, systemctl stop/restart, rm/mv on state or env files, nix flake update, nix-collect-garbage or nix store gc, git push, database writes, secrets operations.
 ---
 
 # Validate Command
@@ -9,9 +9,6 @@ Before running a state-changing or high-blast-radius command, validate two
 things: **the parameters** (is it the command I intend, aimed where I intend?)
 and **the consequences** (what will the world look like after?). If you cannot
 explain a parameter or predict a consequence, stop.
-
-Read-only commands (status, journalctl, cat, grep, ls, nix eval) need no
-validation — just run them.
 
 ## 1. Parameter check
 - **Target.** Which machine/user/host does it act on? The command runs on the
@@ -38,7 +35,7 @@ validation — just run them.
 ## 3. Gate
 | Class | Rule |
 |---|---|
-| read-only | just run |
+| read-only (status, journalctl, cat, grep, ls, nix eval) | just run |
 | local, reversible, contained (restarting one user unit, `home-manager switch` on the agent's own host when a fix was requested) | run, then verify |
 | irreversible, session-disrupting, shared state (git push), or secrets/data | state the predicted consequences, ask first |
 | unexplained parameter or unpredictable consequence | stop |
@@ -63,10 +60,13 @@ validation — just run them.
   for every host in the fleet. Scope it: `nix flake update <input>`.
 - `git push` — shared state. Show `git log origin/<branch>..HEAD` and the
   diff scope first.
-- `nix-store --gc` / `nix-collect-garbage` — destroys generations, including
-  rollback targets. Never run unless the user explicitly asked.
-- `agenix` / age operations — secrets. Creating a new secret needs the age
-  keys (key-store machine); decryption may only work on hosts that hold the
-  key.
+- `nix-store --gc` / `nix-collect-garbage` / `nix gc` (`nix store gc`) —
+  destroys generations, including rollback targets. Never run unless the user
+  explicitly asked.
+- `nix profile install/remove/upgrade` — mutates the **user** profile
+  (`~/.nix-profile`), not the system; a `home-manager switch` does not undo
+  it. Look first: `nix profile list`.
+- `agenix` / age operations — secrets; irreversible, see gotcha 5 (the age
+  keys live on the key-store machine).
 - anything with `psql` / migrations — data. Preview the statement, name the
   database, prefer `BEGIN` with rollback.

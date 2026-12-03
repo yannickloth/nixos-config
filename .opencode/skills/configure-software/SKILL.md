@@ -38,7 +38,7 @@ the process failed.
 - **`software-config-auditor` subagent** — the heavy read-only verification:
   fresh context, re-derives from sources, does not trust the writer's ledger.
   Two modes: *hypothesis-check* (pre-write) and *audit* (post-write).
-- **Triviality threshold:** single option, known software, version unchanged →
+- **Triviality rule:** single option, known software, version unchanged →
   the main agent self-verifies (one grep in the pinned source), no subagent.
   Anything heavier → auditor.
 - Any state-changing command the phases below trigger (apply, perturbation,
@@ -78,8 +78,7 @@ systemctl --user cat <unit>           # Unit + Service sections
 # then cat the on-disk artifacts the unit references:
 # EnvironmentFile=/Environment= targets, /run, /tmp, /var/lib
 ```
-"Config writes X" ≠ "X is on disk". Stale env files and build artifacts outlive
-config edits and keep influencing the running process.
+"Config writes X" ≠ "X is on disk".
 
 ### 0.4 Delivery-path map + serving chain
 List **every** path by which this software reaches a running instance:
@@ -129,8 +128,7 @@ module's option set and yaml schema before inventing raw-config options.
 - **Capability claims** (what the software supports: backends, fallbacks,
   bundled binaries): vendor docs **and the installed store path** — grep the
   package for the claimed feature, check schema/manifest files, check that
-  claimed binaries exist in the package. A config comment saying "falls back to
-  SQLite" is a claim, not evidence.
+  claimed binaries exist in the package.
 
 ### 1.2 Repo comments are never evidence
 Comments in this repo are user-written and rot. They may record *why*, never
@@ -157,9 +155,9 @@ and state in the report that the independent check was skipped.
 
 ### Case A — from scratch
 Minimal config; only verified options. Environment conventions:
-- Nix: generated JSON via `(import ../lib).jsonFile` (not `builtins.toJSON`);
-  secrets via agenix only (`secrets/<name>.age` + `age.secrets.<name>`);
-  placement: `services/` / `apps/` / `hosts/<host>/` following neighbours.
+- Nix: generated JSON per gotcha 4 (`jsonFile`, not `builtins.toJSON`);
+  secrets per gotcha 5 (agenix only); placement: `services/` / `apps/` /
+  `hosts/<host>/` following neighbours.
 - systemd: user vs system unit; `EnvironmentFile=` targets must exist (or be
   created by a preceding unit).
 - config files: the vendor's canonical example for the feature, adapted — not
@@ -178,8 +176,8 @@ Minimal config; only verified options. Environment conventions:
 
 ### 3.1 Static
 - changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`),
-  `statix lint`, `deadnix` (from the repo devShell — direnv activates it;
-  otherwise `nix develop -c statix lint`);
+  `statix lint`, `deadnix` (direnv activates the repo devShell; otherwise run
+  both under `nix develop -c`);
 - repo: `nix flake check`;
 - affected host(s): `nix build .#nixosConfigurations.<host>`;
 - other surfaces: `systemd-analyze verify`, schema check, the software's own
@@ -226,7 +224,9 @@ Final report to the user:
 - **reality line:** agent on X (runs …) · target Y (runs …) · served by Z
   (file/flake/lock/unit)
 - **ledger:** per option/claim → hypothesis → source (store path + file +
-  line, or URL + version anchor) → confirmed/adjusted/invalidated
+  line, or URL + version anchor) → confirmed/adjusted/invalidated. Auditor
+  verdicts map: `CONFIRMED` → confirmed, the others → adjusted/invalidated,
+  `UNVERIFIED` → stays unverified in the reality line.
 - live-test results, other-path status, what remains unverified.
 
 ## References

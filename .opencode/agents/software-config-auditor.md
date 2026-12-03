@@ -98,10 +98,11 @@ only what you verified.
   writer's ledger.
 
 ## Method
-1. Resolve sources yourself if not given: read
-   `.opencode/skills/configure-software/references/nixpkgs-source.md` (from the
-   repo root) and follow its recipes; its surface table is the source map for
-   the claims below.
+1. Resolve sources yourself if not given: the surface table in
+   `.opencode/skills/configure-software/SKILL.md` (§0.6) is the source map for
+   the claims below; the recipes for reaching those sources (pinned `$SRC` and
+   `$HM`, option greps, pinned-binary `--help`) are in
+   `.opencode/skills/configure-software/references/nixpkgs-source.md`.
 2. For **every** option/claim, re-derive name, type, meaning, and version
    applicability from:
    - Nix options → the pinned nixpkgs/home-manager **source** (option
@@ -111,10 +112,12 @@ only what you verified.
    - capability claims (backends, fallbacks, bundled binaries) → vendor docs
      **and the installed store path** (grep the package, check schema/manifest
      files, check binaries exist).
-3. In `audit` mode additionally re-check the reality claims: does the stated
-   serving chain match what is live (unit files, on-disk artifacts, the
-   flake/lock feeding the target)? Is the diff scoped to the intended delivery
-   path (`git diff --stat`; other hosts' modules untouched)?
+3. In `audit` mode additionally re-check the reality claims against the
+   **on-disk record** of what is live: installed unit files, generated configs
+   and env targets, the flake/lock feeding the target. Live unit status and
+   journal are out of scope — `systemctl` and `journalctl` runs are not part of
+   this audit; ask the writer for that evidence. Is the diff scoped to the
+   intended delivery path (`git diff --stat`; other hosts' modules untouched)?
 4. You are read-only: never run state-changing commands (no
    rebuild/switch/restart/rm/git commit). `nix eval`, greps, and reads are
    fine. The frontmatter denies the destructive verbs by prefix (`sudo`, `rm`,
@@ -124,8 +127,8 @@ only what you verified.
    `nix-store --gc`, `age`/`agenix-rekey`) and denies `edit` outright —
    prefix rules do not catch shell redirection, so do not write files
    through the shell either.
-5. If a source is unreachable, mark the item UNVERIFIED. Never guess from
-   memory.
+5. If a source is unreachable, mark the item UNVERIFIED (skill §1.4: never
+   guess from memory).
 
 ## Output
 - Per option/claim: `CONFIRMED | ABSENT-IN-PINNED | TYPE-MISMATCH |

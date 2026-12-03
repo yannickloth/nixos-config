@@ -35,8 +35,12 @@ in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.re
 ```
 - `<name>` = `nixpkgs`, `nixpkgs-unstable`, `"home-manager"`, `namaka`, …
 - Returns a plain store path (`fetchTarball` returns a string, no `.outPath`).
-- nixpkgs tree is bare (`import $SRC` works directly); home-manager's is too
-  (its `modules/` is at the root).
+- Import form: `(import $SRC { config.allowUnfree = true; })` for anything that
+  evaluates packages (the repo sets `allowUnfree` at `flake.nix:49,58`);
+  `(import $SRC {})` is fine for `lib.*` only. Both trees are bare — plain
+  `import` works, no `callPackage` wrapper needed.
+- `HM=` is the same resolver with `<name>` = `"home-manager"`; recipes using
+  `$HM` assume it is set. Its `modules/` sits at the tree root.
 - If the input is not in the store yet, this downloads from api.github.com —
   some hosts restrict that DNS; materialize via any repo flake eval on a
   machine with connectivity, or run the resolver there.
@@ -72,7 +76,7 @@ rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $SRC/nixos/modules
 # eyeballing one directory under-concludes and false-negatives
 find $SRC/nixos/modules -iname '<name>.nix'   # → services/misc/litellm.nix
 # home-manager (HM) option definitions
-rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $HM/modules
+rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $HM/modules   # $HM from the resolver above
 ```
 
 ## Pinned binary `--help`
@@ -82,10 +86,12 @@ B=$(nix build --no-link --print-out-paths \
 "$B/bin/<name>" --help
 ```
 An eval'd `outPath` is only a path string — the store path is **not
-realized**; `nix build --no-link --print-out-paths` realizes it. If the
-package was built elsewhere (user-service builds on CachyOS have their own
-paths), copy it in first (`nix copy`) or run the `--help` on the machine
-that has it.
+realized**; `nix build --no-link --print-out-paths` realizes it. For a big
+interpreted package (litellm) that build is expensive, so prefer pulling the
+closure from a peer that already has it: the fleet serves its store over
+nix-serve (`roles/nix.nix:66-71`), e.g.
+`nix copy --from http://laptop-xps:5000/ /nix/store/<path>`, or run the
+`--help` on the machine that has the path.
 
 ## namaka snapshots (`tests/snapshots`)
 Layout (verified):
