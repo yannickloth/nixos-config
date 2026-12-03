@@ -127,8 +127,11 @@ let
     # LITELLM_UNSLOTH_API_KEY backs sergeant's order-2 tier (Studio Nemotron),
     # used only when the resident Strata engine cannot answer.
     mapping = {
-        "LITELLM_MASTER_KEY": "http://server-nike:4000/v1",
-        "LITELLM_UNSLOTH_API_KEY": "http://server-nike:8888/v1",
+        # Local services try hostname first, loopback as fallback.
+        # This keeps the proxy working regardless of which URL the secret
+        # file was encrypted with (server-nike vs 127.0.0.1).
+        "LITELLM_MASTER_KEY": ["http://server-nike:4000/v1", "http://127.0.0.1:4000/v1"],
+        "LITELLM_UNSLOTH_API_KEY": ["http://server-nike:8888/v1", "http://127.0.0.1:8888/v1"],
         "LITELLM_HETZNER_API_KEY": "https://inference.hetzner.com/api/v1",
         "LITELLM_DEEPSEEK_API_KEY": "https://api.deepseek.com",
         "LITELLM_ZAI_API_KEY": "https://api.z.ai/api/paas/v4/",
@@ -142,13 +145,19 @@ let
 
     missing = []
     lines = []
-    for var, url in mapping.items():
-        value = keys.get(url)
-        if not value:
+    for var, urls in mapping.items():
+        # Support both single URL (str) and priority list (list of str)
+        urlList = urls if isinstance(urls, list) else [urls]
+        found = False
+        for url in urlList:
+            value = keys.get(url)
+            if value:
+                lines.append(f"{var}={value}")
+                found = True
+                break
+        if not found:
             missing.append(var)
-            print(f"litellm-proxy: no key for {url} in {SRC}; {var} unset", file=sys.stderr)
-            continue
-        lines.append(f"{var}={value}")
+            print(f"litellm-proxy: no key for {urlList[0]} in {SRC}; {var} unset", file=sys.stderr)
 
     if missing:
         print(f"litellm-proxy: refusing to start with missing keys: {', '.join(missing)}", file=sys.stderr)
