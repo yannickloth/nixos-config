@@ -98,5 +98,5 @@ Non-negotiables, even if the skill is not loaded:
 
 ## Development Notes
 - All systems use `nixpkgs.config.allowUnfree = true`
-- GC and store optimization: `roles/nix-gc.nix`
+- GC: `roles/nix-gc.nix`; store optimization (`nix.settings.auto-optimise-store`): `roles/base.nix`
 - Systems use mutable users disabled by default for security

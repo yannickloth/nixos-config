@@ -95,8 +95,9 @@ it runs CachyOS); `packages/litellm-proxy/home.nix` is a user-service module
 imported by `users/nicky/nicky-hm.nix`, enabled only `isP16 && isCachyOS`, and
 served on p16 by the standalone flake in `~/.config/home-manager/` (own lock).
 Three paths, one software — the locks are independent, so compare the pins per
-path (today: same nixpkgs rev, different home-manager and nixpkgs-unstable
-revs).
+path (2026-12-03: all three differ — nixpkgs, home-manager,
+nixpkgs-unstable; the nixpkgs inputs float on a branch in both flake.nix
+files, so pins move on every lock update — re-check, don't remember).
 
 ### 0.5 Version pinning — per path
 See `references/nixpkgs-source.md`. Record the pinned version for *each* path

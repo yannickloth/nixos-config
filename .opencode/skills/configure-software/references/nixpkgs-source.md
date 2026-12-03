@@ -17,10 +17,14 @@ overlay swaps specific packages to unstable.
 ## Revs from the lock
 The repo's `flake.lock` and standalone `~/.config/home-manager/flake.lock` are
 both v7 **nodes** format (the classic `locks` layout appears only in older
-locks). Form-agnostic lookup:
+locks). Follow the root's input indirection — flake.lock numbers colliding
+inputs (`nixpkgs_2`, `nixpkgs_3`, …), and in these locks the bare `nixpkgs`
+node is **agenix's nested copy, not the root pin** (reading it directly
+compares the two locks as if they pinned the same rev — they do not):
 
 ```sh
-jq -r 'if .nodes then .nodes.nixpkgs.locked else .locks.nixpkgs.locked end' flake.lock
+jq -r 'if .nodes then .nodes[.nodes.root.inputs.nixpkgs].locked.rev
+        else .locks[.locks.root.inputs.nixpkgs].locked.rev end' flake.lock
 ```
 
 ## Store path of a pinned flake input (the resolver)
@@ -30,7 +34,10 @@ eval already materialized (no download if the input is in the store):
 ```sh
 SRC=$(nix eval --raw --impure --expr 'let
   lock = builtins.fromJSON (builtins.readFile ./flake.lock);
-  l = (if lock ? nodes then lock.nodes else lock.locks).<name>.locked;
+  L = (if lock ? nodes then lock.nodes else lock.locks);
+  # root.inputs gives the node name the root actually uses (e.g. "nixpkgs_3");
+  # getAttr because Nix has no dynamic attribute access on sets
+  l = (builtins.getAttr L.root.inputs.<name> L).locked;
 in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.repo}/tarball/${l.rev}"; }')
 ```
 - `<name>` = `nixpkgs`, `nixpkgs-unstable`, `"home-manager"`, `namaka`, …
@@ -46,7 +53,8 @@ in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.re
   ```sh
   HM=$(nix eval --raw --impure --expr 'let
     lock = builtins.fromJSON (builtins.readFile ./flake.lock);
-    l = (if lock ? nodes then lock.nodes else lock.locks)."home-manager".locked;
+    L = (if lock ? nodes then lock.nodes else lock.locks);
+    l = (builtins.getAttr L.root.inputs."home-manager" L).locked;
   in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.repo}/tarball/${l.rev}"; }')
   ```
   Its `modules/` (the home modules) sits at the tree root — verified:
@@ -59,9 +67,10 @@ in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.re
 
 Verified examples:
 ```sh
-SRC=$(nix eval --raw --impure --expr 'let lock = builtins.fromJSON (builtins.readFile ./flake.lock); l = lock.nodes.nixpkgs.locked; in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.repo}/tarball/${l.rev}"; }')
+SRC=$(nix eval --raw --impure --expr 'let lock = builtins.fromJSON (builtins.readFile ./flake.lock); L = lock.nodes; l = (builtins.getAttr L.root.inputs.nixpkgs L).locked; in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.repo}/tarball/${l.rev}"; }')
 nix eval --impure --expr "(import $SRC {}).lib.version"
-# → "26.05pre-git"
+# → "26.05pre-git" (2026-12-03: root pin f6840765…, dedupes to
+# /nix/store/7a1qazqnjxksfsambziwvyjpycngmyw6-source — no download)
 ```
 
 **Never pick a nixpkgs store path by eye.** The store holds several
