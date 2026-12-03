@@ -200,6 +200,17 @@ in
   services.displayManager.sddm.wayland.enable = lib.mkForce false;
   services.displayManager.defaultSession = lib.mkForce "plasmax11";
 
+  # The SDDM greeter starts at the EDID-preferred 2560x1440@60, which flickers
+  # on nouveau/Kepler; 120 Hz is stable. Force it in the greeter's X setup
+  # (SDDM runs setupCommands just after the X server starts). Try both DP ports
+  # so a cable move between them keeps working; the unused-port call errors and
+  # is ignored. The Plasma session is separate: set 120 Hz once in
+  # System Settings → Display and KScreen remembers it per user.
+  services.xserver.displayManager.setupCommands = ''
+    ${pkgs.xrandr}/bin/xrandr --output DP-1 --mode 2560x1440 --rate 120 2>/dev/null || true
+    ${pkgs.xrandr}/bin/xrandr --output DP-2 --mode 2560x1440 --rate 120 2>/dev/null || true
+  '';
+
   # --- Fan control ---
   # The stock Intel cooler on the i7-4771 is the loudest part of the box.
   # fancontrol (lm_sensors, installed in roles/system.nix) drives pwm1 — the
