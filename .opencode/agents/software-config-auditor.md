@@ -135,6 +135,24 @@ permissions:
     resource: "nix show-config *"
     effect: allow
   - action: shell
+    resource: "statix check *"
+    effect: allow
+  - action: shell
+    resource: "statix explain *"
+    effect: allow
+  - action: shell
+    resource: "statix dump *"
+    effect: allow
+  - action: shell
+    resource: "statix list *"
+    effect: allow
+  - action: shell
+    resource: "deadnix *"
+    effect: allow
+  - action: shell
+    resource: "nix fmt -- --check *"
+    effect: allow
+  - action: shell
     resource: "nix profile list *"
     effect: allow
   - action: shell
@@ -164,6 +182,12 @@ permissions:
   # narrow denies, appended last so they beat the allows they match: write-capable
   # flags of allowed readers, and every shell redirection
   - action: shell
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: shell
     resource: "find *-delete*"
     effect: deny
   - action: shell
@@ -183,6 +207,12 @@ permissions:
     effect: deny
   - action: shell
     resource: "sed -n *-i*"
+    effect: deny
+  - action: shell
+    resource: "deadnix *-e*"
+    effect: deny
+  - action: shell
+    resource: "deadnix *--edit*"
     effect: deny
   - action: shell
     resource: "sed -n --in-place*"
@@ -295,8 +325,14 @@ only what you verified.
    `git remote -v`), nix readers (`nix eval`, `nix path-info`,
    `nix show-derivation`, `nix derivation show`, `nix flake metadata`,
    `nix flake show`, `nix store ls`, `nix store ping`, `nix store info`,
-   `nix show-config`, `nix profile list`), host facts (`hostname` read-only
-   form, `uname`, `ss`, `id`, `df`, `command -v`), and three forms that are
+   `nix show-config`, `nix profile list`), lint readers (read-only forms of the
+   repo's checkers: `statix check`, `statix explain`, `statix dump`,
+   `statix list`, `deadnix`, `nix fmt -- --check` — only where they are on
+   PATH, i.e. inside the devShell; store-path forms run only for `--help`, and
+   their write subcommands/flags stay denied: `statix fix`/`single` match no
+   allow, `deadnix --edit`/`-e` have their own denies), host facts
+   (`hostname` read-only form, `uname`, `ss`, `id`, `df`, `command -v`), and
+   three forms that are
    **not** harmless reads: `nix build --no-link --print-out-paths …` *realizes*
    a derivation (store write; run it flags-first — the allow matches
    `nix build --no-link --print-out-paths .#…`, and the flags-last form only if
@@ -306,13 +342,14 @@ only what you verified.
    into the local store. `/nix/store/<binary> --help` is a read of an already
    realized path. Appended last, narrow denies re-close write-capable
    variants: `find -delete/-exec/-execdir/-fp*/-fls*/-ok*`, `sed -n -i`,
-   `sed -n --in-place`, `git branch -d/-D/-m/-c/--delete/--move/--copy/
+   `sed -n --in-place`, `deadnix -e/--edit`, `git branch -d/-D/-m/-c/--delete/--move/--copy/
    --unset-upstream/-u/--set-upstream*/--track*/--edit-description*`,
    `hostname <name>` (denied as `hostname ?*` — `?` is exactly one character,
    and a `hostname *` deny would also match the bare command, since a pattern
    ending in ` *` matches the no-argument form), and shell redirections (`* > *`, `* >> *`, `*>*`,
    `2>*`, `&>*` — the spaced pair is measured; the compact forms are declared,
-   not measured). Plaintext secret paths are denied for `read` too
+   not measured; measured effect: `ls … 2>/dev/null` is blocked, so drop the
+   redirect and re-run). Plaintext secret paths are denied for `read` too
    (`secrets/*`, `*.secrets`); age-encrypted files are unreadable (no `age`).
    The `permissions` block is the authoritative list — prose follows it, never
    the other way round. Limits: matching is whole-value wildcards on the
