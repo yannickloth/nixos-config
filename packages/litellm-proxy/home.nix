@@ -9,18 +9,20 @@
 # to the user's home), derives the backend keys into a runtime env file, and
 # starts `litellm` with the proxy config.
 #
-# No database: LiteLLM only supports PostgreSQL (Prisma). This module does not
-# build or ship Prisma binaries. Without DATABASE_URL the proxy starts fine for
-# inference but admin UI login, spend tracking, key management, and budgets are
-# unavailable. The NixOS module (services/litellm-proxy.nix) has full Prisma +
-# PostgreSQL plumbing on its own.
+# Runs a user-level PostgreSQL 18 instance via systemd (declared in
+# nicky-hm.nix) and connects the proxy to it via DATABASE_URL. The proxy uses
+# Prisma (bundled with litellm) to manage the schema — no separate Prisma
+# build step is needed. This enables admin UI login, spend tracking, key
+# management, and budgets on the home-manager variant. The NixOS module
+# (services/litellm-proxy.nix) has its own PostgreSQL via the NixOS module.
 { config, lib, pkgs, ... }:
 
 let
   cfg = config.litellm-proxy;
 
-  # Derives /tmp/litellm-proxy.env from the shared opencode-keys secret.
-  # Writes: all LITELLM_* keys, including LITELLM_MASTER_KEY.
+  # Derives /tmp/litellm-proxy.env from the shared opencode-keys secret plus
+  # the PostgreSQL role password. Writes: all LITELLM_* keys, including
+  # LITELLM_MASTER_KEY and DATABASE_URL.
   # Uses pkgs.writeText (not writeShellApplication) so the Python code
   # stays in a .py file and is invoked with python3 — avoiding the bash
   # wrapper mangling Python f-string syntax like {var}.
@@ -47,6 +49,7 @@ let
         sys.exit(1)
 
     DST = "/tmp/litellm-proxy.env"
+    DB_PW_FILE = os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000") + "/agenix/pg-nicky-password"
 
     # env var -> base URL under which the key is stored in the secret
     mapping = {
@@ -77,8 +80,19 @@ let
         print("litellm-proxy: refusing to start with missing keys: " + ", ".join(missing), file=sys.stderr)
         sys.exit(1)
 
-    # No PostgreSQL: the NixOS module writes DATABASE_URL there; we leave it
-    # unset here because this module has no Prisma build plumbing.
+    try:
+        with open(DB_PW_FILE) as fh:
+            db_pw = fh.read().strip()
+    except FileNotFoundError:
+        print("litellm-proxy: " + DB_PW_FILE + " is missing - is agenix activated?", file=sys.stderr)
+        sys.exit(1)
+    if not db_pw:
+        print("litellm-proxy: " + DB_PW_FILE + " is empty", file=sys.stderr)
+        sys.exit(1)
+    lines.append(
+        "DATABASE_URL=postgresql://litellm:" + db_pw +
+        "@127.0.0.1:5432/litellm"
+    )
 
     fd = os.open(DST, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as out:
@@ -86,18 +100,45 @@ let
     print("litellm-proxy: wrote " + DST + " (" + str(len(lines)) + " keys)")
   '';
 
-  # No DATABASE_URL derivation for home-manager / CachyOS.
-  # The NixOS module (services/litellm-proxy.nix) builds a full Prisma client
-  # and pushes the schema into PostgreSQL. This module has no Prisma build
-  # plumbing and runs without a database (inference works; admin UI login and
-  # spend tracking do not).
+  # LiteLLM's Python Prisma client is generated from the schema shipped in
+  # pkgs.litellm. nixpkgs does not run `prisma generate`, so do it at build time
+  # in a writable copy of the prisma Python package. The generated package is
+  # put first on PYTHONPATH by the proxy service.
+  prismaPython = pkgs.runCommand "litellm-prisma-python" {
+    nativeBuildInputs = [
+      pkgs.nodejs
+      pkgs.openssl
+      pkgs.prisma_6
+      pkgs.python3Packages.prisma
+    ];
+  } ''
+    mkdir -p $out
+    cp -a ${pkgs.python3Packages.prisma}/lib/python3.13/site-packages/prisma $out/prisma
+    chmod -R u+w $out/prisma
+    cp ${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/schema.prisma ./schema.prisma
+    export PYTHONPATH=$out
+    export PRISMA_PY_DEBUG_GENERATOR=1
+    export PATH=${pkgs.prisma_6}/bin:${pkgs.python3Packages.prisma}/bin:${pkgs.nodejs}/bin:$PATH
+    prisma generate --schema ./schema.prisma
+    rm -f $out/prisma/generator/debug-*.json
+    find $out/prisma -name __pycache__ -type d -prune -exec rm -rf {} +
+  '';
+
+  # Read-only Prisma CLI cache for LiteLLM's runtime `prisma db push` and
+  # `prisma migrate diff` calls. All engines are supplied via environment
+  # variables, so the CLI never downloads or writes into its package tree.
+  prismaCli = pkgs.runCommand "litellm-prisma-cli" { } ''
+    mkdir -p $out/cache/node_modules
+    ln -s ${pkgs.prisma_6}/lib/prisma/packages $out/packages
+    ln -s $out/packages/cli $out/cache/node_modules/prisma
+    echo '{"name":"prisma-binaries","version":"1.0.0","private":true,"main":"node_modules/prisma/build/index.js"}' > $out/cache/package.json
+  '';
 
   # Restructure the UI for the home-manager variant.
   # The UI files from LiteLLM's package use flat routes (login.html) but
   # LiteLLM expects nested routes (login/index.html) for SPA fallback.
   # This activation script restructures them once; the UI then works for
-  # read-only pages (model list, API reference). Login for admin features
-  # requires PostgreSQL which is not configured in this home-manager module.
+  # all pages including admin features (login, spend tracking, etc.).
   litellmHomeDir = "${config.home.homeDirectory}/.local/state/litellm-proxy/ui";
   prepareUi = pkgs.writeShellScript "litellm-prepare-ui-home" ''
     set -euo pipefail
@@ -933,9 +974,9 @@ in
       };
     };
 
-    # litellm-proxy-derive-db-url removed: this module runs without a database.
-    # The NixOS module (services/litellm-proxy.nix) has full Prisma + PostgreSQL
-    # plumbing on its own.
+    # DATABASE_URL is derived from the opencode-keys secret plus the
+    # PostgreSQL role password by deriveKeysPy at every start, so a key
+    # rotation is picked up without rebuilding.
 
     # Restructure UI at activation (not a service — just a home-manager
     # activation script). The UI needs HTML route restructuring
@@ -951,9 +992,11 @@ in
         After = [
           "network-online.target"
           "litellm-proxy-derive-keys.service"
+          "postgresql.service"
         ];
         Requires = [
           "litellm-proxy-derive-keys.service"
+          "postgresql.service"
         ];
         Wants = [ "network-online.target" ];
       };
@@ -967,6 +1010,15 @@ in
           # Serve the restructured UI (flat → nested routes via activation
           # script) from the home-manager state directory.
           "LITELLM_UI_PATH=${litellmHomeDir}"
+          # Python Prisma client — generated from litellm's schema at build time.
+          # Must be first on PYTHONPATH so litellm imports it before the nixpkgs version.
+          "PYTHONPATH=${prismaPython}"
+          # Prisma CLI cache and engine binaries — lets litellm run `prisma db push`
+          # / `prisma migrate diff` at startup without downloading anything.
+          "PRISMA_BINARY_CACHE_DIR=${prismaCli}/cache"
+          "PRISMA_QUERY_ENGINE_BINARY=${pkgs.prisma-engines_6}/bin/query-engine"
+          "PRISMA_QUERY_ENGINE_LIBRARY=${pkgs.prisma-engines_6}/lib/libquery_engine.node"
+          "PRISMA_SCHEMA_ENGINE_BINARY=${pkgs.prisma-engines_6}/bin/schema-engine"
         ];
         TimeoutStartSec = "300s";
         TimeoutStopSec = "20s";
