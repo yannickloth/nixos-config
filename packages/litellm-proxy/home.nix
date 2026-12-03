@@ -98,11 +98,11 @@ let
   # This activation script restructures them once; the UI then works for
   # read-only pages (model list, API reference). Login for admin features
   # requires PostgreSQL which is not configured in this home-manager module.
-  litellmHomeDir = "$HOME/.local/state/litellm-proxy";
+  litellmHomeDir = "${config.home.homeDirectory}/.local/state/litellm-proxy/ui";
   prepareUi = pkgs.writeShellScript "litellm-prepare-ui-home" ''
     set -euo pipefail
 
-    UI=${litellmHomeDir}/ui
+    UI=${litellmHomeDir}
     SRC=${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/_experimental/out
 
     if [ -f "$UI/.litellm_ui_ready" ] && [ "$(cat "$UI/.litellm_source" 2>/dev/null || true)" = "$SRC" ]; then
@@ -964,9 +964,9 @@ in
           + "--host 0.0.0.0 --port ${toString cfg.port}";
         EnvironmentFile = [ "/tmp/litellm-proxy.env" ];
         Environment = [
-          # Serve the UI from the LiteLLM package directory so login/admin
-          # pages render.
-          "LITELLM_UI_PATH=${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/_experimental/out"
+          # Serve the restructured UI (flat → nested routes via activation
+          # script) from the home-manager state directory.
+          "LITELLM_UI_PATH=${litellmHomeDir}"
         ];
         TimeoutStartSec = "300s";
         TimeoutStopSec = "20s";
