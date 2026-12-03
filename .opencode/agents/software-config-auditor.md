@@ -16,7 +16,8 @@ permissions:
   - action: shell
     resource: "*"
     effect: deny
-  # read-only allowlist (bare "hostname" only; any argument is denied below)
+  # read-only allowlist (bare "hostname" and bare "git branch" only; arg forms
+  # allowed individually, any other argument denied below)
   - action: shell
     resource: "cat *"
     effect: allow
@@ -84,7 +85,7 @@ permissions:
     resource: "git rev-parse *"
     effect: allow
   - action: shell
-    resource: "git branch *"
+    resource: "git branch"
     effect: allow
   - action: shell
     resource: "git blame *"
@@ -177,16 +178,10 @@ permissions:
     resource: "command -v *"
     effect: allow
   - action: shell
-    resource: "nix copy --from * --to file:///tmp/* "
+    resource: "nix copy --from * --to file:///tmp/*"
     effect: allow
   # narrow denies, appended last so they beat the allows they match: write-capable
   # flags of allowed readers, and every shell redirection
-  - action: shell
-    resource: "*"
-    effect: deny
-  - action: shell
-    resource: "*"
-    effect: deny
   - action: shell
     resource: "find *-delete*"
     effect: deny
@@ -207,12 +202,6 @@ permissions:
     effect: deny
   - action: shell
     resource: "sed -n *-i*"
-    effect: deny
-  - action: shell
-    resource: "deadnix *-e*"
-    effect: deny
-  - action: shell
-    resource: "deadnix *--edit*"
     effect: deny
   - action: shell
     resource: "sed -n --in-place*"
@@ -271,7 +260,42 @@ permissions:
   - action: shell
     resource: "&>*"
     effect: deny
-  # plaintext secret paths: no read, even via cat/rg
+  - action: shell
+    resource: "deadnix -e*"
+    effect: deny
+  - action: shell
+    resource: "deadnix * -e"
+    effect: deny
+  - action: shell
+    resource: "deadnix --edit*"
+    effect: deny
+  - action: shell
+    resource: "deadnix * --edit"
+    effect: deny
+  - action: shell
+    resource: "nix copy *file:///tmp/*..*"
+    effect: deny
+  - action: shell
+    resource: "git branch ?*"
+    effect: deny
+  - action: shell
+    resource: "* /etc/nixos/cifs/*"
+    effect: deny
+  # read-form re-allows (must follow "git branch ?*" to beat it)
+  - action: shell
+    resource: "git branch -a*"
+    effect: allow
+  - action: shell
+    resource: "git branch -v*"
+    effect: allow
+  - action: shell
+    resource: "git branch --list*"
+    effect: allow
+  - action: shell
+    resource: "git branch --show-current*"
+    effect: allow
+  # plaintext secret paths: denied for the read tool (shell readers are
+  # NOT path-scoped — see §4; /etc/nixos/cifs is also shell-denied above)
   - action: read
     resource: "secrets/*"
     effect: deny
@@ -321,7 +345,9 @@ only what you verified.
    (`cat`, `head`, `tail`, `rg`, `grep`, `find`, `ls`, `stat`, `file`, `wc`,
    `diff`, `jq`, `sort`, `cut`, `uniq`, `sed -n`), git readers (`git log`,
    `git diff`, `git show`, `git status`, `git ls-files`, `git rev-parse`,
-   `git branch`, `git blame`, `git clean -n`, `git stash list`,
+   `git branch` (list forms only: bare, `-a`, `-v`, `--list`,
+   `--show-current` — branch *creation* is a refs write and is denied),
+   `git blame`, `git clean -n`, `git stash list`,
    `git remote -v`), nix readers (`nix eval`, `nix path-info`,
    `nix show-derivation`, `nix derivation show`, `nix flake metadata`,
    `nix flake show`, `nix store ls`, `nix store ping`, `nix store info`,
@@ -335,22 +361,35 @@ only what you verified.
    three forms that are
    **not** harmless reads: `nix build --no-link --print-out-paths …` *realizes*
    a derivation (store write; run it flags-first — the allow matches
-   `nix build --no-link --print-out-paths .#…`, and the flags-last form only if
-   the wildcard variant matches), `nix copy --from … --to file:///tmp/…` is a
-   network read **plus a write into that target**, and `nix eval --impure` with
+   `nix build --no-link --print-out-paths .#…`; the flags-last form is
+   measured to match the `nix build * --no-link --print-out-paths` variant;
+   derivation expressions must not contain `>` anywhere, even quoted — the
+   redirection denies match the text, e.g. use `args=["-c" "mkdir -p $out"]`),
+   `nix copy --from … --to file:///tmp/…` is a network read **plus a write
+   into that target** (the destination is a *textual* jail: the pattern
+   matches the command string, so `file:///tmp/../../…` still contains
+   `file:///tmp/` — a traversal deny `nix copy *file:///tmp/*..*` is appended
+   for that; it is not a sandbox), and `nix eval --impure` with
    `builtins.fetchTarball` (the resolver you are told to run) downloads a tree
    into the local store. `/nix/store/<binary> --help` is a read of an already
    realized path. Appended last, narrow denies re-close write-capable
    variants: `find -delete/-exec/-execdir/-fp*/-fls*/-ok*`, `sed -n -i`,
-   `sed -n --in-place`, `deadnix -e/--edit`, `git branch -d/-D/-m/-c/--delete/--move/--copy/
+   `sed -n --in-place`, `deadnix -e/--edit` (position-based, so a store path
+   merely *containing* `-e` is not hit), `git branch` creation (bare `?*` —
+   any non-empty first argument — with the list forms re-allowed after it),
+   `git branch -d/-D/-m/-c/--delete/--move/--copy/
    --unset-upstream/-u/--set-upstream*/--track*/--edit-description*`,
    `hostname <name>` (denied as `hostname ?*` — `?` is exactly one character,
    and a `hostname *` deny would also match the bare command, since a pattern
-   ending in ` *` matches the no-argument form), and shell redirections (`* > *`, `* >> *`, `*>*`,
-   `2>*`, `&>*` — the spaced pair is measured; the compact forms are declared,
-   not measured; measured effect: `ls … 2>/dev/null` is blocked, so drop the
-   redirect and re-run). Plaintext secret paths are denied for `read` too
-   (`secrets/*`, `*.secrets`); age-encrypted files are unreadable (no `age`).
+   ending in ` *` matches the no-argument form), `* /etc/nixos/cifs/*`
+   (decrypted CIFS secrets), and shell redirections (`* > *`, `* >> *`, `*>*`,
+   `2>*`, `&>*` — all five measured, incl. mid-string; measured effect:
+   `ls … 2>/dev/null` is blocked, so drop the redirect and re-run). Secret
+   paths: denied for the `read` tool (`secrets/*`, `*.secrets`), but shell
+   readers are **not** path-scoped — `cat`/`rg` match the command, not the
+   target, so an allowed reader can print any plaintext file it is handed;
+   age-encrypted files are unreadable (no `age`), and the auditor's own
+   discipline is to quote the minimum line, never a whole secret file.
    The `permissions` block is the authoritative list — prose follows it, never
    the other way round. Limits: matching is whole-value wildcards on the
    scanner's command string, so a form that does not textually match an allow
@@ -358,9 +397,12 @@ only what you verified.
    `python3 -c …` match nothing → blocked; re-run them in the plain allowed
    form), unanalyzable commands (`eval`, malformed syntax) fail while a shell
    deny applies, and an allowed reader is not content-scoped. Measured on this
-   box: the pattern `nix copy --from * --to file:///tmp/*` needed a trailing
-   space to match at all — wildcard patterns are not self-evident, so treat
-   rule effects as things to probe, not to reason about. The allowlist is a
+   box: the trailing-space pattern `nix copy --from * --to file:///tmp/* `
+   (trailing space) never matched, while the unspaced form matched and wrote
+   — the earlier "needed a trailing space" note was confounded (it was
+   measured while a broad `nix copy --from *` allow was also present).
+   Wildcard patterns are not self-evident, so treat rule effects as things to
+   probe, not to reason about. The allowlist is a
    speed bump, not a sandbox (docs: "prefer a narrow shell allowlist instead of
    patterns intended to recognize every dangerous command"). Live unit state is
    out of scope (§3). Anything you cannot verify with the allowed verbs → mark
