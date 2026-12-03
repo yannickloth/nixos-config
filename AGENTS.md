@@ -21,7 +21,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 
 ### Core Architecture
 - **Flake-based**: Uses `flake.nix` as entry point with nixpkgs-unstable and home-manager
-- **Multi-host support**: Configurations for four hosts — three laptops (laptop-hera, laptop-p16, laptop-xps) and one desktop (desktop-leto)
+- **Multi-host support**: Configurations for five hosts — three laptops (laptop-hera, laptop-p16, laptop-xps), one desktop (desktop-leto), and one server (server-nike)
 - **Modular design**: Separates concerns into roles, apps, services, users, and hardware-specific modules
 
 ### Directory Structure
@@ -72,6 +72,7 @@ Non-negotiables, even if the skill is not loaded:
 - **Scope the change to the intended delivery path** and prove the other paths are untouched (one software often reaches several machines via different paths: NixOS hosts, standalone home-manager, containers).
 - **Validate before claiming done:** linters + `nix flake check` + build of the affected host(s); on the local target: apply, live-test every path the config claims, clean up stale leftovers; commit with the root cause, not just the diff. For non-trivial changes, have `software-config-auditor` (`.opencode/agents/`) verify the options pre- and post-write.
 - **Before running state-changing commands:** validate parameters and predict consequences — the `validate-command` skill (`.opencode/skills/validate-command`).
+- The auditor gate needs a primary agent permitted to launch subagents; if it is not permitted, self-verify per the skill's triviality rule and report that the independent audit was skipped.
 
 ## Development Notes
 - All systems use `nixpkgs.config.allowUnfree = true`

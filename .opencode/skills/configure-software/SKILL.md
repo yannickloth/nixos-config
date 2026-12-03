@@ -1,6 +1,6 @@
 ---
 name: Configure Software
-description: Use when adding, enabling, changing, or debugging configuration for third-party software in this repo — NixOS/home-manager modules, config files (e.g. litellm), systemd units, env files, containers — for any host in this fleet, new or existing. Mandates establishing the target's reality first, verifying every option and capability claim against the pinned version's authoritative source before writing, and validating + live-testing before claiming done. Load before writing or debugging any software config.
+description: Use when adding, enabling, changing, or debugging configuration for third-party software in this repo — NixOS/home-manager modules, config files (e.g. litellm), systemd units, env files, containers — on any host, new or existing config.
 ---
 
 # Configure Software
@@ -144,7 +144,9 @@ chain, and the intended option/claim set with your stated meanings.
 **No option is written that failed the check.** Failed/absent option → adapt
 (correct name/shape) or escalate to the user (bump version? overlay? different
 module?). Source unreachable → mark UNVERIFIED and stop; never guess from
-memory.
+memory. If the auditor cannot be launched (the parent agent lacks `subagent`
+permission), self-verify the full claim set per the triviality rule instead
+and state in the report that the independent check was skipped.
 
 ## Phase 2 — Write
 

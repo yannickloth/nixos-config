@@ -1,6 +1,6 @@
 ---
 name: Validate Command
-description: Use before running any state-changing or high-blast-radius command in this environment — nixos-rebuild or home-manager switch, systemctl stop/restart, rm/mv on state or env files, nix flake update, nix gc, git push, database operations, secrets operations. Checks the command's parameters (right target, right flags) and predicts its consequences before executing, as validation that it is OK to run.
+description: Use before running any state-changing or high-blast-radius command in this environment — nixos-rebuild or home-manager switch, systemctl stop/restart, rm/mv on state or env files, nix flake update, nix gc, git push, database operations, secrets operations.
 ---
 
 # Validate Command

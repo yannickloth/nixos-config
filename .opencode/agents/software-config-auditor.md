@@ -6,6 +6,36 @@ permissions:
   - action: edit
     resource: "*"
     effect: deny
+  - action: shell
+    resource: "sudo *"
+    effect: deny
+  - action: shell
+    resource: "nixos-rebuild *"
+    effect: deny
+  - action: shell
+    resource: "home-manager *"
+    effect: deny
+  - action: shell
+    resource: "systemctl *"
+    effect: deny
+  - action: shell
+    resource: "git commit *"
+    effect: deny
+  - action: shell
+    resource: "git push *"
+    effect: deny
+  - action: shell
+    resource: "rm *"
+    effect: deny
+  - action: shell
+    resource: "nix flake update *"
+    effect: deny
+  - action: shell
+    resource: "nix-collect-garbage *"
+    effect: deny
+  - action: shell
+    resource: "nix-store --gc *"
+    effect: deny
 ---
 
 You are an independent auditor for third-party software configuration in the
@@ -26,9 +56,10 @@ only what you verified.
   writer's ledger.
 
 ## Method
-1. Resolve sources yourself if not given: the repo's
-   `.opencode/skills/configure-software/references/nixpkgs-source.md` has the
-   recipes (run from the repo root).
+1. Resolve sources yourself if not given: read
+   `.opencode/skills/configure-software/references/nixpkgs-source.md` (from the
+   repo root) and follow its recipes; its surface table is the source map for
+   the claims below.
 2. For **every** option/claim, re-derive name, type, meaning, and version
    applicability from:
    - Nix options → the pinned nixpkgs/home-manager **source** (option
