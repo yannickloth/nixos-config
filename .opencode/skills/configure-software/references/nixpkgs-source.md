@@ -3,7 +3,7 @@
 Everything here was verified against this repo's flake (nodes-format
 `flake.lock`) on laptop-p16. Run from the repo root.
 
-## The two channels
+## The three channels
 - `nixpkgs` = nixos-26.05 (stable base for everything).
 - `nixpkgs-unstable` = the AI-tooling overlay
   (`overlays/ai-unstable.nix`, consumed via `users/ai-pkgs.nix`) plus the
@@ -35,10 +35,12 @@ in builtins.fetchTarball { url = "https://api.github.com/repos/${l.owner}/${l.re
 ```
 - `<name>` = `nixpkgs`, `nixpkgs-unstable`, `"home-manager"`, `namaka`, …
 - Returns a plain store path (`fetchTarball` returns a string, no `.outPath`).
-- Import form: `(import $SRC { config.allowUnfree = true; })` for anything that
-  evaluates packages (the repo sets `allowUnfree` at `flake.nix:49,58`);
-  `(import $SRC {})` is fine for `lib.*` only. Both trees are bare — plain
-  `import` works, no `callPackage` wrapper needed.
+- Import form: `(import $SRC { config.allowUnfree = true; })` for package
+  evaluation — it matches what `nix build .#…` does in this repo (the repo sets
+  `allowUnfree` at `flake.nix:49,58`). `(import $SRC {})` evaluates `lib.*` and
+  free packages (unfree ones only warn); use it when you want the repo's
+  guard-free view. Both trees are bare — plain `import` works, no
+  `callPackage` wrapper needed.
 - `HM=` is the same resolver for `"home-manager"` — set it explicitly:
   ```sh
   HM=$(nix eval --raw --impure --expr 'let
@@ -83,29 +85,42 @@ rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $SRC/nixos/modules
 # the module file, if it is named after the module — modules live in category
 # subdirs, so eyeballing one directory under-concludes. Scoped + -type f:
 find $SRC/nixos/modules/services -type f -iname '<name>.nix'   # → services/misc/litellm.nix, databases/postgresql.nix
-# Many modules are a directory with a default.nix (openssh → services/networking/ssh/sshd.nix),
-# so a name-based find misses them: the option-name grep above is the primary recipe.
+# Module file names do not track option names: services.openssh → services/networking/ssh/sshd.nix,
+# programs.ssh → programs/ssh.nix; some services are a directory with a default.nix.
+# A name-based find false-negatives, so the option-name rg above stays the primary recipe.
 # home-manager (HM) option definitions
 rg -n -B2 -A20 "^\s*<optionName> = lib\.mkOption" $HM/modules   # $HM from the resolver above
 ```
 
 ## Pinned binary `--help`
 ```sh
-B=$(nix build --no-link --print-out-paths \
+B=$(nix build --no-link --print-out-paths --impure \
     --expr "(import $SRC { config.allowUnfree = true; }).<pkg>")
 "$B/bin/<name>" --help
 ```
+`--impure` is required: an absolute store path inside `--expr` is refused in
+pure mode ("access to absolute path … is forbidden in pure evaluation mode").
 An eval'd `outPath` is only a path string — the store path is **not
 realized**; `nix build --no-link --print-out-paths` realizes it. For a big
-interpreted package (litellm) that build is expensive, so pull the closure
-from a peer that already has it — the fleet serves its store over nix-serve
-on :5000 (`roles/nix.nix:66-71`):
-`nix copy --from http://<peer>:5000/ --to file:///tmp/<name> /nix/store/<path>`
-(a plain `--to /tmp/<name>` is a *chroot* store target; the `file://` prefix is
-the binary-cache/file form), and `nix copy --to http://<peer>:5000/
-/nix/store/<path>` publishes the other way. `nix store ls` needs a URL store,
-so the "is it realized there?" check is `nix store ls --from http://<peer>:5000/
-/nix/store/<path>`, not a bare path.
+interpreted package (litellm: closure ≈ 1.37 GB) that build is expensive, so
+pull the closure from a peer that already has it. Peer caches are configured
+by `roles/nix.nix` on the **NixOS** hosts (a CachyOS box has only
+`cache.nixos.org`); the substituter names are Tailscale/MagicDNS names
+(`laptop-xps:5000`, `laptop-hera:5000`, `laptop-p16:5000`) except
+desktop-leto, pinned as a LAN IP (`192.168.178.36:5000`) — use `hostname -I`
+to pick the address, not a name. Peer caches are **read-only** (nix-serve has
+no upload route — PUT/POST on `http://<peer>:5000/nar/…` → 500):
+- probe: `nix store ping --store http://<peer>:5000/` (also for `nix path-info`,
+  `nix store ls` — these tools take `--store`, not `--from`);
+- pull: `nix copy --from http://<peer>:5000/ --to file:///tmp/<name> /nix/store/<path>`
+  (a plain `--to /tmp/<name>` is a *chroot* store target — the `file://` prefix
+  is the file/binary-cache form; the destination is your choice, so a copy is
+  a write, not a read),
+- publish: `nix copy --to ssh://<peer> /nix/store/<path>` (SSH store, not the
+  peer's :5000),
+- "is it realized there?": local `nix store ls /nix/store/<path>`; remote
+  `nix store ls --store http://<peer>:5000/ /nix/store/<path>`
+  (`--from` is a `nix copy` flag; `nix store ls` takes `--store`).
 
 ## namaka snapshots (`tests/snapshots`)
 Layout (verified):
@@ -113,6 +128,7 @@ Layout (verified):
 tests/snapshots/<name>/expr.nix      # the expression to test
 tests/snapshots/<name>/format.nix    # serialization: "json" (default) | "pretty" | "string"
 tests/snapshots/_snapshots/<name>    # stored value; first line "#<format>"
+tests/snapshots/_snapshots/.pending/ # namaka's staged snapshots (gitignored), read by `review`
 ```
 The flake's `snapshots` check (namaka.lib.load) throws on any mismatch or
 missing snapshot.
@@ -127,8 +143,12 @@ Regenerate after an intentional change:
       -c namaka review   # reviews pending snapshots; accept/reject
   ```
   `check` is the wrapper around `nix flake check` that prepares snapshots for
-  failed tests; `review` reads the pending ones (`tests/snapshots/*/_snaptmp`)
-  and does not run the check.
+  failed tests; `review` reads the pending set
+  (`tests/snapshots/_snapshots/.pending/<name>`, which namaka gitignores) and
+  does not run the check.
+  `nixpkgs#namaka` resolves the **registry/channel** nixpkgs (here
+  nixpkgs-unstable), not this flake's pin — fine for running the CLI, never
+  for quoting a version (versions come from `$SRC`).
 - Manual, for a failed `<name>` with format `"string"`:
   ```sh
   cd tests/snapshots/<name>

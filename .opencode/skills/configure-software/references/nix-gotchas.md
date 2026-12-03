@@ -18,10 +18,10 @@ silent-failure class — check the relevant one before writing.
    `config = lib.mkIf cfg.enable { … }`
    (`packages/litellm-proxy/home.nix`, the `mkIf cfg.enable` block — grep by
    content, line refs drift).
-4. **Generated JSON: `(import ../lib).jsonFile { … }`**, never
-   `builtins.toJSON` in a generated file — one-liner output destroys diffs and
-   readability (AGENTS.md, Key Configuration Patterns). `lib.jsonArg` stays
-   one-line on purpose (it is a command argument).
+4. **Generated JSON: `(import ../lib).jsonFile { … }`** (`lib/default.nix:103`),
+   never `builtins.toJSON` in a generated file — `builtins.toJSON` emits the
+   whole document on one line, which destroys diffs and readability.
+   `lib.jsonArg` stays one-line on purpose (it is a command argument).
 5. **Secrets: agenix only.** `secrets/<name>.age` + `age.secrets.<name>`;
    never inline values. Creating a new secret needs the age private keys,
    which live on the key-store machine — check the agent's host can create and
@@ -30,12 +30,14 @@ silent-failure class — check the relevant one before writing.
    `nix fmt -- --check <changed files>` (exit 1 when unformatted); format
    changed files only — the repo is not yet fully reformatted, don't
    bulk-reformat.
-7. **User vs system units.** home-manager: `systemd.user.services.<name>` (or
-   the newer `home.services.<name>`); NixOS: `systemd.services.<name>`.
-   Different option trees, different state locations. The litellm case: the
-   same software ships as a system service (NixOS hosts) and a user service
-   (standalone home-manager) — a fix to one is not automatically a fix to the
-   other.
+7. **User vs system units.** home-manager: `systemd.user.services.<name>` (in
+   this repo: `packages/litellm-proxy/home.nix` — `systemd.user.services.litellm-proxy`);
+   the newer `home.services.<name>` tree exists in the pinned home-manager
+   source (no in-tree example yet); NixOS: `systemd.services.<name>`
+   (`services/litellm-proxy.nix`). Different option trees, different state
+   locations. The litellm case: the same software ships as a system service
+   (NixOS hosts) and a user service (standalone home-manager) — a fix to one
+   is not automatically a fix to the other.
 8. **`import` vs `callPackage` for derivation sets** — see the comment in
    flake.nix (`packages.${system}`): `callPackage` wraps with
    `makeOverridable` and leaks `override`/`overrideDerivation` attrs into

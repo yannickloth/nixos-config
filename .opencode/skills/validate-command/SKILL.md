@@ -44,8 +44,9 @@ explain a parameter or predict a consequence, stop.
 - `sudo nixos-rebuild switch --flake ./` — acts on **the machine you're on**,
   whole system. Prefer `dry-activate` first; rollback: `--rollback`. It is not
   a tool for configuring *other* hosts — those are
-  `nix build .#nixosConfigurations.<host>` (static) plus the user's rebuild
-  over there.
+  `nix build .#nixosConfigurations.<host>.config.system.build.toplevel --no-link --print-out-paths`
+  (static; the plain form drops a `result` symlink in your cwd) plus the
+  user's rebuild over there.
 - `home-manager switch --flake <flake>` — acts on the current user of the
   agent's machine. Note *which flake*: on CachyOS boxes it is the standalone
   `~/.config/home-manager`, not this repo.
@@ -66,7 +67,8 @@ explain a parameter or predict a consequence, stop.
 - `nix profile install/remove/upgrade` — mutates the **user** profile
   (`~/.nix-profile`), not the system; a `home-manager switch` does not undo
   it. Look first: `nix profile list`.
-- `agenix` / age operations — secrets; irreversible, see gotcha 5 (the age
-  keys live on the key-store machine).
+- `agenix` / age operations — secrets; irreversible. The age keys live on the
+  key-store machine: `configure-software` skill, gotcha 5
+  (`.opencode/skills/configure-software/references/nix-gotchas.md`).
 - anything with `psql` / migrations — data. Preview the statement, name the
   database, prefer `BEGIN` with rollback.

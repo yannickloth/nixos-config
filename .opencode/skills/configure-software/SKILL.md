@@ -66,7 +66,7 @@ ls ~/.config/home-manager     # standalone home-manager? Its flake.lock has its 
 |---|---|
 | NixOS, managed by **this** flake, current generation | Standard chain, full local validation |
 | NixOS, but another/older flake or stale generation | Flag the divergence before editing |
-| Non-NixOS + standalone home-manager (e.g. laptop-p16 = CachyOS) | The repo's NixOS modules don't apply here. The same files may be served by the standalone flake — `~/.config/home-manager/home.nix` is a **symlink into this repo**: same file, *different lock/pins*. Determine what actually serves the software there |
+| Non-NixOS + standalone home-manager (e.g. laptop-p16 = CachyOS) | The repo's NixOS modules don't apply here. The same files may be served by the standalone flake — `~/.config/home-manager/home.nix` is a **symlink into this repo**: same file, **independent lock**. Compare the pins (they *may* differ; today nixpkgs matches, home-manager and nixpkgs-unstable do not). Determine what actually serves the software there |
 | Off-system dev box | Static verification only |
 
 ### 0.3 Service runtime state (if the software runs or should run)
@@ -94,7 +94,9 @@ is a NixOS module imported by server-nike (active) and laptop-p16 (inert while
 it runs CachyOS); `packages/litellm-proxy/home.nix` is a user-service module
 imported by `users/nicky/nicky-hm.nix`, enabled only `isP16 && isCachyOS`, and
 served on p16 by the standalone flake in `~/.config/home-manager/` (own lock).
-Three paths, one software, different pins per path.
+Three paths, one software — the locks are independent, so compare the pins per
+path (today: same nixpkgs rev, different home-manager and nixpkgs-unstable
+revs).
 
 ### 0.5 Version pinning — per path
 See `references/nixpkgs-source.md`. Record the pinned version for *each* path
@@ -106,11 +108,14 @@ that matters; paths can pin different versions — say so.
 |---|---|
 | NixOS/home-manager option | the **pinned nixpkgs/home-manager source on disk** (option definition + docstring) — not nixos.org (tracks another revision) |
 | Config file (yaml/json/toml) | vendor docs **at the pinned version**; published schema if any |
-| yaml/env/systemd config the repo *ships* | the software's own docs — repo text is not the spec (see 1.2) |
 | CLI flags | `--help`/man **of the pinned store binary** |
 | systemd unit | `systemd.unit(5)` |
 | env vars / .env | vendor docs at the pinned version |
 | container | image docs; `podman inspect` of the running container |
+
+What the repo *ships* is never the spec: for every surface above, verify
+against the pinned-version source — not against a shipped yaml, env file, or
+unit (see 1.2).
 
 Presence and absence checks go through `find`/`rg` against the pinned
 source — never a directory eyeball (modules hide in category subdirs:
@@ -180,11 +185,13 @@ Minimal config; only verified options. Environment conventions:
 
 ### 3.1 Static
 - changed Nix files: `nix fmt -- --check <files>` (then `nix fmt <files>`),
-  `statix lint`, `deadnix .` (direnv activates the repo devShell; otherwise
-  run both under `nix develop -c`);
-- repo: `nix flake check` — static only with `--no-build` (plain `nix flake
-  check` builds every `checks.*`, incl. the full nixosConfigurations matrices);
-- affected host(s): `nix build .#nixosConfigurations.<host>`;
+  `statix check` (exit 1 on warnings — compare against the pre-change
+  baseline), `deadnix .` (direnv activates the repo devShell; otherwise run
+  them under `nix develop -c`);
+- repo: `nix flake check`; static-only pass with `--no-build` (it skips
+  building `checks.*` — namaka, nix-unit, shellcheck …; the host
+  configurations are *evaluated* in both modes, never built by that check);
+- affected host(s): `nix build .#nixosConfigurations.<host>.config.system.build.toplevel --no-link --print-out-paths`;
 - other surfaces: `systemd-analyze verify`, schema check, the software's own
   check/validate mode where it has one.
 

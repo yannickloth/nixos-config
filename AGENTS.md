@@ -10,7 +10,7 @@ this repository.
 - **Apply configuration**: `sudo nixos-rebuild switch --flake ./`
 - **Format Nix files**: `nix fmt` (repo formatter is `pkgs.nixfmt`, `flake.nix:97`;
   `nixfmt-rfc-style` is a deprecated alias for the same package)
-- **Check syntax**: `nix fmt -- --check <files>`; lint: `statix lint`, `deadnix`; full eval: `nix flake check`. (`nil`/`nixd` are editor language servers — OpenCode does not run LSPs, so they are not an agent check step.)
+- **Check syntax**: `nix fmt -- --check <files>`; lint: `statix check` (exit 1 on warnings), `deadnix .`; static eval: `nix flake check --no-build` (plain `check` also builds every `checks.*` — see the `configure-software` skill, 3.1). (`nil`/`nixd` are editor language servers — OpenCode does not run LSPs, so they are not an agent check step.)
 
 ### Build and Test
 - **Test configuration**: `sudo nixos-rebuild test --flake ./` (applies without making it default)
@@ -21,7 +21,7 @@ this repository.
 This is a modular NixOS configuration using Nix flakes with the following structure:
 
 ### Core Architecture
-- **Flake-based**: Uses `flake.nix` as entry point with `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05)
+- **Flake-based**: Uses `flake.nix` as entry point with `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
 - **Multi-host support**: Configurations for five hosts — three laptops (laptop-hera, laptop-p16, laptop-xps), one desktop (desktop-leto), and one server (server-nike)
 - **Modular design**: Separates concerns into roles, apps, services, users, and hardware-specific modules
 
@@ -36,7 +36,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - `security/`: Security hardening (sudo, tpm, yubikey)
 - `hardware/`: Hardware-specific modules (Intel CPU/graphics, printers, bluetooth, pcscd, etc.)
 - `packages/`: Custom package definitions (in-tree pins and wrappers: aptos, `opencode2` (attr `opencode`), orca, strata, unsloth-studio, hermes-agent, craft-apps) plus small build helpers used by modules (`packages/printing`, `packages/postgresql`)
-- `environments/`: Environment-specific configurations (laptop, laptop-firewall, family-laptop shared module set)
+- `environments/`: Environment-specific configurations (laptop, laptop-firewall, family-host shared module set, …)
 - `overlays/`: Channel overlays (`ai-unstable.nix` — the packages swapped to nixpkgs-unstable)
 - `lib/`: Repo helpers (`jsonFile`, `jsonArg`, `aclStamp`)
 - `tests/`: namaka snapshot checks (`tests/snapshots/`) plus the flake's unit checks
@@ -47,7 +47,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **Conditional groups**: User groups are conditionally added based on enabled services
 - **Hardware abstraction**: Hardware-specific config separated from host logic
 - **Home Manager integration**: User configurations managed via home-manager modules
-- **Generated JSON files**: Write user-facing JSON with `(import ../lib).jsonFile { ... }`, not `builtins.toJSON` — `builtins.toJSON` emits the whole document on one line, which destroys diffs. `jsonFile` is `lib/default.nix:103`; mechanics: `.opencode/skills/configure-software/references/nix-gotchas.md` item 4.
+- **Generated JSON files**: Write user-facing JSON with `(import ../lib).jsonFile { ... }`, not `builtins.toJSON`. Mechanics and rationale: `.opencode/skills/configure-software/references/nix-gotchas.md` item 4.
 
 ### Host Configuration Flow
 1. `flake.nix` defines nixosConfigurations for each host
@@ -59,15 +59,17 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - Secrets are managed with [agenix](https://github.com/ryantm/agenix): age-encrypted
   `.age` files committed to git, recipients declared in `secrets.nix` — see
   `secrets-structure/README.md` for the key-store and re-keying model
-- Password hashes live in `.nix` files; non-secret config is excluded from the repo
-- CIFS credentials stored per mount in `secrets/cifs/<name>.secrets` (gitignored)
+- Login password hashes are agenix secrets at `secrets/passwords/<user>.hash.age`
+  (`users/passwords.nix`, consumed as `hashedPasswordFile`) — never inline in `.nix`
+- Plaintext secret files are gitignored; the encrypted `.age` forms are committed
+- CIFS credentials per mount in `secrets/cifs/<name>.secrets.age` (dir gitignored; the decrypted unit reads it at `/etc/nixos/cifs/<name>.secrets`)
 
 ### External Dependencies
 - **nixos-hardware**: Hardware-specific configurations from NixOS/nixos-hardware
 - **home-manager**: User environment and dotfile management
 - **Binary caches**: `cache.nixos.org` plus the fleet's own nix-serve peer caches
   (desktop-leto on the LAN, laptop-xps/laptop-hera/laptop-p16 over Tailscale,
-  `roles/nix.nix:66-71`, per-host signing keys at `roles/nix.nix:77-82`),
+  `roles/nix.nix:66-71`, per-host signing keys at `roles/nix.nix:78-83`),
   `fallback = true` so an unreachable peer never aborts a build; experimental
   features enabled (`nix-command`, `flakes`). The CachyOS (lantian) and cachix
   substituter lines there are commented out.

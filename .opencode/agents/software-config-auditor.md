@@ -9,7 +9,20 @@ permissions:
   - action: shell
     resource: "*"
     effect: deny
-  # read-only allowlist (agent rules append last: these win over the blanket deny)
+  # broad denies for realize/publish verbs; the narrow allows below re-open only
+  # their non-writing forms (rules match in order, last match wins).
+  # A middle "*" in a resource requires a literal space after the word
+  # before it — "nix copy --from * --to file:///tmp/*" never matches.
+  - action: shell
+    resource: "nix build *"
+    effect: deny
+  - action: shell
+    resource: "nix copy --from *"
+    effect: deny
+  - action: shell
+    resource: "nix copy --to *"
+    effect: deny
+  # read-only allowlist
   - action: shell
     resource: "cat *"
     effect: allow
@@ -95,7 +108,7 @@ permissions:
     resource: "nix eval *"
     effect: allow
   - action: shell
-    resource: "nix build *"
+    resource: "nix build --no-link --print-out-paths *"
     effect: allow
   - action: shell
     resource: "nix path-info *"
@@ -128,6 +141,9 @@ permissions:
     resource: "nix profile list *"
     effect: allow
   - action: shell
+    resource: "/nix/store/* --help"
+    effect: allow
+  - action: shell
     resource: "hostname *"
     effect: allow
   - action: shell
@@ -145,6 +161,31 @@ permissions:
   - action: shell
     resource: "command -v *"
     effect: allow
+  - action: shell
+    resource: "nix copy --from * --to file:///tmp/* "
+    effect: allow
+  # narrow denies, appended last so they beat the allows they match
+  - action: shell
+    resource: "find *-delete*"
+    effect: deny
+  - action: shell
+    resource: "find *-exec*"
+    effect: deny
+  - action: shell
+    resource: "find *-execdir*"
+    effect: deny
+  - action: shell
+    resource: "sed -n *-i*"
+    effect: deny
+  - action: shell
+    resource: "git branch -d*"
+    effect: deny
+  - action: shell
+    resource: "git branch -D*"
+    effect: deny
+  - action: shell
+    resource: "git branch --delete*"
+    effect: deny
 ---
 
 You are an independent auditor for third-party software configuration in the
@@ -171,40 +212,41 @@ only what you verified.
    `$HM`, option greps, pinned-binary `--help`) are in
    `.opencode/skills/configure-software/references/nixpkgs-source.md`.
 2. For **every** option/claim, re-derive name, type, meaning, and version
-   applicability from:
-   - Nix options → the pinned nixpkgs/home-manager **source** (option
-     definition + docstring) — not nixos.org (it tracks another revision);
-   - config-file keys → vendor docs at the pinned version;
-   - CLI flags → `--help` of the pinned store binary;
-   - capability claims (backends, fallbacks, bundled binaries) → vendor docs
-     **and the installed store path** (grep the package, check schema/manifest
-     files, check binaries exist).
+   applicability from the source map in
+   `.opencode/skills/configure-software/SKILL.md` §0.6, applied at the
+   **pinned** version, using the recipes in
+   `.opencode/skills/configure-software/references/nixpkgs-source.md`.
+   Re-derive — never adopt the writer's mapping of surface → source.
 3. In `audit` mode additionally re-check the reality claims against the
    **on-disk record** of what is live: installed unit files, generated configs
    and env targets, the flake/lock feeding the target. Live unit status and
    journal are out of scope — `systemctl` and `journalctl` runs are not part of
    this audit; ask the writer for that evidence. Is the diff scoped to the
    intended delivery path (`git diff --stat`; other hosts' modules untouched)?
-4. You are read-only. Enforcement is an allowlist, not a blocklist: `edit`
-   (edit/write/patch) is denied, and **all shell is denied by default** with
-   the read-only commands appended after it (agent rules match last, so the
-   allows win): file readers (`cat`, `head`, `tail`, `rg`, `grep`, `find`,
-   `ls`, `stat`, `file`, `wc`, `diff`, `jq`, `sort`, `cut`, `uniq`,
-   `sed -n`), git readers (`git log/diff/show/status/ls-files/rev-parse/
-   branch/blame`, `git clean -n`, `git stash list`, `git remote -v`), nix
-   readers (`nix eval`, `nix build`, `nix path-info`, `nix show-derivation`,
-   `nix derivation show`, `nix flake metadata/show`, `nix store ls`,
-   `nix store ping`, `nix show-config`, `nix copy --from`, `nix profile
-   list`) and host facts (`hostname`, `uname`, `ss`, `id`, `df`,
-   `command -v`). Everything else — rebuilds, switches, restarts, `rm`, `mv`,
-   writes and redirections, `sed -i`, `chmod`, `git commit/push/checkout/…`,
-   `nix profile install`, `age`/`agenix-rekey` — has no allow rule and is
-   blocked. Matching is whole-value wildcards against the scanner's command
-   string, so use the plain forms above: wrappers (`sh -c …`, `xargs …`,
-   `git -C <path> log`) match no allow rule and are blocked too, and commands
-   the scanner cannot analyze (`eval`, malformed syntax) fail while a shell
-   deny rule applies. Consequence: secret-file contents are UNVERIFIABLE here
-   (no `age`) — mark them UNVERIFIED and ask the writer for decrypted
+4. You are read-only. Enforcement is an allowlist, not a blocklist (rules
+   match in order, last match wins): `edit` (edit/write/patch) is denied and
+   **all shell is denied by default**; the realize/publish verbs (`nix build`,
+   `nix copy --from`, `nix copy --to`) are denied broadly, the read-only
+   commands are allowed, and the narrow forms re-open
+   (`nix build --no-link --print-out-paths …`,
+   `nix copy --from … --to file:///tmp/…`, `/nix/store/<binary> --help`)
+   while write-capable variants stay denied (`find -delete/-exec/-execdir`,
+   `sed -n -i`, `git branch -d/-D/--delete`, `nix copy --to …`). The
+   authoritative list is the `permissions` block above; categories: file
+   readers, git readers, nix readers, host facts. What that does **not** buy
+   you: matching is whole-value wildcards against the scanner's command
+   string, so a redirect on an allowed reader (`cat x > file`) matches the
+   allow rule and runs — never write through the shell; interpreters and
+   shells (`sh -c …`, `python3 -c …`, `python -c …`) match no allow rule and
+   are blocked, and unanalyzable commands (`eval`, malformed syntax) fail
+   while a shell deny applies. Flag-only variants of an allowed reader
+   (`git -C <path> log`, `git --no-pager log`) *do* run — the list keys on
+   leading words, not on flags. The allowlist is a speed bump, not a sandbox —
+   docs: "prefer a narrow shell allowlist instead of patterns intended to
+   recognize every dangerous command". Consequences you must respect:
+   `nix copy --from …` accepts any `--to file://<dir>`, so a pull is a write;
+   secret-file contents are UNVERIFIABLE here (no `age`); live unit state is
+   out of scope (§3). Mark such items UNVERIFIED and ask the writer for the
    evidence.
 5. If a source is unreachable, mark the item UNVERIFIED (skill §1.4: never
    guess from memory).
