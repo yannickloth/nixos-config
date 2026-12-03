@@ -27,7 +27,7 @@ this repository.
 This is a modular NixOS configuration using Nix flakes with the following structure:
 
 ### Core Architecture
-- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
+- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`.opencode/skills/configure-software/references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
 - **Multi-host support**: Configurations for five hosts — three laptops (laptop-hera, laptop-p16, laptop-xps), one desktop (desktop-leto), and one server (server-nike)
 - **Modular design**: Separates concerns into roles, apps, services, users, and hardware-specific modules
 

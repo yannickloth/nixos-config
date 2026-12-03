@@ -355,7 +355,9 @@ only what you verified.
    `nix show-config`, `nix profile list`), lint readers (read-only forms of the
    repo's checkers: `statix check`, `statix explain`, `statix dump`,
    `statix list`, `deadnix`, `nix fmt -- --check` — only where they are on
-   PATH, i.e. inside the devShell; store-path forms run only for `--help`, and
+   PATH (statix/deadnix ride the repo devShell, not system PATH; `nix fmt`
+   runs wherever nix is installed); store-path forms run only for `--help`,
+   and
    their write subcommands/flags stay denied: `statix fix`/`single` match no
    allow, `deadnix --edit`/`-e` have their own denies), host facts
    (`hostname` read-only form, `uname`, `ss`, `id`, `df`, `command -v`), and
