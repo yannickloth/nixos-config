@@ -186,6 +186,20 @@ in
   # nouveau + mesa NVK gives display, Vulkan, and 3D acceleration here.
   hardware.graphics.enable = true;
 
+  # --- Session type: force X11 (greeter + Plasma) ---
+  # kwin_wayland cannot drive this GPU correctly: on nouveau/Kepler it logs
+  #   kwin_wayland_drm: drmSetClientCap for Atomic Mode Setting failed.
+  #   Using legacy mode on GPU "/dev/dri/card0"
+  # and renders the greeter as large green bands. The text console and the
+  # DRM/KMS framebuffer (fb0 at 2560x1440) are fine, so this is purely the
+  # Wayland compositor path.
+  # plasma6.nix forces sddm.wayland.enable = true and family-host's
+  # xserver.nix sets defaultSession = "plasma" (the Wayland session), so both
+  # are overridden here with mkForce — scoped to this host only. The X11
+  # Plasma session is "plasmax11".
+  services.displayManager.sddm.wayland.enable = lib.mkForce false;
+  services.displayManager.defaultSession = lib.mkForce "plasmax11";
+
   # --- Fan control ---
   # The stock Intel cooler on the i7-4771 is the loudest part of the box.
   # fancontrol (lm_sensors, installed in roles/system.nix) drives pwm1 — the
