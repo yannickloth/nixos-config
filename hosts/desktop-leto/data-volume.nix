@@ -9,9 +9,8 @@
 # hosts/laptop-p16/data-volume.nix.
 #
 # Mount point: /data, which is what the second volume is called on the hosts
-# that have one (laptop-p16, laptop-hera, server-nike). This is a general data
-# volume, not a games-only volume: the game library layout lives in it
-# (hosts/desktop-leto/desktop-leto.nix), and service data may join it later.
+# that have one (laptop-p16, laptop-hera, server-nike). It holds the game
+# library layout declared in hosts/desktop-leto/desktop-leto.nix.
 #
 # Precondition, and the reason this mount was not written first: on this host
 # /data held live service data on the root filesystem — a PostgreSQL 18 cluster
