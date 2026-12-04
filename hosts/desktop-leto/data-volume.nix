@@ -22,8 +22,9 @@
 # unsloth-studio disabled for nicky) and their directories are now created by
 # environments/family-host.nix only when the matching service is on, so they do
 # not reappear on this volume. Disabling a service does not move its data: the
-# live cluster is stopped and moved out of the mount point before the switch —
-# see the plan's apply sequence.
+# live cluster is stopped and moved out of the mount point before the switch,
+# which is stage 1 of ops/plans/2026-12-04-desktop-leto-data-volume.md
+# (scripts/data-volume-prepare.sh).
 #
 # A Proton prefix must never live on a *shared* directory — see games/steam.nix
 # and the per-account layout in desktop-leto.nix.

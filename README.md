@@ -69,7 +69,9 @@ identity are derived automatically.
 ### AI chat and LLM provider keys
 
 The local chat UI is Unsloth Studio (`http://localhost:8888`; per-user module
-`packages/unsloth-studio/home.nix`, one instance per host, run as nicky).
+`packages/unsloth-studio/home.nix`, one instance per machine that enables it -
+laptop-hera, laptop-p16, laptop-xps and server-nike, run as nicky; desktop-leto
+disables it).
 
 opencode talks to OpenAI-compatible providers. Base URLs and models are kept in
 git (`users/opencode.nix`); API keys are decrypted by agenix from

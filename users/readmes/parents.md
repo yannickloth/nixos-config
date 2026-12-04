@@ -27,7 +27,9 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 - btrfs + LUKS full-disk encryption; each user's Steam games live in their
   own library and btrfs deduplication keeps one physical copy
   (`games/steam.nix`, `roles/bees.nix`). On desktop-leto the libraries are on
-  the second disk, `/data/steam/<your-name>` (`hosts/desktop-leto/data-volume.nix`)
+  the second disk, `/data/steam/<your-name>` (mounted by
+  `hosts/desktop-leto/data-volume.nix`, layout created by the tmpfiles rules in
+  `hosts/desktop-leto/desktop-leto.nix`)
 - Family AI chat (Unsloth Studio at http://localhost:8888, on the laptops and on
   server-nike — not on desktop-leto) —
   see `packages/unsloth-studio/home.nix` and `/etc/secrets/README.md`
@@ -190,9 +192,10 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
   installed per user (Proton needs a per-user Wine prefix), and btrfs
   deduplication (`roles/bees.nix`) keeps the shared data at one physical copy.
   On desktop-leto the libraries live on the second disk,
-  `/data/steam/<account>` (`hosts/desktop-leto/data-volume.nix`), with shared
-  root-owned game data in `/data/shared`; add the folder once per account in
-  Steam → Settings → Storage.
+  `/data/steam/<account>` (mounted by `hosts/desktop-leto/data-volume.nix`, the
+  folders created by the tmpfiles rules in `hosts/desktop-leto/desktop-leto.nix`),
+  with shared root-owned game data in `/data/shared`; add the folder once per
+  account in Steam → Settings → Storage.
   The legacy `/steamlib` subvolume still holds the old shared library; delete
   it once every account has reinstalled what it needs.
 - **`/sync`** — Syncthing data (`services/syncthing/`). The `syncthing`

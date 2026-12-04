@@ -8,11 +8,13 @@ delete or change it**. Source of truth: `users/readmes/aaron.md`.
 
 - User `aaron` — a family account on the family computer(s), running NixOS
 - You have fun games to play: ktuberling, extremetuxracer, neverball and more
-- Your games are installed in your own library (on the family desktop that is
-  `/data/steam/aaron`, on the laptops inside your home folder), so
-  your saves are yours. Ask mum or dad before installing a big game — the
-  system automatically removes duplicate game files between the family
-  accounts to save space.
+- Your games are installed in your own library, so your saves are yours: on the
+  family desktop that is `/data/steam/aaron` on the big second disk, on the
+  laptops inside your home folder. Mum or dad added that folder to Steam once
+  (Steam → Settings → Storage → Add Drive); when a game is installed, it goes in
+  that drive. Ask mum or dad before installing a big game — the system
+  automatically removes duplicate game files between the family accounts to save
+  space.
 
 ## Family rules (set up by the system)
 

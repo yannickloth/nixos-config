@@ -9,11 +9,14 @@ NixOS flake.
 
 - User `sven` — family account on the family computer(s), running NixOS
 - Your games are installed: ktuberling, extremetuxracer, neverball and more
-- Your Steam games are installed in your own library (on the family desktop
-  that is `/data/steam/sven`, on the laptops inside your home folder), so your
-  saves and settings stay yours. Ask mum or dad before
-  installing a big game — disk space is shared, but the system automatically
-  removes duplicate game files between the family accounts.
+- Your Steam games are installed in your own library, so your saves and settings
+  stay yours: on the family desktop that is `/data/steam/sven` on the big
+  second disk, on the laptops inside your home folder. Mum or dad added that
+  folder to Steam once (Steam → Settings → Storage → Add Drive); when you install
+  a game, pick that drive. For games from Lutris, choose `/data/lutris/sven` as
+  the install folder. Ask mum or dad before installing a big game — disk space is
+  shared, but the system automatically removes duplicate game files between the
+  family accounts.
 
 ## Family rules (set up by the system)
 

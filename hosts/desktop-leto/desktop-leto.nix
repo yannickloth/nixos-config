@@ -396,11 +396,14 @@ in
     tcp dport 5000 ip saddr 192.168.178.0/24 accept # nix-serve LAN
   '';
 
-  # Lingering for nicky's user manager. This was added for Unsloth Studio, which
-  # is a user service that must survive logout (packages/unsloth-studio/home.nix),
-  # and every other host sets it. Studio is now disabled on this host, so nothing
-  # here currently depends on the setting; it is left on - inert, and the
-  # fleet-wide setting - rather than folded into this change.
+  # Lingering for nicky's user manager: it keeps the user manager (and the units
+  # installed by home-manager) running with no login session. It was introduced for
+  # Unsloth Studio, a user service that must survive logout
+  # (packages/unsloth-studio/home.nix), and Studio is off on this host now, but the
+  # setting is not inert: after this change the units installed for nicky here are
+  # agenix.service, flatpak-install.service, nestor-mount.service (the rclone mount
+  # of the NAS over Tailscale) plus the graphrag-watch and nix-gc timers, all of
+  # which only run without a login session because of linger. Every host sets it.
   users.users.nicky.linger = true;
 
   # --- Syncthing ---
@@ -480,34 +483,50 @@ in
   # Index size is per instance and is the daemon's locked memory floor: nixpkgs
   # sets MemoryMin and LimitMEMLOCK to hashTableSizeMB (bees.nix:124-125), so
   # every MiB of index is MiB of RAM that cannot be used by anything else.
-  # The system pool instance keeps 1024; this one takes 256, because this box
-  # has 15 GiB and is already swapping (free -h: ~1.5 GiB available, 23 GiB of
-  # swap in use; the existing instance peaked at 3.7 G in the journal). A 256 MiB
-  # index recognises 64 KiB extents, which is the right granularity for
-  # multi-gigabyte game files: what matters is that two copies of the same game
-  # are byte-identical in large runs, not that 4 KiB tails are found.
+  # The system pool instance keeps 1024; this one takes 256, because this box has
+  # 15 GiB. free -h measured twice during this change: 1.5 GiB available with
+  # 23 GiB of the 24 GiB swap in use (Studio and a bees pass running), 10 GiB
+  # available with 4.8 GiB of swap in use at idle; the existing instance peaked at
+  # 3.7 G in the journal. A 256 MiB index recognises 64 KiB extents, which is the
+  # right granularity for multi-gigabyte game files: what matters is that two
+  # copies of the same game are byte-identical in large runs, not that 4 KiB
+  # tails are found.
   roles.bees.instances.hdd = {
     spec = "/data";
     hashTableSizeMB = 256;
   };
 
-  # No database on this host. The fleet cluster in services/postgresql.nix has no
-  # consumer here: this host reaches server-nike's LiteLLM proxy over the mesh
-  # (users/opencode.nix), nothing runs a proxy on this box (no unit, nothing
-  # listening on :4000), and the local cluster - PostgreSQL 18 at
-  # /data/postgres/18/pg_data, serving `nicky` (no tables) and `postgres`, with no
-  # `litellm` database and no client connection on :5432 when measured - is not on
-  # the path anything here uses. Its on-disk size is not readable without root
-  # (the directory is 0700 postgres), so it is treated as data worth preserving,
-  # not as an empty cluster to discard. Keeping the service would also create a
-  # cluster directory on the data volume, and a 2008 spindle is the wrong place
-  # for a database. Hosts that need a cluster set roles.postgres.enable = true;
-  # that is the module default, so every other host is unchanged.
+  # No database on this host, in either of the two places one runs on this fleet.
   #
-  # Disabling the service does not move the data. The apply sequence stops
-  # postgresql.service and relocates /data/postgres onto the root filesystem
+  # 1. The fleet cluster (services/postgresql.nix) has no consumer here: this host
+  #    reaches server-nike's LiteLLM proxy over the mesh (users/opencode.nix),
+  #    nothing runs a proxy on this box (no unit, nothing listening on :4000), and
+  #    the local cluster - PostgreSQL 18 at /data/postgres/18/pg_data, serving
+  #    `nicky` (no tables) and `postgres`, with no `litellm` database and no client
+  #    connection on :5432 when measured - is not on the path anything here uses.
+  #    Its on-disk size is not readable without root (the directory is 0700
+  #    postgres), so it is treated as data worth preserving, not as an empty
+  #    cluster to discard. Keeping the service would also create a cluster
+  #    directory on the data volume, and a 2008 spindle is the wrong place for a
+  #    database. Hosts that need a cluster set roles.postgres.enable = true; that
+  #    is the module default, so every other host is unchanged.
+  #
+  # 2. nicky's user-level cluster (users/nicky/nicky-hm.nix, the units built for
+  #    the home-manager LiteLLM proxy) was enabled here too, with linger keeping it
+  #    up after logout. Measured: ~/.local/share/postgresql/18/logfile ends with
+  #    "could not bind IPv4 address 127.0.0.1: Address already in use" / "database
+  #    system is shut down" - the system cluster owns :5432, and Restart=on-failure
+  #    retries every 5 s. That is why step 1 alone was not enough: removing the
+  #    system cluster unblocks that one, and it was initialized with initdb
+  #    --auth=trust, which lets any local process connect as superuser on a shared
+  #    family desktop. It is now gated to the host that runs the home-manager proxy
+  #    (userPostgresHere), so this box generates no postgresql unit at all.
+  #
+  # Disabling the service does not move the data. The apply sequence
+  # (ops/plans/2026-12-04-desktop-leto-data-volume.md, scripts/data-volume-prepare.sh)
+  # stops postgresql.service and relocates /data/postgres onto the root filesystem
   # (827 GiB free there) before the switch, so the new /data mount starts clean;
   # the old tree would otherwise sit hidden under the mount, reachable only by
-  # unmounting /data as root. See the plan's apply sequence.
+  # unmounting /data as root.
   roles.postgres.enable = false;
 }

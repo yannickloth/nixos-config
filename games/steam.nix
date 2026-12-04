@@ -4,27 +4,22 @@ with lib;
 {
   # Every Linux user gets their own Steam library. The location is host-specific:
   # by default ~/.local/share/Steam; on desktop-leto the accounts install to the
-  # data volume (/data/steam/<user>, hosts/desktop-leto/data-volume.nix), which is
-  # where the per-user rule below matters most because that volume is shared by
-  # every account on the box.
+  # data volume, /data/steam/<user> - the mount is hosts/desktop-leto/data-volume.nix
+  # and the per-account directories are the tmpfiles rules in
+  # hosts/desktop-leto/desktop-leto.nix, which is where this matters most, because
+  # that volume is shared by every account on the box.
   #
-  # The config prepares that: the directories, their ownership, and the dedup
-  # instance. Registering a library with a running Steam is a per-account click,
-  # not a config key - Steam owns ~/.config/Steam/libraryfolders.vdf and rewrites
-  # it (add it in Steam: Settings -> Storage -> + Add Drive, then install into
-  # that drive). The same is true of Lutris, where the install folder is chosen
-  # per game: point it at /data/lutris/<user>. Runners and prefixes stay in
-  # ~/.local/share/lutris. Both steps are written into the per-user readmes
-  # (users/readmes/) and checked by the apply script, so the gap is visible.
-  #
-  # Nothing here can point a running Steam at a directory: Steam owns its library
-  # list (~/.config/Steam/libraryfolders.vdf) and rewrites it itself, so the
-  # per-account folder is added once by hand - Steam -> Settings -> Storage ->
-  # Add Drive (the same for Lutris, per game, as its install folder). The config
-  # creates the directories with the right ownership and dedups what lands in
-  # them; users/readmes/parents.md carries the click-through for the family.
-  # Writing libraryfolders.vdf from home-manager is deliberately not done: Steam
-  # would overwrite it and the activation would fight the running client.
+  # This module installs and configures the client. It cannot point a running
+  # Steam at a directory: Steam owns its library list
+  # (~/.config/Steam/libraryfolders.vdf) and rewrites it itself, and Lutris has no
+  # global setting at all - its install folder is chosen per game. Writing those
+  # files from home-manager is deliberately not done: Steam would overwrite them
+  # and the activation would fight the running client. So each account registers
+  # its folder once in the desktop session (Steam -> Settings -> Storage -> + Add
+  # Drive; Lutris -> the install folder per game). That step is written in the
+  # readmes the family reads (users/readmes/{parents,sven,aaron}.md), reported by
+  # scripts/data-volume-verify.sh, and listed in
+  # ops/plans/2026-12-04-desktop-leto-data-volume.md, stage 4.
   #
   # Sharing a single Steam library between Linux users does not work for
   # Proton games: Wine deliberately refuses to use a prefix

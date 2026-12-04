@@ -113,6 +113,16 @@
             hera-syncthing-data = pkgs.writeText "hera-syncthing-data.sh"
               self.nixosConfigurations.laptop-hera.config.systemd.services.syncthing-hera-data-dir.script;
             usb-scan = pkgs.writeText "usb-scan.sh" (builtins.readFile ./services/usb-scan.sh);
+            # The /data rollout on desktop-leto (ops/plans/
+            # 2026-12-04-desktop-leto-data-volume.md): these two move a live
+            # PostgreSQL cluster and gate a mount, so their shell logic is checked
+            # here rather than on the machine.
+            data-volume-prepare = pkgs.writeText "data-volume-prepare.sh" (
+              builtins.readFile ./scripts/data-volume-prepare.sh
+            );
+            data-volume-verify = pkgs.writeText "data-volume-verify.sh" (
+              builtins.readFile ./scripts/data-volume-verify.sh
+            );
             age-audit = pkgs.writeText "age-audit.sh" (builtins.readFile ./scripts/age-audit.sh);
             preboot-key-check = pkgs.writeText "preboot-key-check.sh" (builtins.readFile ./scripts/preboot-key-check.sh);
             natural-scroll = pkgs.writeText "natural-scroll.sh"

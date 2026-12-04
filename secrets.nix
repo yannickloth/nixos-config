@@ -123,9 +123,12 @@ in
   # nicky's own key + the host keys (recovery); NOT to the other users' keys.
   "nicky.nix.age".publicKeys = [ user-nicky ] ++ hosts;
 
-  # nicky's PostgreSQL role password. Consumed twice: by the system unit
-  # (services/postgresql.nix, host key) and by nicky's home-manager .pgpass
-  # wiring (user key), so the scope mirrors nicky.nix.age.
+  # nicky's PostgreSQL role password. Consumed by the system cluster's password
+  # unit on the hosts that run it (every host where roles.postgres.enable is true;
+  # not desktop-leto), by the user-level cluster's password unit on the CachyOS
+  # LiteLLM host (users/nicky/nicky-hm.nix, userPostgresHere), and by nicky's
+  # home-manager .pgpass wiring on every host - that one is a client file, not a
+  # server. So the scope mirrors nicky.nix.age: nicky's key plus the host keys.
   "pg-nicky-password.age".publicKeys = [ user-nicky ] ++ hosts;
 
   # Dedicated PostgreSQL role password for the LiteLLM proxy's own database

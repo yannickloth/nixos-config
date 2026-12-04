@@ -5,19 +5,23 @@
 # consumes a database set roles.postgres.enable = false - desktop-leto is one, and
 # its /data is a secondary volume where a cluster directory has no business being.
 #
-# Data directory: /data/postgres/18. laptop-hera, laptop-p16, server-nike and
-# desktop-leto mount /data as a LUKS+btrfs volume, so the database is encrypted on
-# disk there; laptop-xps has no second drive, so its /data is a plain root-FS
-# directory and its copy is not encrypted at rest. environments/family-host.nix
-# creates the /data/postgres parent only while this service is on.
+# Data directory: /data/postgres/18. laptop-hera, laptop-p16 and server-nike
+# mount /data as a LUKS+btrfs volume, so the cluster is encrypted on disk there;
+# laptop-xps has no second drive, so its /data is a plain root-FS directory and
+# its copy is not encrypted at rest. desktop-leto mounts a volume at /data too,
+# and switches this service off (roles.postgres.enable = false).
+# environments/family-host.nix creates the /data/postgres parent only while this
+# service is on.
 #
 # Authentication:
 #   - Unix socket: peer auth (psql/pgcli as nicky, no password needed)
 #   - TCP scram-sha-256 using the secret /run/agenix/pg-nicky-password — applied
 #     by the oneshot service below. This is what IDEs (Datagrip, JetBrains IDEs)
-#     use. nixpkgs' enableTCPIP default is true, so listen_addresses is `*` and
-#     the port is open on every interface: who may connect is decided by the
-#     auth lines below and the firewall, not by the bind address.
+#     use. nixpkgs defaults enableTCPIP to false and sets listen_addresses to
+#     "localhost" (pinned services/databases/postgresql.nix:510-512, :641); this
+#     module sets enableTCPIP = true, so the port binds "*" and is reachable from
+#     the network. Who may connect is decided by the auth lines below and the
+#     firewall, not by the bind address.
 #
 # Mirrors services/nix-serve.nix pattern: values are set directly in the
 # module body (not inside mkIf), relying on the nixpkgs postgresql module's

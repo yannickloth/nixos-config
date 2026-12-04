@@ -65,6 +65,13 @@ let
   isCachyOS = config.commonHm.isCachyOS;
   # Runtime path of nicky's agenix-decrypted personal API keys (see age.secrets).
   nickyApiKeysPath = config.age.secrets."nicky.nix".path;
+  # The only host where a *user-level* PostgreSQL is the intended server: the
+  # CachyOS laptop-p16, which runs the home-manager LiteLLM proxy
+  # (litellm-proxy.enable below). Every NixOS host serves LiteLLM from the
+  # system cluster (services/postgresql.nix creates the litellm database when
+  # services.litellm-proxy.enable is on), so a user cluster there serves nobody
+  # and competes with that cluster for port 5432.
+  userPostgresHere = isP16 && isCachyOS;
 in
 {
   imports = [
@@ -311,10 +318,12 @@ in
   # packaged judgments to /v1/systemone. Its model and device live in Studio's DB
   # panel, not here; that module's header records why the env overrides are
   # deliberately unset.
-  # ONE instance per host: Studio installs per-user into $HOME and binds
+  # ONE instance per machine: Studio installs per-user into $HOME and binds
   # :8888, so aeiuno does not enable it — her opencode reaches the same
-  # localhost endpoint. Hosts set users.users.nicky.linger = true so the API
-  # survives logout.
+  # localhost endpoint. desktop-leto sets enable = false. The hosts set
+  # users.users.nicky.linger = true because Studio is a user service and only
+  # lingering keeps the API up after logout (it also keeps nicky's other user
+  # units running: agenix, flatpak-install, nestor-mount, the user timers).
   unsloth-studio.enable = true;
   # Container backend on every host (packages/unsloth-studio/container.nix):
   # Studio is built for a normal Linux userland — its installer, in-place
@@ -347,12 +356,16 @@ in
   # env-file via home.activation and read it from systemd here.
   # The leading dash makes it optional: if the file is missing (first boot
   # before activation), systemd skips it instead of failing the unit.
-  # Gated on the module: setting a key under systemd.user.services.* would
-  # otherwise create an unsloth-studio.service stub (no ExecStart, not wanted by
-  # anything) on a host where Studio is disabled, e.g. desktop-leto.
-  systemd.user.services.unsloth-studio.Service.EnvironmentFile = lib.mkIf
-    config.unsloth-studio.enable
-    [ "-${config.home.homeDirectory}/.config/strata/api-key.env" ];
+  # Gated as a whole attribute, not at the leaf: home-manager writes a unit file for
+  # every key in systemd.user.services (buildService in modules/systemd.nix emits one
+  # unconditionally), and it drops only the *sections* whose fields are all null or
+  # empty. A leaf gate therefore leaves an unsloth-studio.service file with no
+  # [Service] section on a host where Studio is off (desktop-leto): nothing wants it,
+  # and any unit naming it in Wants/After gets a unit with no start command. Gating
+  # the attribute makes the key absent, so no file is written.
+  systemd.user.services.unsloth-studio = lib.mkIf config.unsloth-studio.enable {
+    Service.EnvironmentFile = [ "-${config.home.homeDirectory}/.config/strata/api-key.env" ];
+  };
 
   # Only the CachyOS install has the distro podman: there it shares conmon,
   # netavark and the CDI spec with the `podman` in the shell. On NixOS the
@@ -948,10 +961,32 @@ in
   # Provides the PostgreSQL backend that LiteLLM requires for its admin UI
   # (virtual keys, spend tracking, model management pages).
   # (Package declared in the existing home.packages block above.)
+  #
+  # Scope: the host that runs the home-manager proxy, and only there
+  # (userPostgresHere = isP16 && isCachyOS). Measured on desktop-leto with the
+  # system cluster enabled: ~/.local/share/postgresql/18/logfile ends with
+  # "could not bind IPv4 address 127.0.0.1: Address already in use" and
+  # "database system is shut down", retried every 5 s by Restart=on-failure,
+  # because initdb's default listen_addresses is localhost and the system
+  # cluster owns 5432. That log is also the reason the units mattered for this
+  # change: disabling the system cluster unblocks a trust-auth server
+  # (initdb --auth=trust, so any local process connects as superuser) on a
+  # shared family desktop, with linger keeping it up after logout. On the
+  # NixOS hosts LiteLLM's database is the system cluster's job, so these units
+  # are gated away. The ~/.pgpass activation below is NOT gated: it is a client
+  # credential file for the system cluster's nicky role (Datagrip), a file with
+  # 0600 that starts no server and stays inert where no cluster runs.
 
+  # These three units are gated as whole attributes (userPostgresHere in the let
+  # block), not only on their WantedBy: home-manager writes a unit file for every
+  # key in systemd.user.services, so a gate at the leaf leaves an empty unit
+  # behind. Gating the attribute means no unit file on the hosts that do not run
+  # the home-manager proxy: desktop-leto, laptop-hera, laptop-xps, server-nike,
+  # and the NixOS variant of laptop-p16.
+  #
   # First-run: initialize PostgreSQL data directory and create the litellm
   # database/role if they don't exist yet.
-  systemd.user.services.postgresql-init = {
+  systemd.user.services.postgresql-init = lib.mkIf userPostgresHere {
     Unit.Description = "Initialize PostgreSQL 18 data directory and litellm database";
     # No postgresql-setup.service on CachyOS (NixOS-only); this service handles init.
     Install.WantedBy = [ "default.target" ];
@@ -996,7 +1031,7 @@ in
   # Start and stop PostgreSQL as a user-level systemd service.
   # Runs as the home user (nicky); PostgreSQL does not need its own
   # system user when running under user-level systemd.
-  systemd.user.services.postgresql = {
+  systemd.user.services.postgresql = lib.mkIf userPostgresHere {
     Unit = {
       Description = "PostgreSQL 18 — user-level database server for litellm-proxy";
       After = [ "postgresql-init.service" ];
@@ -1018,7 +1053,7 @@ in
 
   # Set the litellm role password from agenix. Mirrors services/postgresql.nix
   # pattern: run after postgresql-setup so the role exists.
-  systemd.user.services.postgresql-set-litellm-password = {
+  systemd.user.services.postgresql-set-litellm-password = lib.mkIf userPostgresHere {
     Unit = {
       Description = "Set PostgreSQL litellm role password from agenix secret";
       After = [ "postgresql.service" ];

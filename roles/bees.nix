@@ -113,13 +113,15 @@ in
   #
   # Declared as a definition, not as the option's default. Measured on the pinned
   # lib (attrsOf-submodule option with default { a.spec = "/"; }, plus a host
-  # definition of one key): with a plain definition, with mkDefault (tier 100),
-  # and with mkForce (tier 50) the result is { b } alone - the default is
-  # superseded, never merged; definitions merge only inside one tier, and the
-  # option default sits at tier 1500 below every module-body definition. The
-  # default is used only when nothing is defined at all. In other words: had the
-  # "/" instance been the option default, desktop-leto's hdd entry would have
-  # silently stopped deduplicating its own system pool.
+  # definition of one key): with a plain definition (no override, tier 100), with
+  # mkDefault (1000), with mkForce (50) and with mkOptionDefault (1500) the result
+  # is { b } alone - the option default is superseded, never merged. Definitions merge only
+  # with each other inside one tier, and merging keeps the numerically lowest tier
+  # (lib/modules.nix:1409-1455), while the option default is injected as an
+  # mkOptionDefault at tier 1500 (lib/modules.nix:1131, :1587): nothing at tier
+  # <= 1500 lets it survive, so it is used only when nothing at all is defined.
+  # In other words: had the "/" instance been the option default, desktop-leto's
+  # hdd entry would have silently stopped deduplicating its own system pool.
   #
   # mkMerge keeps both halves inside the single definition this module declares.
   config.services.beesd.filesystems = mkMerge [
@@ -129,10 +131,12 @@ in
       };
     }
     (mapAttrs (_: i: {
-      spec = i.spec;
-      hashTableSizeMB = i.hashTableSizeMB;
-      verbosity = i.verbosity;
-      extraOptions = i.extraOptions;
+      inherit (i)
+        spec
+        hashTableSizeMB
+        verbosity
+        extraOptions
+        ;
     }) config.roles.bees.instances)
   ];
 }

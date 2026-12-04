@@ -1,0 +1,189 @@
+# desktop-leto: second disk mounted at /data, game libraries on it
+
+- **Date:** 2026-12-04
+- **Status:** implemented in the config (not yet applied to the machine). Stage 1
+  below has to run before the first switch.
+- **Scope:** `hosts/desktop-leto/` (new `data-volume.nix`), `roles/bees.nix`,
+  `services/postgresql.nix` + `services/postgresql-enable.nix`,
+  `environments/family-host.nix`, `games/steam.nix`, `users/nicky/nicky-hm.nix`,
+  `users/readmes/`, `scripts/data-volume-prepare.sh`, `scripts/data-volume-verify.sh`.
+- **Method:** every claim below was measured on desktop-leto or read from the
+  pinned nixpkgs of this flake (rev `f68407657ad2`, 26.05,
+  `/nix/store/7a1qazqnjxksfsambziwvyjpycngmyw6-source`). Citations use that tree.
+  An independent audit (`software-config-auditor`) reviewed the whole change; its
+  findings are recorded in §6.
+
+---
+
+## 1. Goal
+
+The spare 465 GiB spindle becomes the family game volume: always mounted, not
+unmountable by non-admins, declared in the config (so `nixos-generate-config`
+cannot drop it), with no game installed twice across the four family accounts.
+Four accounts play on this box: nicky, aeiuno, sven, aaron.
+
+## 2. Reality on the target (measured)
+
+| Item | Value | Source |
+|---|---|---|
+| Disk | `/dev/sda` 465.8 GiB, 7200 RPM, CMR; `sda1` = `crypto_LUKS`, header UUID `af4c506e-4f7f-411d-a678-6f8097104daf` | `lsblk`, `blkid` |
+| Inner filesystem | btrfs, UUID `c93aa488-919b-467c-87eb-582a12abfa17`, label `data` | `blkid` |
+| `/data` today | plain directory on the root filesystem (0755 root), **not a mount**, holding live service data | `findmnt /data`, `ls -ld /data/*` |
+| — `/data/postgres/18/pg_data` | live PostgreSQL 18 cluster: `postgresql.service` active, listening `0.0.0.0:5432`; databases `postgres` + `nicky` (no tables), templates, **no `litellm` database**; no client connection on `:5432` when measured. Size unreadable without root (0700 `postgres`) | `systemctl`, `ss -ltnp`, `psql` |
+| — `/data/unsloth`, `/data/containers` | empty (subvolumes of the *root* filesystem, created by tmpfiles `v`) | `ls -la`, `btrfs` |
+| nicky's user cluster | `~/.local/share/postgresql/18` initialized by `initdb --auth=trust`, its units enabled by `default.target`, and its `logfile` ends with "could not bind IPv4 address 127.0.0.1: Address already in use" / "database system is shut down": the system cluster owns 5432 | `~/.local/share/postgresql/18/logfile`, `default.target.wants/` |
+| Studio here | enabled and running for nicky (container backend, `:8888`), no models | `systemctl --user`, code |
+| Root filesystem | 1.9 TiB, 827 GiB free | `df -h /` |
+| RAM / swap | 15 GiB; `free -h` at two points: 1.5 GiB available with 23 GiB of 24 GiB swap in use, 10 GiB available with 4.8 GiB in use | `free -h` |
+| Initrd | systemd stage 1 (`boot.initrd.systemd.enable` = true, the default) | pinned `system/boot/systemd/initrd.nix:195-196` |
+| `/` mount shape | `subvolid=5,subvol=/` (the btrfs fs-tree root) | `/proc/mounts` |
+
+## 3. Claims that decided the design
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| `btrfs.subvolumes."data"` creates subvolumes | **no such option** | eval error; absent from the pinned `nixos/modules` |
+| nixpkgs creates a `fileSystems` mount point | **no** | pinned `tasks/filesystems.nix` renders only the fstab text (`:498`) |
+| One Steam library shared by several Linux users | **no, Proton breaks** | Wine refuses a prefix not owned by the running user (`steamapps/compatdata/<appid>/pfx`), ValveSoftware/Proton#4820; no supported per-user `compatdata` |
+| `subvol=@` is safe on this disk | **no** | it exists only if an installer named a subvolume `@` (btrfs(5)) |
+| `subvolid=5` exists on every btrfs and shows all subvolumes | yes | btrfs(5): the fs-tree root, ID 5, "contains everything else"; bees requires it (`bees --help`) |
+| tmpfiles `v` creates a subvolume | yes, **with a silent fallback to a plain directory** | tmpfiles.d(5) `v`: "…and the system itself is installed into a subvolume (specifically: the root directory / is itself a subvolume). Otherwise, create a normal directory, in the same way as `d`" |
+| tmpfiles runs after local mounts | yes | live `systemd-tmpfiles-setup.service`: `After=local-fs.target` |
+| `defaults` ⇒ always mounted, root-only unmount | yes | fstab(5): defaults = rw, suid, dev, exec, **auto**, nouser, async; `filesystems.nix:134-135`; generator units are required by `local-fs.target` |
+| btrfs needs an fsck pass | no | `fsToSkipCheck` includes btrfs (`filesystems.nix:260-266`) → the `0 0` in fstab |
+| `allowDiscards = true` is desirable | no | default false (`luksroot.nix:802`); TRIM gains nothing on a spindle |
+| `reusePassphrases = true` gives one prompt | **no, inert here** | stage 1 is the default and opens one crypttab entry per device (`luksroot.nix:590-611`); the module's own assertion says it "has no effect with systemd stage 1" (`:1107-1112`). Expect **three** prompts: root, swap, data |
+| the existing bees instance covers the new disk | **no** | one instance per independent filesystem (`bees.nix:27-30`) |
+| bees dedup makes duplication invisible | only after the fact | dedup is offline: the volume must hold N copies before space is reclaimed |
+| the config can register a Steam library | **no** | Steam owns `~/.config/Steam/libraryfolders.vdf` and rewrites it; Lutris picks an install folder per game ⇒ one GUI step per account (§5 stage 4) |
+| a module-body definition merges with an `attrsOf` default | **no** | measured: plain, `mkDefault`, `mkForce` and `mkOptionDefault` definitions all leave the option default out; the default is used only when nothing is defined |
+| disabling a service leaves its data where it was | yes | the cluster directory has to be moved by hand (§5 stage 1) |
+
+## 4. Design as built
+
+1. **Mount point `/data`** — the repo's name for a second disk (laptop-p16,
+   laptop-hera, server-nike). Precondition: the root-filesystem `/data` must be
+   empty first, because a mount hides what is already in the directory.
+2. **`/data` service directories are gated on the services that use them**
+   (`environments/family-host.nix`), so switching a service off on one host does
+   not leave its data directory on a spindle.
+3. **One mount with `subvolid=5`**, not per-subvolume mounts: tmpfiles runs
+   `After=local-fs.target`, so a `subvol=steam` mount would be attempted before
+   the subvolume exists.
+4. **Mount-point preparer** (`data-mountpoint`, `hosts/desktop-leto/data-volume.nix`):
+   oneshot, `After=local-fs-pre.target`, `Before=local-fs.target data.mount`,
+   `WantedBy=local-fs.target`, `DefaultDependencies=false`, `mkdir -p /data`.
+   Without it the first boot fails the mount and, with no `nofail`, lands in
+   emergency mode.
+5. **Required, not optional:** `defaults`, no `nofail`/`noauto`/`x-systemd.automount`/
+   `user`/`users`; `x-systemd.device-timeout=10s` bounds the wait. Accepted
+   consequence: a dead disk surfaces as a boot failure.
+6. **Layout inside the volume** (tmpfiles, `hosts/desktop-leto/desktop-leto.nix`):
+   subvolumes `steam/`, `lutris/` (`v`), root-owned 0755 `shared/`, then
+   `steam/<user>` and `lutris/<user>` at 0700 from
+   `(import ../../lib).filterExistingUsers`.
+7. **Per-user Steam libraries** (Proton prefix ownership) plus **a bees instance
+   for this filesystem** (`roles.bees.instances.hdd`, 256 MiB index) deliver "no
+   duplicate installs" without a shared library.
+8. **Postgres off on this host** (`roles.postgres.enable = false`), and nicky's
+   user-level cluster is gated to the host that runs the home-manager LiteLLM
+   proxy. Both facts are in `hosts/desktop-leto/desktop-leto.nix`.
+9. **Unsloth Studio off for nicky on this host** (`home-manager.users.nicky
+   .unsloth-studio.enable = mkForce false`); its units are inside `mkIf cfg.enable`
+   in `packages/unsloth-studio/`, so nothing is installed.
+10. **The Steam/Lutris registration is documented, not faked.** Seeding
+    `libraryfolders.vdf` from home-manager would make the activation fight a
+    running client, so the click-through is in the per-user readmes and stage 4
+    of §5.
+
+## 5. Apply sequence
+
+Stage scripts: `scripts/data-volume-prepare.sh` (stage 1) and
+`scripts/data-volume-verify.sh` (stage 3). Both need sudo for the root steps and
+are shellchecked by `nix flake check` (`flake.nix`, `checks.scripts-syntax`).
+Run the `validate-command` gate before any of the privileged commands.
+
+**Stage 1 — clear the SSD's `/data`** (`sh scripts/data-volume-prepare.sh`)
+
+1. Preflight: disk identity, mapper present, `/data` not already a mount.
+2. Postgres: show the `:5432` connections, `sudo systemctl stop
+   postgresql.service`, `sudo rsync -aHAX /data/postgres/ /var/lib/postgres-pre-data/`,
+   verify the copy (the script refuses to move if it differs), then
+   `sudo mkdir -p /data/.pre-switch && sudo mv /data/postgres
+   /data/.pre-switch/postgres-<date>`. **Move, never delete.** Tell laptop-p16's
+   user: its own cluster is not affected, this host's stops.
+3. `sudo rmdir /data/unsloth /data/containers` (verified empty; the script refuses
+   if not).
+4. nicky's user cluster needs nothing: its units stop being installed, and
+   `~/.local/share/postgresql/18` is outside `/data`. Stop it before the switch
+   with `systemctl --user stop 'postgresql*'`.
+
+**Stage 2 — apply and reboot**
+
+5. `sudo nixos-rebuild switch --flake .#desktop-leto`
+6. `sudo reboot`. Expect **three** passphrase prompts (root, swap, data).
+
+**Stage 3 — gate checks** (`sh scripts/data-volume-verify.sh`; each line prints
+PASS/FAIL. The tmpfiles `v` fallback to plain directories is silent, so these are
+gates, not wishes)
+
+7. `findmnt /data` → btrfs, `subvolid=5`, source is the `luks-af4c` mapper.
+8. `sudo btrfs subvolume list /data` → lists `steam` **and** `lutris`.
+9. `ls -ld /data /data/shared /data/steam /data/steam/*` → 0755 root, 0755 shared,
+   0700 per account.
+10. `systemctl status data.mount data-mountpoint beesd@hdd beesd@btrfs` → mount
+    active, both bees instances running; `postgresql` **absent**; Studio's user
+    unit absent (remove the file the previous generation left in
+    `~/.config/systemd/user`).
+11. `grep '/data ' /etc/fstab`; `findmnt /data/postgres` → nothing.
+12. `sudo smartctl -a /dev/sda` → read `Reallocated_Sector_Ct`,
+    `Current_Pending_Sector`, `Spin_Retry_Count` before loading anything.
+13. `sudo btrfs filesystem usage -T /data`.
+
+**Stage 4 — per account, in the desktop session (this is where games land)**
+
+14. Steam → **Settings → Storage → + Add Drive** → `/data/steam/<user>`, then
+    install into that drive.
+15. Lutris: choose `/data/lutris/<user>` as the install folder per game; runners
+    and Wine prefixes stay in `~/.local/share/lutris`.
+16. Native/DRM-free titles share the root-owned `/data/shared` (readable by all,
+    writable by none): Quake3e paks into `/data/shared/quake3/baseq3`, then
+    `quake3e +set fs_basepath /data/shared/quake3 +set fs_homepath ~/.q3a`.
+17. Launch one Proton title from two accounts. A `pfx is not owned by you` error
+    means a library is being shared, which the per-account layout exists to prevent.
+
+Rollback: boot the previous generation, or revert the commits. Stage 1 writes only
+inside `/var/lib/postgres-pre-data` and `/data/.pre-switch`.
+
+## 6. Validation and audit
+
+| Check | Result |
+|---|---|
+| `nix flake check` (all hosts instantiate, parse-all, snapshots, script shellchecks, secrets audit, unit tests) | passes |
+| `nix build` of desktop-leto's toplevel | passes |
+| Generated fstab | one `/data` line: `defaults,subvolid=5,noatime,compress=zstd,x-systemd.device-timeout=10s 0 0`; no `user`/`users`/`nofail`/`noauto` |
+| Generated units | `data-mountpoint` (oneshot, ordered before `data.mount`), `beesd@hdd` (`RequiresMountsFor=/data`, 256M floor), `btrfs-scrub-data.{service,timer}` (the weekly scrub picks up the new mount automatically) |
+| Generated tmpfiles | 12 `/data` rules in order, no postgres/unsloth/containers rule on this host |
+| Cross-host probe (hashed evals, 18 paths per host, `46535e5` vs the change) | laptop-hera, laptop-p16, laptop-xps, server-nike byte-identical; desktop-leto only |
+| Audit round 1 | FAIL → findings applied (passphrase count, `subvol=@`, bees sizing, citations, commit split) |
+| Audit round 2 | PASS with 13 findings → applied (`7e9454c`) |
+| Audit round 3 | FAIL on two blocking points → applied: the user-level Postgres cluster on this host (gated), and this plan file (the apply sequence was referenced by two config comments and did not exist in the repo) |
+
+## 7. Follow-ups
+
+- **bees' first pass** over 465 GiB on a spindle takes hours; `--loadavg-target 5.0`
+  keeps the box usable. Dedup is offline, so capacity must cover N copies first.
+- **Capacity**: 130-150 GiB of the chosen library before dedup. Streaming-heavy
+  titles (Destiny 2, Marvel Rivals, Where Winds Meet, SWTOR, R6 Siege, NFS Hot
+  Pursuit Remastered, CS2) stay on the SSD: in-game FPS is unaffected by the HDD,
+  the risk is load time and streaming stutter.
+- **Disk age**: a 17-year-old spindle holds re-downloadable data only. The weekly
+  scrub and `smartctl` are the early-warning pair.
+- **`preLVM`** is deprecated in the pinned source (`luksroot.nix:1101-1106`,
+  removal in 26.11) and the generated `hardware-configuration.nix` sets it on both
+  system volumes. Clean it at the next pin bump.
+- **Linger comments** on laptop-hera and laptop-xps cite the Orca runtime server,
+  which is disabled on both (`orca.server.enable = false`); linger is still used
+  there by nicky's other user units. Rewrite at the next touch of those files.
+- **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
+  would collapse the three boot prompts to one.
