@@ -72,7 +72,19 @@ with lib;
       # Mounted for root:postgres so the systemd oneshot (system) can read it.
       # Decrypted from the same .age file that home-manager reads — the file is
       # encrypted to both host SSH keys and the user SSH key.
-      pg-nicky-password = {
+      #
+      # Gated on the service, not declared everywhere: the group `postgres` is
+      # created by the postgresql module only while it is enabled (pinned
+      # services/databases/postgresql.nix:607 `config = mkIf cfg.enable`, :717,
+      # :726), and agenix's activation runs `chown root:<group>` on the decrypted
+      # file. On a host with no cluster (desktop-leto, roles.postgres.enable =
+      # false) the group does not exist, that chown fails, and the activation
+      # aborts with exit 1 — the units are never reloaded, so the switch half
+      # applies. The system-side consumers are the password units in
+      # services/postgresql.nix, themselves gated on the same flag, and nicky's
+      # home-manager agenix + .pgpass wiring reads the .age file with the user
+      # key, which this does not touch.
+      pg-nicky-password = mkIf (config.services.postgresql.enable or false) {
         file = ../secrets/pg-nicky-password.age;
         path = "/run/agenix/pg-nicky-password";
         mode = "0640";
@@ -81,14 +93,19 @@ with lib;
       };
 
       # LiteLLM proxy database role password. Only server-nike runs the proxy;
-      # the conditional keeps other hosts from mounting an unused secret.
-      litellm-db-password = mkIf (config.services.litellm-proxy.enable or false) {
-        file = ../secrets/litellm-db-password.age;
-        path = "/run/agenix/litellm-db-password";
-        mode = "0640";
-        owner = "root";
-        group = "postgres";
-      };
+      # the conditional keeps other hosts from mounting an unused secret. Both
+      # conditions are required: this secret is root:postgres too, and its
+      # consumer is the proxy talking to the system cluster, so a host with the
+      # proxy on and the cluster off would hit the same missing-group chown.
+      litellm-db-password =
+        mkIf (config.services.litellm-proxy.enable or false && (config.services.postgresql.enable or true))
+          {
+            file = ../secrets/litellm-db-password.age;
+            path = "/run/agenix/litellm-db-password";
+            mode = "0640";
+            owner = "root";
+            group = "postgres";
+          };
 
       # CIFS client credentials for the nestor mount. NOTE: services/cifs-nestor.nix
       # is not currently imported by any host; enable this once the mount is wired up.

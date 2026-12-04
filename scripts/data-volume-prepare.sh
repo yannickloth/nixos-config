@@ -9,7 +9,10 @@
 # Nothing here deletes data: the cluster is copied, verified, then moved. Needs
 # sudo for the root steps. Run the validate-command gate on the privileged
 # commands first.
-set -eu
+#
+# pipefail is a bash option: on NixOS /bin/sh is bash, and the repo's CI check
+# runs shellcheck with -s bash (flake.nix, checks.scripts-syntax).
+set -euo pipefail
 
 fail() { echo "STOP: $*" >&2; exit 1; }
 run() { echo "+ $*"; "$@"; }
@@ -40,17 +43,22 @@ if systemctl --user is-active --quiet postgresql.service 2>/dev/null; then
   echo "+ systemctl --user stop 'postgresql*'"
   systemctl --user stop 'postgresql*'
 fi
-run sudo mkdir -p /var/lib/postgres-pre-data
+# Both destinations are on the root filesystem and OUTSIDE the mount point. The
+# precondition of this whole change is that /data is empty when data.mount lands
+# on it, so nothing may be parked inside /data.
+dest=/var/lib/postgres-pre-data
+run sudo mkdir -p "$dest/copy"
 run sudo systemctl stop postgresql.service
-run sudo rsync -aHAX /data/postgres/ /var/lib/postgres-pre-data/
-echo "-- copy verification (must report no differing files) --"
+run sudo rsync -aHAX /data/postgres/ "$dest/copy/"
+echo "-- copy verification (rsync must succeed and report no differing files) --"
 diff_log="${TMPDIR:-/tmp}/pg-copy-$$.diff"
-sudo rsync -aHAXn --delete /data/postgres/ /var/lib/postgres-pre-data/ | tee "$diff_log"
+if ! sudo rsync -aHAXn --delete /data/postgres/ "$dest/copy/" >"$diff_log"; then
+  fail "the verification run itself failed, refusing to move (see $diff_log)"
+fi
 if [ -s "$diff_log" ]; then
   fail "copy differs, refusing to move the cluster (see $diff_log)"
 fi
-run sudo mkdir -p /data/.pre-switch
-run sudo mv /data/postgres "/data/.pre-switch/postgres-$(date +%F)"
+run sudo mv /data/postgres "$dest/original-$(date +%F)"
 
 echo "== 4. Unsloth Studio / Studio container storage (verified empty on this host) =="
 for d in /data/unsloth /data/containers; do
@@ -60,13 +68,18 @@ for d in /data/unsloth /data/containers; do
   fi
 done
 
-echo "== 5. /data is now empty except the moved cluster =="
+echo "== 5. /data is now empty (except nothing): the cluster lives outside the mount point =="
 ls -la /data
+echo "-- preserved trees --"
+ls -la "$dest"
 echo
 echo "Stage 1 done. Next, from the repo root:"
 echo "  sudo nixos-rebuild switch --flake .#desktop-leto   # validate-command first"
 echo "  sudo reboot                                        # three passphrase prompts"
 echo "then: sh scripts/data-volume-verify.sh"
 echo
-echo "Rollback of this stage only (postgres is stopped, nothing deleted):"
-echo "  sudo mv /data/.pre-switch/postgres-<date> /data/postgres && sudo systemctl start postgresql.service"
+echo "Rollback (do this BEFORE booting any older generation: an older generation"
+echo "starts postgresql.service, finds /data/postgres/18 empty and runs initdb into"
+echo "it, which silently creates a fresh empty cluster - postgresql.nix:769-777):"
+echo "  sudo systemctl stop postgresql.service"
+echo "  sudo mv $dest/original-<date> /data/postgres && sudo systemctl start postgresql.service"

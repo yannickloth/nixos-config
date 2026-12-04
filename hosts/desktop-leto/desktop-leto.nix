@@ -501,7 +501,9 @@ in
   # 1. The fleet cluster (services/postgresql.nix) has no consumer here: this host
   #    reaches server-nike's LiteLLM proxy over the mesh (users/opencode.nix),
   #    nothing runs a proxy on this box (no unit, nothing listening on :4000), and
-  #    the local cluster - PostgreSQL 18 at /data/postgres/18/pg_data, serving
+  #    the local cluster - PostgreSQL 18 with services.postgresql.dataDir =
+  #    /data/postgres/18 (the module exports PGDATA = dataDir, pinned
+  #    services/databases/postgresql.nix:764), serving
   #    `nicky` (no tables) and `postgres`, with no `litellm` database and no client
   #    connection on :5432 when measured - is not on the path anything here uses.
   #    Its on-disk size is not readable without root (the directory is 0700

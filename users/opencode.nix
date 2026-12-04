@@ -87,8 +87,9 @@ let
     else
       "http://server-nike:4000/v1";
 
-  # Unsloth Studio on this host (every family host runs one per user; the
-  # inference hosts run nicky's). Local loopback: Studio's keyless-localhost
+  # Unsloth Studio on this host (the four hosts that enable it run nicky's
+  # instance - laptop-hera, laptop-xps, laptop-p16, server-nike; desktop-leto
+  # sets it false). Local loopback: Studio's keyless-localhost
   # access admits loopback requests, and the inference hosts keep the Studio
   # key matching the shared secret's key (the strataGpuHandoff hook reads the
   # same unsloth.key against the local Studio).

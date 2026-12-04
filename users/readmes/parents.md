@@ -42,9 +42,9 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 
 ## Services & where things live
 
-- **AI chat (Unsloth Studio):** http://localhost:8888 — one instance per host
-  runs as nicky's user service, and it survives logout. Everyone on the machine
-  uses that same instance. It runs on laptop-hera, laptop-xps, laptop-p16 and
+- **AI chat (Unsloth Studio):** http://localhost:8888 — one instance per machine
+  that runs it, as nicky's user service, and it survives logout. Everyone on that
+  machine uses the same instance. It runs on laptop-hera, laptop-xps, laptop-p16 and
   server-nike; **desktop-leto does not run it** (its GT 730 + 16 GiB make local
   inference marginal, and nothing there consumed it). The shared LLM provider
   keys live in

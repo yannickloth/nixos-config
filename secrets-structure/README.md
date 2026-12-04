@@ -239,7 +239,7 @@ The decrypted secrets are mounted at the paths services already expect:
 | Syncthing device cert (per host) | `secrets/syncthing/<host>/cert.pem.age` | `/etc/nixos/secrets/syncthing/<host>/cert.pem` |
 | Syncthing device key (per host) | `secrets/syncthing/<host>/key.pem.age` | `/etc/nixos/secrets/syncthing/<host>/key.pem` |
 | nicky's AI API keys (home-manager) | `secrets/nicky.nix.age` | `$XDG_RUNTIME_DIR/agenix/nicky.nix` |
-| PostgreSQL `nicky` role password | `secrets/pg-nicky-password.age` | `/run/agenix/pg-nicky-password` (system), `$XDG_RUNTIME_DIR/agenix/pg-nicky-password` (home-manager) |
+| PostgreSQL `nicky` role password | `secrets/pg-nicky-password.age` | `/run/agenix/pg-nicky-password` (system, **only on hosts that run the cluster**), `$XDG_RUNTIME_DIR/agenix/pg-nicky-password` (home-manager, every host) |
 | User login password hashes | `secrets/passwords/<user>.hash.age` | `/run/agenix/password-<user>` |
 | root break-glass password | `secrets/passwords/root.hash.age` | `/run/agenix/password-root` |
 

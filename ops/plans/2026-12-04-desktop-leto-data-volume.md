@@ -29,7 +29,7 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
 | Disk | `/dev/sda` 465.8 GiB, 7200 RPM, CMR; `sda1` = `crypto_LUKS`, header UUID `af4c506e-4f7f-411d-a678-6f8097104daf` | `lsblk`, `blkid` |
 | Inner filesystem | btrfs, UUID `c93aa488-919b-467c-87eb-582a12abfa17`, label `data` | `blkid` |
 | `/data` today | plain directory on the root filesystem (0755 root), **not a mount**, holding live service data | `findmnt /data`, `ls -ld /data/*` |
-| — `/data/postgres/18/pg_data` | live PostgreSQL 18 cluster: `postgresql.service` active, listening `0.0.0.0:5432`; databases `postgres` + `nicky` (no tables), templates, **no `litellm` database**; no client connection on `:5432` when measured. Size unreadable without root (0700 `postgres`) | `systemctl`, `ss -ltnp`, `psql` |
+| `/data/postgres/18` | live PostgreSQL 18 cluster: `postgresql.service` active, listening `0.0.0.0:5432`; databases `postgres` + `nicky` (no tables), templates, **no `litellm` database**; no client connection on `:5432` when measured. The data directory is the configured `/data/postgres/18` itself (pinned `services/databases/postgresql.nix:764` exports `PGDATA = cfg.dataDir`); its size is unreadable without root (0700 `postgres`) | `systemctl`, `ss -ltnp`, `psql` |
 | — `/data/unsloth`, `/data/containers` | empty (subvolumes of the *root* filesystem, created by tmpfiles `v`) | `ls -la`, `btrfs` |
 | nicky's user cluster | `~/.local/share/postgresql/18` initialized by `initdb --auth=trust`, its units enabled by `default.target`, and its `logfile` ends with "could not bind IPv4 address 127.0.0.1: Address already in use" / "database system is shut down": the system cluster owns 5432 | `~/.local/share/postgresql/18/logfile`, `default.target.wants/` |
 | Studio here | enabled and running for nicky (container backend, `:8888`), no models | `systemctl --user`, code |
@@ -106,12 +106,15 @@ Run the `validate-command` gate before any of the privileged commands.
 **Stage 1 — clear the SSD's `/data`** (`sh scripts/data-volume-prepare.sh`)
 
 1. Preflight: disk identity, mapper present, `/data` not already a mount.
-2. Postgres: show the `:5432` connections, `sudo systemctl stop
-   postgresql.service`, `sudo rsync -aHAX /data/postgres/ /var/lib/postgres-pre-data/`,
-   verify the copy (the script refuses to move if it differs), then
-   `sudo mkdir -p /data/.pre-switch && sudo mv /data/postgres
-   /data/.pre-switch/postgres-<date>`. **Move, never delete.** Tell laptop-p16's
-   user: its own cluster is not affected, this host's stops.
+2. Postgres: show the `:5432` connections, stop nicky's user cluster if the
+   session runs one (`systemctl --user stop 'postgresql*'`),
+   `sudo systemctl stop postgresql.service`,
+   `sudo rsync -aHAX /data/postgres/ /var/lib/postgres-pre-data/copy/`, verify the
+   copy (the script stops if rsync itself fails or reports differences), then
+   `sudo mv /data/postgres /var/lib/postgres-pre-data/original-<date>`. **Move,
+   never delete, and keep both trees outside the mount point** - the precondition
+   of the change is that `/data` is empty when `data.mount` lands on it. Tell
+   laptop-p16's user: its own cluster is not affected, this host's stops.
 3. `sudo rmdir /data/unsloth /data/containers` (verified empty; the script refuses
    if not).
 4. nicky's user cluster needs nothing: its units stop being installed, and
@@ -152,8 +155,21 @@ gates, not wishes)
 17. Launch one Proton title from two accounts. A `pfx is not owned by you` error
     means a library is being shared, which the per-account layout exists to prevent.
 
-Rollback: boot the previous generation, or revert the commits. Stage 1 writes only
-inside `/var/lib/postgres-pre-data` and `/data/.pre-switch`.
+Rollback: revert the commits, or boot the previous generation **after** putting the
+cluster back, in this order:
+
+```
+sudo systemctl stop postgresql.service 2>/dev/null || true
+sudo mv /var/lib/postgres-pre-data/original-<date> /data/postgres
+sudo systemctl start postgresql.service
+```
+
+The order is not cosmetic. An older generation starts `postgresql.service` with
+`services.postgresql.dataDir = /data/postgres/18`, and the nixpkgs module's
+`preStart` runs `initdb` when the data directory is empty (pinned
+`services/databases/postgresql.nix:769-777`): boot it first and it silently
+initialises a fresh empty cluster where the old one used to live. Stage 1 writes
+only inside `/var/lib/postgres-pre-data`.
 
 ## 6. Validation and audit
 
@@ -171,6 +187,7 @@ inside `/var/lib/postgres-pre-data` and `/data/.pre-switch`.
 | Audit round 1 | FAIL → findings applied (passphrase count, `subvol=@`, bees sizing, citations, commit split) |
 | Audit round 2 | PASS with 13 findings → applied in `7e9454c` |
 | Audit round 3 (convergence, `46535e5..HEAD`) | **FAIL**, 2 blockers + 7 non-blocking → all applied in `b33ef1b`: (1) the change would have unblocked a trust-auth user-level PostgreSQL on this host, gated now; (2) the apply sequence was referenced by two config comments and absent from the repo, committed now. Non-blocking: the home-manager unit stub, the `enableTCPIP` claim, the bees tier wording, linger's role on this host, the swap figure, the Studio/secret claims in `README.md`/`secrets.nix`/`nicky-hm.nix`, the steam.nix anchors, the two kid readmes |
+| Audit round 4 (convergence, full range) | **FAIL**, 1 blocker + 6 non-blocking → all applied: (1) `services/secrets.nix` mounted `pg-nicky-password` with `group = "postgres"` on a host where the postgresql module creates no `postgres` group (pinned `services/databases/postgresql.nix:607/:717/:726`), so agenix's `chown root:postgres` in the activation fails and the switch aborts with exit 1, half-applied. The secret is now gated on `services.postgresql.enable` (eval: absent on desktop-leto, present on the four cluster hosts; `litellm-db-password` additionally requires the cluster, which is how it already behaves). Non-blocking: stage 1 parked the cluster *inside* `/data` (moved outside, matching this plan's own precondition); the verification pipeline had no `pipefail`; rollback needed an explicit restore-before-boot ordering (the initdb trap above); `users/opencode.nix:90` and `parents.md:45` still said Studio runs on every host. Verified independently: `statix` clean per touched file, `deadnix` clean, shellcheck exit 0 on both scripts, the four other hosts instantiate, `nix build` of desktop-leto reproduces `/nix/store/syszm3krydhgl1d1yxanvfrbjjqv7y0j-…` |
 
 ## 7. Follow-ups
 
@@ -190,3 +207,10 @@ inside `/var/lib/postgres-pre-data` and `/data/.pre-switch`.
   there by nicky's other user units. Rewrite at the next touch of those files.
 - **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
   would collapse the three boot prompts to one.
+- **Dangling unit reference, pre-existing and out of scope here**
+  (`services/host-age.nix:256-257`): `age-secrets-guard` declares
+  `After`/`Wants = [ "agenix-install-secrets.service" ]`, and no evaluated config
+  on this fleet has such a unit: the pinned agenix (0.15) decrypts through the
+  `agenixInstall` activation snippet in `/activate`, not through a service. The
+  `Wants` can never resolve. Worth its own change, with the ordering rewritten
+  against `agenix`'s real activation point.
