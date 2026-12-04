@@ -159,8 +159,9 @@ inside `/var/lib/postgres-pre-data` and `/data/.pre-switch`.
 
 | Check | Result |
 |---|---|
-| `nix flake check` (all hosts instantiate, parse-all, snapshots, script shellchecks, secrets audit, unit tests) | passes on `7e9454c` (exit 0, 17:23); re-run in progress on the final commit |
-| `nix build` of desktop-leto's toplevel | passes on `1305b0d` (`/nix/store/4pv2a2xqfw24gbpp5q4dw06d182yzfc8-…`); re-run in progress on the final commit |
+| `nix flake check --keep-going` (five host configs, hosts-eval, parse-all, scripts-syntax incl. the two stage scripts, nix-unit, namaka snapshots, age-secrets audit) | **all checks passed**, exit 0, on `b33ef1b` at 18:21 |
+| `nix build` of desktop-leto's toplevel | **exit 0** on `b33ef1b`: `/nix/store/syszm3krydhgl1d1yxanvfrbjjqv7y0j-nixos-system-desktop-leto-26.05.latest`. In that closure: no `postgresql*` unit; `etc/fstab` has one `/data` line; `data-mountpoint.service`, `beesd@hdd.service.d`, `btrfs-scrub-data.{service,timer}` present; `etc/tmpfiles.d/00-nixos.conf` has the 12 `/data` rules |
+| Generated home-manager unit files (evaluated `home.file` keys) | desktop-leto: no `unsloth*`, no `postgresql*` file, no wants symlink. laptop-xps (Studio on, HM proxy off): Studio's four files plus its wants symlinks, no postgres file |
 | Generated fstab | one `/data` line: `defaults,subvolid=5,noatime,compress=zstd,x-systemd.device-timeout=10s 0 0`; no `user`/`users`/`nofail`/`noauto` |
 | Generated units | `data-mountpoint` (oneshot, ordered before `data.mount`), `beesd@hdd` (`RequiresMountsFor=/data`, 256M floor), `btrfs-scrub-data.{service,timer}` (the weekly scrub picks up the new mount automatically) |
 | Generated tmpfiles | 12 `/data` rules in order, no postgres/unsloth/containers rule on this host |
@@ -168,8 +169,8 @@ inside `/var/lib/postgres-pre-data` and `/data/.pre-switch`.
 | statix / deadnix on every touched file | clean (the one statix finding the bees rewrite introduced is fixed with `inherit (i)`) |
 | nixfmt | canonical on the new files (`services/postgresql-enable.nix`, `hosts/desktop-leto/data-volume.nix`, `hosts/desktop-leto/desktop-leto.nix`, `environments/family-host.nix`, `roles/bees.nix`); the pre-existing files that were already non-canonical keep their house formatting, so the diffs stay semantic - CI does not enforce formatting (`flake.nix:95-97`) |
 | Audit round 1 | FAIL → findings applied (passphrase count, `subvol=@`, bees sizing, citations, commit split) |
-| Audit round 2 | PASS with 13 findings → applied (`7e9454c`) |
-| Audit round 3 | FAIL on two blocking points → applied: the user-level Postgres cluster on this host (gated), and this plan file (the apply sequence was referenced by two config comments and did not exist in the repo) |
+| Audit round 2 | PASS with 13 findings → applied in `7e9454c` |
+| Audit round 3 (convergence, `46535e5..HEAD`) | **FAIL**, 2 blockers + 7 non-blocking → all applied in `b33ef1b`: (1) the change would have unblocked a trust-auth user-level PostgreSQL on this host, gated now; (2) the apply sequence was referenced by two config comments and absent from the repo, committed now. Non-blocking: the home-manager unit stub, the `enableTCPIP` claim, the bees tier wording, linger's role on this host, the swap figure, the Studio/secret claims in `README.md`/`secrets.nix`/`nicky-hm.nix`, the steam.nix anchors, the two kid readmes |
 
 ## 7. Follow-ups
 
