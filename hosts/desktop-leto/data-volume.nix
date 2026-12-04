@@ -17,10 +17,14 @@
 # /data held live service data on the root filesystem — a PostgreSQL 18 cluster
 # in /data/postgres, the podman graphroot in /data/containers, Unsloth model
 # data in /data/unsloth. Mounting a filesystem over /data hides everything
-# already in that directory. Those three are therefore switched off on this host
-# (roles.postgres.enable = false; unsloth-studio disabled for nicky) and their
-# directories are now created by environments/family-host.nix only when the
-# matching service is on, so they do not reappear on this volume.
+# already in that directory: the files are not deleted, they are unreachable
+# while the mount is up, and `umount /data` as root reveals them again. Those
+# three are therefore switched off on this host (roles.postgres.enable = false;
+# unsloth-studio disabled for nicky) and their directories are now created by
+# environments/family-host.nix only when the matching service is on, so they do
+# not reappear on this volume. Disabling a service does not move its data: the
+# live cluster is stopped and moved out of the mount point before the switch —
+# see the plan's apply sequence.
 #
 # A Proton prefix must never live on a *shared* directory — see games/steam.nix
 # and the per-account layout in desktop-leto.nix.
@@ -28,12 +32,26 @@
   # Addressed by the LUKS header UUID, never by /dev/sda1, so a cable move or a
   # device-name shuffle cannot break the mount.
   #
-  # No extra boot prompt: boot.initrd.luks.reusePassphrases is true by default
-  # (nixpkgs system/boot/luksroot.nix:679-693) and applies to the scripted
-  # initrd this host uses (boot.initrd.systemd.enable is unset, so the
-  # "no effect with systemd stage 1" assertion at luksroot.nix:1110 does not
-  # apply). allowDiscards stays at its default false (luksroot.nix:802): TRIM
-  # buys nothing on a spinning disk and leaks which blocks are in use.
+  # Expect THREE passphrase prompts at boot, not one. This host runs systemd
+  # stage 1 - boot.initrd.systemd.enable is true by default (pinned nixpkgs
+  # system/boot/systemd/initrd.nix:195-196; evaluated true for this host) - and
+  # in that path stage 1 writes one crypttab entry per LUKS device with the key
+  # field "-" (luksroot.nix:590-611) and lets systemd-cryptsetup open each of
+  # them on its own. So the same passphrase is typed once per volume: root,
+  # swap and this one.
+  #
+  # boot.initrd.luks.reusePassphrases is therefore deliberately left alone: it is
+  # true by default (luksroot.nix:679) and is inert in the systemd stage-1 path -
+  # the module says so itself, "boot.initrd.luks.reusePassphrases has no effect
+  # with systemd stage 1" (luksroot.nix:1111), and setting it explicitly is
+  # exactly what that assertion rejects (luksroot.nix:1107-1112). If one prompt
+  # is wanted, the supported stage-1 answers are a key file
+  # (boot.initrd.luks.devices.<name>.keyFile, agenix-decrypted) or a TPM2-enrolled
+  # token (systemd-cryptenroll + boot.initrd.systemd.tpm2.enable) - each its own
+  # decision, not a line here.
+  #
+  # allowDiscards stays at its default false (luksroot.nix:802): TRIM buys
+  # nothing on a spinning disk and leaks which blocks are in use.
   boot.initrd.luks.devices."luks-af4c506e-4f7f-411d-a678-6f8097104daf".device =
     "/dev/disk/by-uuid/af4c506e-4f7f-411d-a678-6f8097104daf";
 
@@ -44,15 +62,16 @@
   # which is what the tmpfiles `v` rules in desktop-leto.nix create them through.
   #
   # Always mounted, and not unmountable by non-admins: `defaults` implies `auto`
-  # (nixpkgs tasks/filesystems.nix:134-135) and adds no user/users/userspace, so
-  # the entry lands in /etc/fstab (filesystems.nix:519), systemd-fstab-generator
-  # makes a system-manager data-games.mount unit, and unmounting it requires
-  # root/polkit admin. nofail, noauto and x-systemd.automount are deliberately
-  # absent — hosts/laptop-p16/data-volume.nix uses them because a *keyfile* can
-  # be missing; here the passphrase is the one already typed for the root
-  # volume, so a missing disk is a hardware fault that must surface as a boot
-  # failure rather than a silently empty /data/games. The device timeout bounds
-  # that wait on a ~2008-era spindle.
+  # (pinned nixpkgs tasks/filesystems.nix:134-135) and adds no user/users/userspace,
+  # so the entry lands in /etc/fstab (filesystems.nix:498), systemd-fstab-generator
+  # makes a system-manager data.mount unit required by local-fs.target, and
+  # unmounting it requires root/polkit admin. nofail, noauto and x-systemd.automount
+  # are deliberately absent - hosts/laptop-p16/data-volume.nix uses them because a
+  # *keyfile* can be missing; here the passphrase is the one typed for this volume
+  # at boot, so a missing disk is a hardware fault that must surface as a boot
+  # failure rather than a silently empty /data. The device timeout bounds that
+  # wait on a ~2008-era spindle. btrfs skips the fsck pass (fsToSkipCheck,
+  # filesystems.nix:260-266), which is why the entry ends in the `0 0` seen in fstab.
   fileSystems."/data" = {
     device = "/dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf";
     fsType = "btrfs";

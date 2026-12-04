@@ -2,7 +2,11 @@
 
 with lib;
 {
-  # Every Linux user gets their own Steam library in ~/.local/share/Steam.
+  # Every Linux user gets their own Steam library. The location is host-specific:
+  # by default ~/.local/share/Steam; on desktop-leto the accounts install to the
+  # data volume instead (/data/steam/<user>, hosts/desktop-leto/data-volume.nix),
+  # which is where the per-user rule below matters most because that volume is
+  # shared by every account on the box.
   #
   # Sharing a single Steam library between Linux users does not work for
   # Proton games: Wine deliberately refuses to use a prefix

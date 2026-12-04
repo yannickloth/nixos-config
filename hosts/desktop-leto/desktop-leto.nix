@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 with lib;
 
@@ -36,6 +41,11 @@ in
   imports = [
     # Include the results of the hardware scan (generated on real hardware).
     ./hardware-configuration.nix
+
+    # The spare game HDD (/dev/sda1, LUKS2 + btrfs) and its /data/games mount.
+    # Declared outside the generated file so a nixos-generate-config re-run
+    # cannot drop it.
+    ./data-volume.nix
 
     # Shared family-laptop module set (IVP; desktops get the same apps, games,
     # desktop stack, and security policies).
@@ -82,19 +92,15 @@ in
         commonHm.hostName = "desktop-leto";
       };
     }
-    # Unsloth Studio on desktop-leto uses the native backend with Vulkan
-    # (the GT 730 has no ROCm/CUDA path; the container backend has no
-    # Vulkan device passthrough). DataDir stays in home — no /data volume.
+    # Unsloth Studio is off on this host: it is enabled for nicky on every
+    # family host (users/nicky/nicky-hm.nix), and desktop-leto had it pinned to
+    # the native Vulkan backend (the GT 730 has no ROCm/CUDA path and the
+    # container backend has no Vulkan passthrough) with nothing consuming it —
+    # no models in /data/unsloth, the API published on loopback only. Inference
+    # lives on server-nike and laptop-p16. Turning it off here also drops this
+    # host's dependency on the podman graphroot in /data.
     {
-      home-manager.users.nicky.unsloth-studio.backend = lib.mkForce "native";
-    }
-    # Pass Vulkan env var to the unsloth-studio systemd user service so
-    # the installer and runtime use the Vulkan llama.cpp backend (NVK on
-    # the GT 730, ANV on the iGPU — both are visible to the service).
-    {
-      home-manager.users.nicky.systemd.user.services.unsloth-studio.Service.Environment = [
-        "UNSLOTH_LLAMA_CPP_BACKEND=vulkan"
-      ];
+      home-manager.users.nicky.unsloth-studio.enable = lib.mkForce false;
     }
   ];
 
@@ -390,10 +396,11 @@ in
     tcp dport 5000 ip saddr 192.168.178.0/24 accept # nix-serve LAN
   '';
 
-  # nicky's Unsloth Studio (enabled for this host in desktop-leto.nix) is a
-  # user service that must be up no matter who is logged in: without lingering
-  # it dies with the last session of that user. packages/unsloth-studio/home.nix
-  # states the requirement; every other host sets it, this one was missing it.
+  # Lingering for nicky's user manager. This was added for Unsloth Studio, which
+  # is a user service that must survive logout (packages/unsloth-studio/home.nix),
+  # and every other host sets it. Studio is now disabled on this host, so nothing
+  # here currently depends on the setting; it is left on - inert, and the
+  # fleet-wide setting - rather than folded into this change.
   users.users.nicky.linger = true;
 
   # --- Syncthing ---
@@ -402,7 +409,103 @@ in
   # access config as the laptops. The module derives the folder set from the
   # pool via selectFoldersForHost, so nothing is declared here.
 
-  # --- Kids / Parental ---
-  # Apply the family kid-security / gaming policy (malcontent, apparmor profiles).
-  services.malcontent.enable = true;
+  # --- Data volume layout (/data): game libraries ---
+  # The volume itself is declared in ./data-volume.nix; this block is the layout
+  # inside it.
+  #
+  # Steam libraries are per account, not shared. One library shared between Linux
+  # accounts does not work for Proton games: Wine refuses a prefix
+  # (steamapps/compatdata/<appid>/pfx) that the running user does not own, and
+  # Steam puts that prefix in the library where the game lives — see
+  # ValveSoftware/Proton#4820 and games/steam.nix. So each account installs into
+  # its own directory and keeps its own saves.
+  #
+  # The price of that rule — duplicate copies of the same game — is paid back by
+  # the bees instance below, which collapses identical extents to one physical
+  # copy without Steam or Wine noticing.
+  #
+  # Subvolumes are created with tmpfiles type `v` (tmpfiles.d(5)). Its exact rule:
+  # create a subvolume "if the path does not exist yet, the file system supports
+  # subvolumes (btrfs), and the system itself is installed into a subvolume" -
+  # otherwise a plain directory, silently. The precondition holds here: /data is
+  # mounted at the filesystem's fs-tree root (subvolid=5), which is a subvolume
+  # by definition (btrfs(5): the top-level subvolume, ID 5, "contains everything
+  # else in the filesystem"). systemd-tmpfiles-setup.service runs
+  # After=local-fs.target, so /data is mounted before these lines run; that
+  # ordering is why the subvolumes are created *inside* the fs-tree-root mount
+  # instead of each getting its own fileSystems entry - a subvol=steam mount
+  # would be attempted before the subvolume exists.
+  # Because the fallback is silent, the post-boot check is a gate, not a wish:
+  #   btrfs subvolume list /data        # must list steam and lutris
+  #   ls -ld /data/steam/* /data/lutris/*
+  #
+  # sven and aaron are kid accounts (users/kid-hm.nix, malcontent-gated): 0700
+  # per-account directories plus root-owned 0755 shared data means no account
+  # can delete another account's games.
+  systemd.tmpfiles.rules =
+    let
+      # Roster from the accounts this host actually defines (lib: filterExistingUsers),
+      # so the rules cannot reference an account that does not exist here.
+      gameUsers = (import ../../lib).filterExistingUsers config.users.users [
+        "nicky"
+        "aeiuno"
+        "sven"
+        "aaron"
+      ];
+    in
+    [
+      # btrfs subvolumes on the data volume: game libraries by engine, each
+      # holding one directory per account
+      "v /data/steam 0755 root root -"
+      "v /data/lutris 0755 root root -"
+      # Shared, root-owned game data for native and DRM-free titles: readable by
+      # every account, writable by none of them. Quake3e ships engine-only in
+      # nixpkgs (no pak files), so its paks live here and each account runs it as
+      #   quake3e +set fs_basepath /data/shared/quake3 +set fs_homepath ~/.q3a
+      "d /data/shared 0755 root root -"
+      # Lutris keeps its runners and one Wine prefix per game in
+      # ~/.local/share/lutris, so only the install target is per account here.
+    ]
+    ++ builtins.concatMap (u: [
+      "d /data/steam/${u} 0700 ${u} ${u} -"
+      "d /data/lutris/${u} 0700 ${u} ${u} -"
+    ]) gameUsers;
+
+  # This volume is its own btrfs filesystem, so the "/" instance that
+  # roles/bees.nix declares for the system pool cannot cover it
+  # (pinned nixpkgs services/misc/bees.nix:27-30: one instance per independent
+  # filesystem). The bare path makes systemd start beesd@hdd only after /data is
+  # mounted (RequiresMountsFor, bees.nix:127).
+  #
+  # Index size is per instance and is the daemon's locked memory floor: nixpkgs
+  # sets MemoryMin and LimitMEMLOCK to hashTableSizeMB (bees.nix:124-125), so
+  # every MiB of index is MiB of RAM that cannot be used by anything else.
+  # The system pool instance keeps 1024; this one takes 256, because this box
+  # has 15 GiB and is already swapping (free -h: ~1.5 GiB available, 23 GiB of
+  # swap in use; the existing instance peaked at 3.7 G in the journal). A 256 MiB
+  # index recognises 64 KiB extents, which is the right granularity for
+  # multi-gigabyte game files: what matters is that two copies of the same game
+  # are byte-identical in large runs, not that 4 KiB tails are found.
+  roles.bees.instances.hdd = {
+    spec = "/data";
+    hashTableSizeMB = 256;
+  };
+
+  # No database on this host. The fleet cluster in services/postgresql.nix has no
+  # consumer here: this host reaches server-nike's LiteLLM proxy over the mesh
+  # (users/opencode.nix), nothing on this box listens to the local proxy port, and
+  # the live cluster - 8.7 GiB of PostgreSQL 18 at /data/postgres/18/pg_data,
+  # serving `nicky` (no tables), `postgres` and a `litellm` database whose
+  # secure_config rows are written by the laptop-p16 Studio instance over TCP -
+  # is not on the path anything here uses. Keeping it would also put a cluster
+  # directory on the data volume, and a 2008 spindle is the wrong place for a
+  # database. Hosts that need a cluster set roles.postgres.enable = true; that is
+  # the module default, so every other host is unchanged.
+  #
+  # Disabling the service does not move the data. The apply sequence stops
+  # postgresql.service and relocates /data/postgres to the root filesystem
+  # (827 GiB free there) before the switch, so the new /data mount starts clean;
+  # the old tree would otherwise sit hidden under the mount, visible only by
+  # unmounting /data as root.
+  roles.postgres.enable = false;
 }
