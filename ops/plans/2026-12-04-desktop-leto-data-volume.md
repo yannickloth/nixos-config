@@ -159,12 +159,14 @@ inside `/var/lib/postgres-pre-data` and `/data/.pre-switch`.
 
 | Check | Result |
 |---|---|
-| `nix flake check` (all hosts instantiate, parse-all, snapshots, script shellchecks, secrets audit, unit tests) | passes |
-| `nix build` of desktop-leto's toplevel | passes |
+| `nix flake check` (all hosts instantiate, parse-all, snapshots, script shellchecks, secrets audit, unit tests) | passes on `7e9454c` (exit 0, 17:23); re-run in progress on the final commit |
+| `nix build` of desktop-leto's toplevel | passes on `1305b0d` (`/nix/store/4pv2a2xqfw24gbpp5q4dw06d182yzfc8-…`); re-run in progress on the final commit |
 | Generated fstab | one `/data` line: `defaults,subvolid=5,noatime,compress=zstd,x-systemd.device-timeout=10s 0 0`; no `user`/`users`/`nofail`/`noauto` |
 | Generated units | `data-mountpoint` (oneshot, ordered before `data.mount`), `beesd@hdd` (`RequiresMountsFor=/data`, 256M floor), `btrfs-scrub-data.{service,timer}` (the weekly scrub picks up the new mount automatically) |
 | Generated tmpfiles | 12 `/data` rules in order, no postgres/unsloth/containers rule on this host |
-| Cross-host probe (hashed evals, 18 paths per host, `46535e5` vs the change) | laptop-hera, laptop-p16, laptop-xps, server-nike byte-identical; desktop-leto only |
+| Cross-host probe (hashed evals, baseline `46535e5` vs the change, run twice: 18 paths, then 15 paths including nicky's user-postgres units, `home.activation.pgpass`, strata and litellm-proxy) | Round 1: laptop-hera, laptop-p16, laptop-xps, server-nike byte-identical; desktop-leto only. Round 2 (after gating the user cluster): on the four other hosts **only** the three `postgresql*` user units disappear, which is the point of the fix; everything else on those hosts is byte-identical, including `pgpass`, strata, `litellm-proxy.enable`, tmpfiles, fstab, bees, linger |
+| statix / deadnix on every touched file | clean (the one statix finding the bees rewrite introduced is fixed with `inherit (i)`) |
+| nixfmt | canonical on the new files (`services/postgresql-enable.nix`, `hosts/desktop-leto/data-volume.nix`, `hosts/desktop-leto/desktop-leto.nix`, `environments/family-host.nix`, `roles/bees.nix`); the pre-existing files that were already non-canonical keep their house formatting, so the diffs stay semantic - CI does not enforce formatting (`flake.nix:95-97`) |
 | Audit round 1 | FAIL → findings applied (passphrase count, `subvol=@`, bees sizing, citations, commit split) |
 | Audit round 2 | PASS with 13 findings → applied (`7e9454c`) |
 | Audit round 3 | FAIL on two blocking points → applied: the user-level Postgres cluster on this host (gated), and this plan file (the apply sequence was referenced by two config comments and did not exist in the repo) |
