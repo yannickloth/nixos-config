@@ -493,19 +493,21 @@ in
 
   # No database on this host. The fleet cluster in services/postgresql.nix has no
   # consumer here: this host reaches server-nike's LiteLLM proxy over the mesh
-  # (users/opencode.nix), nothing on this box listens to the local proxy port, and
-  # the live cluster - 8.7 GiB of PostgreSQL 18 at /data/postgres/18/pg_data,
-  # serving `nicky` (no tables), `postgres` and a `litellm` database whose
-  # secure_config rows are written by the laptop-p16 Studio instance over TCP -
-  # is not on the path anything here uses. Keeping it would also put a cluster
-  # directory on the data volume, and a 2008 spindle is the wrong place for a
-  # database. Hosts that need a cluster set roles.postgres.enable = true; that is
-  # the module default, so every other host is unchanged.
+  # (users/opencode.nix), nothing runs a proxy on this box (no unit, nothing
+  # listening on :4000), and the local cluster - PostgreSQL 18 at
+  # /data/postgres/18/pg_data, serving `nicky` (no tables) and `postgres`, with no
+  # `litellm` database and no client connection on :5432 when measured - is not on
+  # the path anything here uses. Its on-disk size is not readable without root
+  # (the directory is 0700 postgres), so it is treated as data worth preserving,
+  # not as an empty cluster to discard. Keeping the service would also create a
+  # cluster directory on the data volume, and a 2008 spindle is the wrong place
+  # for a database. Hosts that need a cluster set roles.postgres.enable = true;
+  # that is the module default, so every other host is unchanged.
   #
   # Disabling the service does not move the data. The apply sequence stops
-  # postgresql.service and relocates /data/postgres to the root filesystem
+  # postgresql.service and relocates /data/postgres onto the root filesystem
   # (827 GiB free there) before the switch, so the new /data mount starts clean;
-  # the old tree would otherwise sit hidden under the mount, visible only by
-  # unmounting /data as root.
+  # the old tree would otherwise sit hidden under the mount, reachable only by
+  # unmounting /data as root. See the plan's apply sequence.
   roles.postgres.enable = false;
 }
