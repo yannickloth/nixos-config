@@ -10,7 +10,7 @@ this repository.
 - **Apply configuration**: `sudo nixos-rebuild switch --flake ./`
 - **Format Nix files**: `nix fmt -- --check <files>` / `nix fmt <files>` (repo
   formatter `pkgs.nixfmt`, `flake.nix:97`; full rule incl. "never pass `.`":
-  `.opencode/skills/configure-software/references/nix-gotchas.md` item 6)
+  `~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nix-gotchas.md` item 6)
 - **Check syntax / lint**: `statix check` (exit 1 on warnings), `deadnix .`
   (exits 0 even when it reports dead code);
   static eval: `nix flake check --no-build` (plain `check` also builds every
@@ -27,7 +27,7 @@ this repository.
 This is a modular NixOS configuration using Nix flakes with the following structure:
 
 ### Core Architecture
-- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`.opencode/skills/configure-software/references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
+- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
 - **Multi-host support**: Configurations for five hosts — three laptops (laptop-hera, laptop-p16, laptop-xps), one desktop (desktop-leto), and one server (server-nike)
 - **Modular design**: Separates concerns into roles, apps, services, users, and hardware-specific modules
 
@@ -52,7 +52,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **Conditional groups**: User groups are conditionally added based on enabled services
 - **Hardware abstraction**: Hardware-specific config separated from host logic
 - **Home Manager integration**: User configurations managed via home-manager modules
-- **Generated JSON files**: Write user-facing JSON with `(import ../lib).jsonFile { ... }`, not `builtins.toJSON`. Mechanics and rationale: `.opencode/skills/configure-software/references/nix-gotchas.md` item 4.
+- **Generated JSON files**: Write user-facing JSON with `(import ../lib).jsonFile { ... }`, not `builtins.toJSON`. Mechanics and rationale: `~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nix-gotchas.md` item 4.
 
 ### Host Configuration Flow
 1. `flake.nix` defines nixosConfigurations for each host
@@ -84,7 +84,7 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 
 ## Software configuration
 
-Applies to any third-party software config — NixOS/home-manager modules, config files (litellm, …), systemd units, env files, containers — whether new, modified, or being debugged. Full workflow: the `configure-software` skill (`.opencode/skills/configure-software`).
+Applies to any third-party software config — NixOS/home-manager modules, config files (litellm, …), systemd units, env files, containers — whether new, modified, or being debugged. Full workflow: the `configure-software` skill (registered by the `configure-software` plugin, `~/code/llm-harness-plugins/configure-software`).
 
 Non-negotiables, even if the skill is not loaded:
 
@@ -92,8 +92,8 @@ Non-negotiables, even if the skill is not loaded:
 - **Verify hypotheses before writing** (skill 1.1-1.2, source map 0.6). Every option, flag, or capability claim (name, type, meaning, version applicability) must be checked against the pinned version's authoritative source: the pinned nixpkgs/home-manager source for Nix options, vendor docs + the installed package for config files and capabilities. Comments in the repo are user text and are never evidence. Eval errors and service crashes are backstops, not the discovery loop.
 - **Fix tasks: read the journal before the config** (skill 0.1).
 - **Scope the change to the intended delivery path** (skill 0.4, 3.2) and prove the other paths are untouched (one software often reaches several machines via different paths: NixOS hosts, standalone home-manager, containers).
-- **Validate before claiming done** (skill 3.1-3.7): linters + `nix flake check` + build of the affected host(s); on the local target: apply, live-test every path the config claims, clean up stale leftovers; commit with the root cause, not just the diff. For non-trivial changes, have `software-config-auditor` (`.opencode/agents/`) verify the options pre- and post-write.
-- **Before running state-changing commands:** validate parameters and predict consequences — the `validate-command` skill (`.opencode/skills/validate-command`).
+- **Validate before claiming done** (skill 3.1-3.7): linters + `nix flake check` + build of the affected host(s); on the local target: apply, live-test every path the config claims, clean up stale leftovers; commit with the root cause, not just the diff. For non-trivial changes, have `software-config-auditor` (registered by the same plugin) verify the options pre- and post-write.
+- **Before running state-changing commands:** validate parameters and predict consequences — the `validate-command` skill (registered by the same plugin).
 - The auditor gate needs a primary agent permitted to launch subagents; if it is not permitted, self-verify the **whole claim set** against the pinned source (the triviality rule's self-verify path, at full scope) and report that the independent audit was skipped.
 
 ## Development Notes
