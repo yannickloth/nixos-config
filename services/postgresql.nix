@@ -78,15 +78,21 @@ let
   '';
 in
 {
+  imports = [ ./postgresql-enable.nix ];
+
   # Direct configuration of the nixpkgs postgresql module — enable flag and
   # all service parameters are set here, unconditionally. The nixpkgs module
   # wraps the actual activation in its own `mkIf cfg.enable` so this is safe
   # and avoids any option-evaluation recursion.
   services.postgresql = {
-    # Every family host imports this module via environments/family-host.nix,
-    # so postgres is an explicit, unconditional opt-in (mkForce keeps it on
-    # regardless of any base default).
-    enable = lib.mkForce true;
+    # Every family host imports this module via environments/family-host.nix.
+    # The fleet opt-in used to be `mkForce true`, which no host could refuse; it
+    # is now the roles.postgres.enable option (default true, so every existing
+    # host is unchanged) because desktop-leto has no consumer for a cluster and
+    # its /data is now a secondary volume, where a cluster directory does not
+    # belong. The data dir, the password units and the setup hook below all
+    # follow the flag.
+    enable = config.roles.postgres.enable;
     package = pkgs.postgresql_18;                     # 18.6, latest in pinned nixpkgs
     dataDir = "/data/postgres/18";                    # non-default → module sets ReadWritePaths
 
@@ -124,13 +130,13 @@ in
   # (which runs in preStart, i.e. after the mount namespace is set up) can
   # create it. Create the full path here, owned by postgres, 0700 as initdb
   # wants it; tmpfiles runs before postgresql.service.
-  systemd.tmpfiles.rules = [
+  systemd.tmpfiles.rules = lib.mkIf cfg.enable [
     "d /data/postgres/18 0700 postgres postgres -"
   ];
 
   # --- password provisioning ---
 
-  systemd.services.postgresql-set-nicky-password = {
+  systemd.services.postgresql-set-nicky-password = lib.mkIf cfg.enable {
     description = "Set PostgreSQL nicky role password from agenix secret";
     after = [ "postgresql-setup.service" "agenix.service" ];
     wants = [ "postgresql-setup.service" ];
@@ -176,7 +182,7 @@ in
   # postStart is the first moment the role is guaranteed to exist - the oneshot
   # above may already have fired (and failed) against a fresh cluster.
   # mkAfter keeps nixpkgs' own postStart (the .first_startup cleanup) first.
-  systemd.services.postgresql-setup.postStart = lib.mkAfter (
+  systemd.services.postgresql-setup.postStart = lib.mkIf cfg.enable (lib.mkAfter (
     "${setPassword}" + lib.optionalString litellmEnabled "\n${setLitellmPassword}"
-  );
+  ));
 }

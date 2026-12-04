@@ -18,7 +18,7 @@
 #
 # Timezone: roles/base.nix defaults to Europe/Luxembourg; no environment pins
 # its own — one source, no mkForce arms race.
-{ lib, ... }:
+{ config, lib, ... }:
 
 {
   imports = [
@@ -191,17 +191,31 @@
     };
   };
 
-  # /data is a separate LUKS+btrfs volume on laptop-p16, laptop-hera and
-  # server-nike. On the hosts without a second drive (laptop-xps, desktop-leto)
-  # these rules create /data itself as a plain root-disk directory, so their
-  # data is not encrypted at rest; tmpfiles creates the leading dir as root and
-  # the subdirs below as the appropriate user. "d" only creates what is
+  # /data is a separate LUKS+btrfs volume on laptop-p16, laptop-hera,
+  # server-nike and desktop-leto. On the hosts without a second drive
+  # (laptop-xps) these rules create /data itself as a plain root-disk directory,
+  # so their data is not encrypted at rest; tmpfiles creates the leading dir as
+  # root and the subdirs below as the appropriate user. "d" only creates what is
   # missing, so server-nike's own stricter modes (2770 for the sync/containers
   # dirs, set by its host unit) are never overwritten.
-  systemd.tmpfiles.rules = [
-    "d /data 0755 root root -"                       # root-FS dir on xps/leto; mount point on hera/p16/nike
-    "d /data/postgres 0750 postgres postgres -"       # PostgreSQL 18 cluster
-    "d /data/unsloth 0700 nicky nicky -"              # Unsloth Studio model data
-    "d /data/containers 0755 nicky nicky -"           # Podman graphroot
-  ];
+  #
+  # Each service directory is created only when the service that uses it is on.
+  # This matters beyond tidiness: on a host whose /data is the game volume
+  # (desktop-leto), an unconditional rule would create the PostgreSQL cluster
+  # directory *on that volume*, and postgres would use it; the same rules litter
+  # every host with directories nothing consumes.
+  systemd.tmpfiles.rules =
+    let
+      studioEnabled = config.home-manager.users.nicky.unsloth-studio.enable or false;
+    in
+    [
+      "d /data 0755 root root -" # root-FS dir on hosts with no second volume; mount point on the others
+    ]
+    ++ lib.optionals config.services.postgresql.enable [
+      "d /data/postgres 0750 postgres postgres -" # PostgreSQL 18 cluster
+    ]
+    ++ lib.optionals studioEnabled [
+      "d /data/unsloth 0700 nicky nicky -" # Unsloth Studio model data
+      "d /data/containers 0755 nicky nicky -" # Podman graphroot (Studio's container backend)
+    ];
 }
