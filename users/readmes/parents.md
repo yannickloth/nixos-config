@@ -26,8 +26,10 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 
 - btrfs + LUKS full-disk encryption; each user's Steam games live in their
   own library and btrfs deduplication keeps one physical copy
-  (`games/steam.nix`, `roles/bees.nix`)
-- Family AI chat (Unsloth Studio, on every host at http://localhost:8888) —
+  (`games/steam.nix`, `roles/bees.nix`). On desktop-leto the libraries are on
+  the second disk, `/data/steam/<your-name>` (`hosts/desktop-leto/data-volume.nix`)
+- Family AI chat (Unsloth Studio at http://localhost:8888, on the laptops and on
+  server-nike — not on desktop-leto) —
   see `packages/unsloth-studio/home.nix` and `/etc/secrets/README.md`
 - Secrets: /etc/secrets (group `secrets`), never in
   git
@@ -40,7 +42,10 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 
 - **AI chat (Unsloth Studio):** http://localhost:8888 — one instance per host
   runs as nicky's user service, and it survives logout. Everyone on the machine
-  uses that same instance. The shared LLM provider keys live in
+  uses that same instance. It runs on laptop-hera, laptop-xps, laptop-p16 and
+  server-nike; **desktop-leto does not run it** (its GT 730 + 16 GiB make local
+  inference marginal, and nothing there consumed it). The shared LLM provider
+  keys live in
   `/etc/secrets/opencode-keys.env` (see the README in `/etc/secrets`).
 - **Syncthing:** web UI at http://this-host:8384, synced data lives in `/sync`,
   config in `/var/lib/syncthing` (group `syncthing`). Login is the shared
@@ -110,10 +115,21 @@ per host.
 6. **Back up the device secret** (the private key + cert) into KeePass so a
    wiped disk can be re-seeded without changing the device ID. The device ID
    itself is public and already in `pool.nix`.
-- **Steam:** each account installs its own games in `~/.local/share/Steam`.
-  Proton requires the Wine prefix to be owned by the running user, so a
-  library cannot be shared between accounts; btrfs deduplication (`roles/bees.nix`)
-  keeps the duplicate game data at one physical copy.
+- **Steam:** each account installs its own games. The library location is
+  host-specific: `~/.local/share/Steam` on the hosts with one disk, and
+  `/data/steam/<your-name>` on desktop-leto, whose second disk is the game
+  volume. Proton requires the Wine prefix to be owned by the running user, so a
+  library cannot be shared between accounts; btrfs deduplication
+  (`roles/bees.nix`) keeps the duplicate game data at one physical copy.
+  The config prepares the per-account directories and the dedup; pointing a
+  running Steam at its directory is one click per account, once, because Steam
+  owns its own library list (`~/.config/Steam/libraryfolders.vdf`):
+  **Steam → Settings → Storage → + Add Drive → `/data/steam/<your-name>`**, then
+  install games into it. Lutris is the same shape - choose
+  `/data/lutris/<your-name>` as the install folder per game; its runners and
+  Wine prefixes stay in `~/.local/share/lutris`. Native/DRM-free titles share
+  the root-owned `/data/shared` (read-only for accounts), e.g.
+  `quake3e +set fs_basepath /data/shared/quake3 +set fs_homepath ~/.q3a`.
 - **Parental controls (malcontent):** manages which **flatpak** apps the kids
   may run (allowlist) and their session time limits. The kids' office/creative/
   media/mail apps (LibreOffice, GIMP, Krita, VLC, Geary) are installed as
@@ -173,6 +189,10 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
 - **Steam** — each account has its own library (`games/steam.nix`); games are
   installed per user (Proton needs a per-user Wine prefix), and btrfs
   deduplication (`roles/bees.nix`) keeps the shared data at one physical copy.
+  On desktop-leto the libraries live on the second disk,
+  `/data/steam/<account>` (`hosts/desktop-leto/data-volume.nix`), with shared
+  root-owned game data in `/data/shared`; add the folder once per account in
+  Steam → Settings → Storage.
   The legacy `/steamlib` subvolume still holds the old shared library; delete
   it once every account has reinstalled what it needs.
 - **`/sync`** — Syncthing data (`services/syncthing/`). The `syncthing`

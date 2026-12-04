@@ -9,8 +9,9 @@ NixOS flake.
 
 - User `sven` — family account on the family computer(s), running NixOS
 - Your games are installed: ktuberling, extremetuxracer, neverball and more
-- Your Steam games are installed in your own library (inside your home
-  folder), so your saves and settings stay yours. Ask mum or dad before
+- Your Steam games are installed in your own library (on the family desktop
+  that is `/data/steam/sven`, on the laptops inside your home folder), so your
+  saves and settings stay yours. Ask mum or dad before
   installing a big game — disk space is shared, but the system automatically
   removes duplicate game files between the family accounts.
 

@@ -216,6 +216,9 @@
     ]
     ++ lib.optionals studioEnabled [
       "d /data/unsloth 0700 nicky nicky -" # Unsloth Studio model data
-      "d /data/containers 0755 nicky nicky -" # Podman graphroot (Studio's container backend)
+      # Studio's container backend: the graphroot its own storage.conf points at
+      # (unsloth-studio.podmanStorageRoot). This is not the system podman
+      # storage, which stays at the default /var/lib/containers/storage.
+      "d /data/containers 0755 nicky nicky -"
     ];
 }

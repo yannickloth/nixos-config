@@ -1,15 +1,23 @@
-# PostgreSQL 18 — fleet-wide database server.
+# PostgreSQL 18 — fleet-wide database server, enabled per host.
 #
-# Data directory lives on /data/postgres/18 on every host. laptop-hera and
-# laptop-p16 mount /data via LUKS+btrfs so the database is encrypted on disk;
-# the other hosts create /data as a plain root-FS directory, so their copy is
-# not encrypted (no second drive on those machines).
+# Every family host imports this module through environments/family-host.nix and
+# gets the cluster by default (roles.postgres.enable = true). Hosts where nothing
+# consumes a database set roles.postgres.enable = false - desktop-leto is one, and
+# its /data is a secondary volume where a cluster directory has no business being.
+#
+# Data directory: /data/postgres/18. laptop-hera, laptop-p16, server-nike and
+# desktop-leto mount /data as a LUKS+btrfs volume, so the database is encrypted on
+# disk there; laptop-xps has no second drive, so its /data is a plain root-FS
+# directory and its copy is not encrypted at rest. environments/family-host.nix
+# creates the /data/postgres parent only while this service is on.
 #
 # Authentication:
 #   - Unix socket: peer auth (psql/pgcli as nicky, no password needed)
-#   - TCP localhost (127.0.0.1): scram-sha-256 using the secret
-#     /run/agenix/pg-nicky-password — applied by the oneshot service below.
-#     This is what IDEs (Datagrip, JetBrains IDEs) use.
+#   - TCP scram-sha-256 using the secret /run/agenix/pg-nicky-password — applied
+#     by the oneshot service below. This is what IDEs (Datagrip, JetBrains IDEs)
+#     use. nixpkgs' enableTCPIP default is true, so listen_addresses is `*` and
+#     the port is open on every interface: who may connect is decided by the
+#     auth lines below and the firewall, not by the bind address.
 #
 # Mirrors services/nix-serve.nix pattern: values are set directly in the
 # module body (not inside mkIf), relying on the nixpkgs postgresql module's
@@ -93,7 +101,7 @@ in
     # belong. The data dir, the password units and the setup hook below all
     # follow the flag.
     enable = config.roles.postgres.enable;
-    package = pkgs.postgresql_18;                     # 18.6, latest in pinned nixpkgs
+    package = pkgs.postgresql_18;                     # 18.7 in the pinned nixpkgs
     dataDir = "/data/postgres/18";                    # non-default → module sets ReadWritePaths
 
     # Default role and database for nicky. Peer auth via Unix socket gives
@@ -182,7 +190,12 @@ in
   # postStart is the first moment the role is guaranteed to exist - the oneshot
   # above may already have fired (and failed) against a fresh cluster.
   # mkAfter keeps nixpkgs' own postStart (the .first_startup cleanup) first.
-  systemd.services.postgresql-setup.postStart = lib.mkIf cfg.enable (lib.mkAfter (
-    "${setPassword}" + lib.optionalString litellmEnabled "\n${setLitellmPassword}"
-  ));
+  # The gate is on the whole attribute: gating only the postStart value still
+  # creates an (empty, un-wanted) postgresql-setup entry in the config, which is
+  # noise on a host that runs no cluster.
+  systemd.services.postgresql-setup = lib.mkIf cfg.enable {
+    postStart = lib.mkAfter (
+      "${setPassword}" + lib.optionalString litellmEnabled "\n${setLitellmPassword}"
+    );
+  };
 }

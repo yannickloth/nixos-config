@@ -1,10 +1,15 @@
 # The host-facing switch for the fleet PostgreSQL cluster.
 #
-# Declared in its own module because a NixOS module may not mix a top-level
-# `options` attribute with top-level configuration keys: services/postgresql.nix
-# is written in this repo's house style (config keys at the top level, like
-# services/nix-serve.nix), so the option declaration lives here and is pulled in
-# through `imports`.
+# Declared in its own module, imported by services/postgresql.nix. That module
+# writes its configuration the way this repo's service modules do - bare option
+# paths at the top level, `services.postgresql = { ... }` - and a module body
+# cannot put a bare option path next to a top-level `options` key: doing so fails
+# with "has an unsupported attribute `services'. This is caused by introducing a
+# top-level `config' or `options' attribute". Measured on the pinned lib: a body
+# with `options.q` + `config.q` evaluates, the same body with `options.q` + a bare
+# `q` does not. (roles/bees.nix declares its option in the same file as its
+# configuration precisely because its configuration keys carry the `config.`
+# prefix.) Splitting the option out keeps postgresql.nix in the house style.
 { lib, ... }:
 {
   options.roles.postgres.enable = lib.mkOption {

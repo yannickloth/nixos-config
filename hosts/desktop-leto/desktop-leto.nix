@@ -42,7 +42,7 @@ in
     # Include the results of the hardware scan (generated on real hardware).
     ./hardware-configuration.nix
 
-    # The spare game HDD (/dev/sda1, LUKS2 + btrfs) and its /data/games mount.
+    # The spare data HDD (/dev/sda1, LUKS2 + btrfs) and its /data mount.
     # Declared outside the generated file so a nixos-generate-config re-run
     # cannot drop it.
     ./data-volume.nix

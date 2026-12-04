@@ -347,9 +347,12 @@ in
   # env-file via home.activation and read it from systemd here.
   # The leading dash makes it optional: if the file is missing (first boot
   # before activation), systemd skips it instead of failing the unit.
-  systemd.user.services.unsloth-studio.Service.EnvironmentFile = [
-    "-${config.home.homeDirectory}/.config/strata/api-key.env"
-  ];
+  # Gated on the module: setting a key under systemd.user.services.* would
+  # otherwise create an unsloth-studio.service stub (no ExecStart, not wanted by
+  # anything) on a host where Studio is disabled, e.g. desktop-leto.
+  systemd.user.services.unsloth-studio.Service.EnvironmentFile = lib.mkIf
+    config.unsloth-studio.enable
+    [ "-${config.home.homeDirectory}/.config/strata/api-key.env" ];
 
   # Only the CachyOS install has the distro podman: there it shares conmon,
   # netavark and the CDI spec with the `podman` in the shell. On NixOS the

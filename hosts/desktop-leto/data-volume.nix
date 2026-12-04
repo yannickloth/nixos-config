@@ -60,6 +60,11 @@
   # literally named "@". Mounting the fs-tree root therefore cannot be broken by
   # this disk's subvolume layout, and it exposes every subvolume as a directory,
   # which is what the tmpfiles `v` rules in desktop-leto.nix create them through.
+  # tmpfiles.d(5) states `v`'s precondition as "the root directory / is itself a
+  # subvolume", which holds on this fleet (/ mounts subvolid=5,subvol=/), and the
+  # path it creates must be on a filesystem that supports subvolumes - satisfied
+  # here by this mount. If either fails, `v` silently makes a plain directory,
+  # which is why the post-boot check is `btrfs subvolume list /data`.
   #
   # Always mounted, and not unmountable by non-admins: `defaults` implies `auto`
   # (pinned nixpkgs tasks/filesystems.nix:134-135) and adds no user/users/userspace,

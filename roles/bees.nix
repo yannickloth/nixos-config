@@ -98,7 +98,7 @@ in
     default = { };
     example = literalExpression ''
       {
-        hdd.spec = "/data/games";   # a second, independent btrfs filesystem
+        hdd.spec = "/data";   # a second, independent btrfs filesystem
       }
     '';
     description = ''
@@ -112,12 +112,12 @@ in
   # snapshots) are subvolumes of one filesystem, so one instance covers them.
   #
   # Declared as a definition, not as the option's default. Measured on the pinned
-  # lib (attrsOf-submodule option with default { a.spec = "/"; } plus a host
-  # definition of one key): a definition from a module body - priority 100, plain
-  # or mkDefault - yields only { b }, the default is gone; the default survives
-  # only when no definition exists, or when the definition sits in the default's
-  # own tier (mkOptionDefault, 1500). Definitions merge only inside one priority
-  # tier, so the 1500 default is superseded, not merged. In other words: had the
+  # lib (attrsOf-submodule option with default { a.spec = "/"; }, plus a host
+  # definition of one key): with a plain definition, with mkDefault (tier 100),
+  # and with mkForce (tier 50) the result is { b } alone - the default is
+  # superseded, never merged; definitions merge only inside one tier, and the
+  # option default sits at tier 1500 below every module-body definition. The
+  # default is used only when nothing is defined at all. In other words: had the
   # "/" instance been the option default, desktop-leto's hdd entry would have
   # silently stopped deduplicating its own system pool.
   #
