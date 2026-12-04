@@ -92,8 +92,9 @@ in
     # the installer and runtime use the Vulkan llama.cpp backend (NVK on
     # the GT 730, ANV on the iGPU — both are visible to the service).
     {
-      home-manager.users.nicky.systemd.user.services.unsloth-studio.Service.Environment =
-        [ "UNSLOTH_LLAMA_CPP_BACKEND=vulkan" ];
+      home-manager.users.nicky.systemd.user.services.unsloth-studio.Service.Environment = [
+        "UNSLOTH_LLAMA_CPP_BACKEND=vulkan"
+      ];
     }
   ];
 
@@ -185,6 +186,30 @@ in
   # is deliberately not used: it has no Vulkan support for Kepler, while
   # nouveau + mesa NVK gives display, Vulkan, and 3D acceleration here.
   hardware.graphics.enable = true;
+
+  # Pin the compositor to the iGPU (the scanout GPU — monitor is on
+  # HDMI-A-1 of card1 = 8086:0412). This leaves the GT 730 (card0) for
+  # PRIME render-offload: Mesa's DRI_PRIME defaults to the iGPU, so
+  # DRI_PRIME=1 selects the GT 730 for OpenGL *and* Vulkan (docs.mesa3d.org).
+  environment.sessionVariables.KWIN_DRM_DEVICES = "/dev/dri/card1";
+
+  # Set the Steam package to use a Mesa-based PRIME config: every game
+  # launched from Steam (including Proton titles) gets DRI_PRIME=1, so
+  # rendering goes through the GT 730 (NVK) instead of the iGPU.
+  # MANGOHUD=1 adds the FPS overlay for visual verification.
+  #
+  # games/steam.nix is shared by all five hosts via environments/family-host.nix;
+  # this override is scoped to desktop-leto only. Other hosts use
+  # proprietary nvidia (which needs __NV_PRIME_RENDER_OFFLOAD instead).
+  # Verified: programs.steam.package.apply (nixpkgs
+  # nixos/modules/programs/steam.nix:41-88) merges prev.extraEnv, so
+  # the extraEnv from the steam.override survives.
+  programs.steam.package = pkgs.steam.override {
+    extraEnv = {
+      DRI_PRIME = "1";
+      MANGOHUD = "1";
+    };
+  };
 
   # --- Session type: force X11 (greeter + Plasma) ---
   # kwin_wayland cannot drive this GPU correctly: on nouveau/Kepler it logs
