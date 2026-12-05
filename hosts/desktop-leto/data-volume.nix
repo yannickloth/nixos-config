@@ -78,7 +78,7 @@
   # at boot, so a missing disk is a hardware fault that must surface as a boot
   # failure rather than a silently empty /data. The device timeout bounds that
   # wait on a ~2008-era spindle. btrfs skips the fsck pass (fsToSkipCheck,
-  # filesystems.nix:260-266), which is why the entry ends in the `0 0` seen in fstab.
+  # filesystems.nix:260-267, btrfs at :267), which is why the entry ends in the `0 0` seen in fstab.
   fileSystems."/data" = {
     device = "/dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf";
     fsType = "btrfs";

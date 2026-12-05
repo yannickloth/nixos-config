@@ -2,7 +2,11 @@
 # Stage 3 of the /data rollout on desktop-leto: post-reboot gate checks. Full plan:
 # ops/plans/2026-12-04-desktop-leto-data-volume.md
 #
-# Read-only. Run: sh scripts/data-volume-verify.sh
+# Read-only. Run as nicky, WITHOUT sudo: sh scripts/data-volume-verify.sh
+# The checks that need root call sudo themselves; the Studio and user-postgres
+# checks read $HOME and the invoking user's systemd user manager, so running
+# this under sudo would test root's (nonexistent) user manager and print a
+# misleading PASS "for nicky".
 #
 # Each check prints PASS/FAIL. The tmpfiles `v` type falls back to a plain
 # directory silently, so the subvolume checks are gates, not wishes.
@@ -18,24 +22,36 @@ show "/data mount"           "findmnt /data"
 chk  "/data is btrfs"        "findmnt -n -o FSTYPE /data | grep -qx btrfs"
 chk  "/data mounted at the fs-tree root" "findmnt -n -o OPTIONS /data | grep -q 'subvolid=5'"
 chk  "/data is a real mount, not a directory" "findmnt -n -o SOURCE /data | grep -q luks-af4c506e"
-chk  "steam/ is a subvolume" "sudo btrfs subvolume list /data | grep -q 'PATH.*steam'"
-chk  "lutris/ is a subvolume" "sudo btrfs subvolume list /data | grep -q 'PATH.*lutris'"
+# btrfs-progs 6.19 prints `ID <n> gen <n> top level <n> path <name>` in lower
+# case, with no header line (verified against the binary's format string), so the
+# pattern is `path <name>`.
+chk  "steam/ is a subvolume" "sudo btrfs subvolume list /data | grep -q 'path steam'"
+chk  "lutris/ is a subvolume" "sudo btrfs subvolume list /data | grep -q 'path lutris'"
 show "subvolume list"       "sudo btrfs subvolume list /data"
 show "directory ownership"  "ls -ld /data /data/shared /data/steam /data/steam/* /data/lutris /data/lutris/*"
 chk  "no service data under the mount" "! findmnt /data/postgres >/dev/null 2>&1"
 chk  "no postgres rule in tmpfiles" "! grep -q '/data/postgres' /etc/tmpfiles.d/00-nixos.conf"
 chk  "fstab entry is required and not user-mountable" "! grep '/data ' /etc/fstab | grep -q 'noauto\\|nofail\\|user'"
 chk  "data.mount active"     "systemctl is-active -q data.mount"
-chk  "data-mountpoint ran"   "systemctl is-active -q data-mountpoint.service || systemctl show -p ExecMainStatus -q data-mountpoint.service | grep -qx 0"
+# Type=oneshot without RemainAfterExit is *inactive* after it has run, so
+# is-active is not the evidence here; ExecMainStatus is. `systemctl show -q`
+# does not suppress it - systemctl(1): "This does not suppress output of
+# commands for which the printed output is the only result (like show)" - so use
+# the value form, which prints just `0`.
+chk  "data-mountpoint ran"   "systemctl show -p ExecMainStatus --value data-mountpoint.service | grep -qx 0"
 chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
 chk  "weekly scrub covers /data" "systemctl is-enabled -q btrfs-scrub-data.timer"
 # list-unit-files exits 0 with an empty table, so the check is on its output.
 chk  "postgresql gone"       "! systemctl list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
 show "preserved cluster trees" "ls -la /var/lib/postgres-pre-data/ 2>/dev/null"
-echo "    (restore = sudo mv /var/lib/postgres-pre-data/original-<date> /data/postgres,"
-echo "     and do it BEFORE booting an older generation: that generation starts"
-echo "     postgresql.service, finds the data dir empty and runs initdb into it)"
+echo "    Restore order (the mount matters): first revert the commits and apply them"
+echo "    (nixos-rebuild switch/boot) so data.mount is gone, then sudo umount /data,"
+echo "    then sudo mv /var/lib/postgres-pre-data/original-<date> /data/postgres. With"
+echo "    this config applied, /data IS the spindle, and the mv would put the cluster"
+echo "    on a 2008-era disk. Do it BEFORE booting an older generation too: that"
+echo "    generation starts postgresql.service, finds the data dir empty and runs"
+echo "    initdb into it (pinned postgresql.nix:769-777)."
 show "bees index sizing"     "systemctl show -p MemoryMin -p LimitMEMLOCK beesd@hdd.service beesd@btrfs.service"
 show "disk health"           "sudo smartctl -H /dev/sda; sudo smartctl -A /dev/sda | grep -E 'Reallocated_Sector_Ct|Current_Pending_Sector|Spin_Retry_Count'"
 show "volume space"         "sudo btrfs filesystem usage -T /data"

@@ -50,7 +50,7 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
 | tmpfiles `v` creates a subvolume | yes, **with a silent fallback to a plain directory** | tmpfiles.d(5) `v`: "…and the system itself is installed into a subvolume (specifically: the root directory / is itself a subvolume). Otherwise, create a normal directory, in the same way as `d`" |
 | tmpfiles runs after local mounts | yes | live `systemd-tmpfiles-setup.service`: `After=local-fs.target` |
 | `defaults` ⇒ always mounted, root-only unmount | yes | fstab(5): the kernel defaults are *usually* `rw, suid, dev, exec, **auto**, nouser, async` (mount(8) "does not have any hardcoded set of default options"); `filesystems.nix:134-135`; generator units are required by `local-fs.target` |
-| btrfs needs an fsck pass | no | `fsToSkipCheck` includes btrfs (`filesystems.nix:260-266`) → the `0 0` in fstab |
+| btrfs needs an fsck pass | no | `fsToSkipCheck` includes btrfs (`filesystems.nix:260-267`, btrfs at :267) → the `0 0` in fstab |
 | `allowDiscards = true` is desirable | no | default false (`luksroot.nix:802`); TRIM gains nothing on a spindle |
 | `reusePassphrases = true` gives one prompt | **no, inert here** | stage 1 is the default and opens one crypttab entry per device (`luksroot.nix:590-611`); the module's own assertion says it "has no effect with systemd stage 1" (`:1107-1112`). Expect **three** prompts: root, swap, data |
 | the existing bees instance covers the new disk | **no** | one instance per independent filesystem (`bees.nix:27-30`) |
@@ -121,28 +121,48 @@ Run the `validate-command` gate before any of the privileged commands.
    `~/.local/share/postgresql/18` is outside `/data`. Stop it before the switch
    with `systemctl --user stop 'postgresql*'`.
 
-**Stage 2 — mount, apply, reboot**
+**Stage 2 — apply as a boot entry, reboot**
 
-5. **Mount `/data` before the switch.** Release the desktop's auto-mount of the
-   volume first (`udisksctl unmount -b
-   /dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf`), and if the mapper is
-   closed, `sudo cryptsetup open /dev/sda1
-   luks-af4c506e-4f7f-411d-a678-6f8097104daf`; then
-   `sudo mount -t btrfs -o subvolid=5,noatime,compress=zstd /dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf /data`
-   and confirm it with `findmnt /data`.
-   `sudo mount -t btrfs -o subvolid=5,noatime,compress=zstd /dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf /data`.
-   This is not cosmetic. The switch re-runs tmpfiles on the live system
-   (`systemd-tmpfiles-resetup.service`, `After=local-fs.target`, pinned
-   `nixos/modules/system/boot/systemd/tmpfiles.nix:253-261`), and a failed job
-   makes the switch exit 4 (`switch-to-configuration-ng`, `src/main.rs:2574-2580`).
-   Switching with `/data` unmounted therefore fails with exit 4 *and* applies the
-   tmpfiles rules to the SSD directory the mount is about to hide: `v` falls back
-   to plain directories on a non-btrfs path, so `/data/steam`, `/data/lutris` and
-   `/data/shared` would be created on the root filesystem, buried by the mount,
-   with the subvolumes never created. Mount first and the same rules land on
-   btrfs and make real subvolumes.
-6. `sudo nixos-rebuild switch --flake .#desktop-leto`
-7. `sudo reboot`. Expect **three** passphrase prompts (root, swap, data).
+5. `sudo nixos-rebuild boot --flake .#desktop-leto`. `boot` builds the generation
+   and installs it as the boot-loader default, and **does not activate**: the
+   action set is `Switch | Check | Boot | Test | DryActivate` (pinned
+   `switch-to-configuration-ng/src/main.rs:110-116`), `Switch | Boot` install the
+   bootloader entry (`:1847-1850`) and `Boot` exits there, before the activation
+   step (`:1863-1865`). Everything this change needs then runs in the boot order
+   it was written for: stage 1 opens the LUKS volume from crypttab,
+   `data-mountpoint` creates `/data`, fstab's `data.mount` mounts it at the
+   fs-tree root, `systemd-tmpfiles-setup` creates `steam` and `lutris` **on
+   btrfs**. No manual mount, no switch-time tmpfiles.
+6. `sudo reboot`. Expect **three** passphrase prompts (root, swap, data).
+7. Gate: `sh scripts/data-volume-verify.sh` (as nicky, without sudo).
+
+**Why not `switch` first.** The switch re-runs tmpfiles on the live system
+(`systemd-tmpfiles-resetup.service`, `After=local-fs.target`, pinned
+`nixos/modules/system/boot/systemd/tmpfiles.nix:253-261`), and a failed job makes
+the switch exit 4 (`switch-to-configuration-ng/src/main.rs:2573-2578`). Switching
+with `/data` unmounted therefore fails with exit 4 *and* applies the tmpfiles
+rules to the SSD directory the mount is about to hide: `v` falls back silently to
+plain directories on a non-btrfs path, so `/data/steam`, `/data/lutris` and
+`/data/shared` end up on the root filesystem, buried, with the subvolumes never
+created. That is the reason for the "mount first" rule; `boot`+reboot simply
+removes the situation.
+
+If you want the config live without rebooting, the mount-first switch is the
+supported variant, with one wrinkle to expect: release the desktop's auto-mount
+(`udisksctl unmount -b
+/dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf`), open the volume if the
+mapper is gone (`sudo cryptsetup open /dev/sda1
+luks-af4c506e-4f7f-411d-a678-6f8097104daf`), mount it (`sudo mount -t btrfs -o
+subvolid=5,noatime,compress=zstd
+/dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf /data`) and confirm with
+`findmnt /data`, then `sudo nixos-rebuild switch --flake .#desktop-leto`. At that
+switch `data.mount` is a *new* unit; mount units are started through mount(8),
+and mount(8) reports "already mounted" (exit 32) for a mount point already
+covered by that device, which is a failed job, which is again exit 4. If
+`systemctl status data.mount` shows `failed` afterwards: `sudo umount /data &&
+sudo systemctl reset-failed data.mount && sudo systemctl start data.mount`, then
+re-run the switch. The benign outcome is systemd adopting the existing mount, in
+which case the unit is simply active and nothing is needed.
 
 **Stage 3 — gate checks** (`sh scripts/data-volume-verify.sh`; each line prints
 PASS/FAIL. The tmpfiles `v` fallback to plain directories is silent, so these are
@@ -173,11 +193,17 @@ gates, not wishes)
 18. Launch one Proton title from two accounts. A `pfx is not owned by you` error
     means a library is being shared, which the per-account layout exists to prevent.
 
-Rollback: revert the commits, or boot the previous generation **after** putting the
-cluster back, in this order:
+Rollback. Two preconditions, in this order, because with the new config applied
+`/data` **is the spindle**: revert the commits and apply them
+(`sudo nixos-rebuild switch --flake .#desktop-leto` — the reverted config has no
+`/data` mount and no `/data` tmpfiles rule, so the switch is clean), then
+`sudo umount /data`, and only then put the cluster back on the SSD directory. Do
+it **before** booting any older generation. Order:
 
 ```
 sudo systemctl stop postgresql.service 2>/dev/null || true
+sudo nixos-rebuild switch --flake .#desktop-leto   # reverted config: no data.mount
+sudo umount /data
 sudo mv /var/lib/postgres-pre-data/original-<date> /data/postgres
 sudo systemctl start postgresql.service
 ```
@@ -213,9 +239,18 @@ only inside `/var/lib/postgres-pre-data`.
 | Audit round 4 (convergence, full range) | **FAIL**, 1 blocker + 6 non-blocking → all applied: (1) `services/secrets.nix` mounted `pg-nicky-password` with `group = "postgres"` on a host where the postgresql module creates no `postgres` group (pinned `services/databases/postgresql.nix:607/:717/:726`), so agenix's `chown root:postgres` in the activation fails and the switch aborts with exit 1, half-applied. The secret is now gated on `services.postgresql.enable` (eval: absent on desktop-leto, present on the four cluster hosts; `litellm-db-password` additionally requires the cluster, which is how it already behaves). Non-blocking: stage 1 parked the cluster *inside* `/data` (moved outside, matching this plan's own precondition); the verification pipeline had no `pipefail`; rollback needed an explicit restore-before-boot ordering (the initdb trap above); `users/opencode.nix:90` and `parents.md:45` still said Studio runs on every host. Verified independently: `statix` clean per touched file, `deadnix` clean, shellcheck exit 0 on both scripts, the four other hosts instantiate, `nix build` of desktop-leto reproduces `/nix/store/syszm3krydhgl1d1yxanvfrbjjqv7y0j-…` |
 | Audit round 5 (convergence, full range, **local-only** — the earlier attempt died trying to resolve `server-nike`, so every fact about the other hosts is flake evaluation, never a network call) | **PASS**, 1 medium + 4 low, all applied in `3a4d5f1`: (1) the apply sequence put the switch before the mount, which fails the switch (tmpfiles re-runs on the live system, `After=local-fs.target`, pinned `system/boot/systemd/tmpfiles.nix:253-261`; a failed job is exit 4) and creates the `/data` layout as plain directories on the SSD that the mount hides — stage 2 now mounts first; (2) `postgresql-set-litellm-password` was gated on the proxy alone while its secret is gated on the cluster, now `cfg.enable && litellmEnabled`; (3) the Studio/container-backend/`/data`-volume/linger host lists were stale, now the evaluated sets (Studio 4 of 5, linger 5 of 5, `/data` a LUKS volume on 4); (4) `postgresql_18` was in nicky's `home.packages` on every host, now installed by `packages/litellm-proxy/home.nix` under its own gate (eval: nicky on CachyOS `postgresql-18.7`, every other account and every NixOS host none); (5) the `defaults` citation pointed at the option default instead of fstab(5)/mount(8). Independently verified by the auditor: secret settings identical on the four cluster hosts, no secret chowning a missing group on any host, shellcheck exit 0 on both scripts, fstab/units/tmpfiles/bees facts read out of the built closure |
 | Audit round 6 (convergence, full range) | **PASS**, no blocker, no high: all five round-5 fixes confirmed against the pinned sources and the evaluated configs (incl. the exit-4 anchor `switch-to-configuration-ng/src/main.rs:2573-2578`, the tmpfiles anchor `tmpfiles.nix:253-261`, `fstab(5)`'s `defaults` list, the `postgresql.nix`/`luksroot.nix`/`bees.nix`/`filesystems.nix` anchors, all five toplevels + four subflake activations instantiate, `config.warnings == []` on all five hosts). 2 medium + 3 low, applied: (1) `users/aeiuno/aeiuno-hm.nix:178` still said Studio "runs on every host"; (2) `scripts/data-volume-prepare.sh` printed a handout that skipped the mount-before-switch step the plan gained in round 5 — the handout now prints the unmount/open/mount commands with the reason; (3) `parents.md` said Steam lives in the home folder "on the hosts with one disk" (server-nike has a second disk and keeps Steam in the home folder too); (4) `services/secrets-README.md` described `litellm-db-password` as server-nike-only (laptop-p16's NixOS config mounts and consumes it as well); (5) the plan quoted fstab(5)'s `defaults` list as a definition where the manpage says "usually". Verified: shellcheck exit 0 on both scripts, `checks.scripts-syntax` exit 0, statix and deadnix clean |
-| Audit round 7 (convergence, full range) | in progress |
+| Audit round 7 (convergence, full range, live host) | **FAIL**, 1 high + 3 medium + 5 low → all applied: (1) **high** - `data-volume-verify.sh` grepped `PATH.*steam`, and btrfs-progs 6.19 prints lowercase `path steam` with no header, so the stage-3 gate could never pass on a correct volume; (2) `data-mountpoint ran` used `systemctl is-active` (a `Type=oneshot` unit is inactive after running) plus `systemctl show -q`, which does not quiet a printed result (systemctl(1)), so it was a false FAIL - now `systemctl show -p ExecMainStatus --value … \| grep -qx 0`; (3) the mount-first switch left an exit-4 hole: `data.mount` is a new unit at switch time, mount units start through mount(8), and mount(8) reports "already mounted" (exit 32) for a covered mount point - stage 2 is now `nixos-rebuild boot` + reboot (`boot` installs the boot-loader entry and exits before activation, pinned `main.rs:110-116`, `:1847-1850`, `:1863-1865`), so the LUKS open, `data-mountpoint`, `data.mount` and the tmpfiles subvolumes all run in the boot order they were written for; the mount-first switch stays documented with its `reset-failed` recovery; (4) the rollback ordered `mv … /data/postgres` with no precondition that `/data` must be the SSD directory - it would have put the cluster on the spindle; (5) `README.md:16` still said every library is `~/.local/share/Steam`; (6) a duplicated mount line in stage 2; (7) `verify.sh` reads `$HOME` and the invoker's user manager, so its header now says run it as nicky without sudo; (8) `fsToSkipCheck` citation was `filesystems.nix:260-266`, btrfs is :267 - fixed in the plan and in `data-volume.nix`. The round-7 claim that `postgresql.nix:717` should be :716 is **refuted**: `users.users.postgres = {` is line 717 in the pinned source. (9) the users subflake cannot be instantiated offline here (`users/flake.nix:50-57` imports above the flake root, `builtins.getFlake` fails with `'overlays' is too short…`) - pre-existing, out of this range, recorded as a follow-up |
+| Audit round 8 (convergence, full range) | in progress |
 
 ## 7. Follow-ups
+
+- **`users/flake.nix` cannot be evaluated from outside its own root.** It imports
+  `../packages/hermes-agent` and `../overlays/ai-unstable.nix` (lines 50-57), i.e.
+  above the flake root, so `builtins.getFlake` on it fails with
+  `'overlays' is too short to be a valid store path`. Pre-existing, not part of
+  this change; it means the CachyOS home configurations cannot be instantiated
+  from a source snapshot (the root flake's `home-manager.users.*` path evaluates
+  fine). Worth fixing by moving those imports inside `users/`.
 
 - **bees' first pass** over 465 GiB on a spindle takes hours; `--loadavg-target 5.0`
   keeps the box usable. Dedup is offline, so capacity must cover N copies first.

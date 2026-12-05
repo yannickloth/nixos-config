@@ -13,7 +13,9 @@ Et voilà!
 
 ## Family shared folders & permissions
 
-- Steam games — each account has its own library in `~/.local/share/Steam`
+- Steam games — each account has its own library: `~/.local/share/Steam` on the
+  laptops and server-nike, `/data/steam/<your-name>` on desktop-leto, whose
+  second disk is the game volume
   (`games/steam.nix`); Proton needs a per-user Wine prefix, so a library
   cannot be shared between accounts. btrfs deduplication (`roles/bees.nix`)
   keeps duplicate game data at one physical copy. The legacy `/steamlib`
