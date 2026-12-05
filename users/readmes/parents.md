@@ -118,7 +118,9 @@ per host.
    wiped disk can be re-seeded without changing the device ID. The device ID
    itself is public and already in `pool.nix`.
 - **Steam:** each account installs its own games. The library location is
-  host-specific: `~/.local/share/Steam` on the hosts with one disk, and
+  host-specific: `~/.local/share/Steam` on the hosts that keep Steam in the home
+  folder (laptop-hera, laptop-p16, laptop-xps and server-nike, including
+  server-nike's own `/data`, which is not used for games), and
   `/data/steam/<your-name>` on desktop-leto, whose second disk is the game
   volume. Proton requires the Wine prefix to be owned by the running user, so a
   library cannot be shared between accounts; btrfs deduplication

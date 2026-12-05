@@ -37,7 +37,9 @@ with the user key by home-manager (see `users/{nicky,aeiuno}/*-hm.nix`).
 
 ## litellm-db-password.age
 
-Dedicated password for the `litellm` PostgreSQL role on server-nike. agenix
+Dedicated password for the `litellm` PostgreSQL role on the hosts that run the
+proxy with a system cluster — server-nike, and laptop-p16 while it runs NixOS
+(`services.litellm-proxy.enable` is true on both). agenix
 mounts it at `/run/agenix/litellm-db-password`; `litellm-proxy-env.service`
 turns it into `DATABASE_URL=postgresql://litellm:...@127.0.0.1:5432/litellm`.
 The role/database are created by `services/postgresql.nix` only when

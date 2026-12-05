@@ -176,8 +176,10 @@
 
   # Unsloth Studio (packages/unsloth-studio/home.nix) is deliberately NOT
   # enabled for aeiuno: it installs per-user into $HOME and binds :8888, so a
-  # second instance on the same laptop would collide with nicky's (which runs
-  # on every host, with linger) and double the multi-GB install. aeiuno's
+  # second instance on the same laptop would collide with nicky's (which runs on
+  # the four hosts that enable it — laptop-hera, laptop-xps, laptop-p16,
+  # server-nike, with linger; desktop-leto sets it false) and double the multi-GB
+  # install. aeiuno's
   # opencode still reaches the same local System One endpoint at
   # 127.0.0.1:8888 as nicky's, so nothing is lost. On a host that is aeiuno's
   # alone, uncomment the import above and the enable below:
