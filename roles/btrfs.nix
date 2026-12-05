@@ -12,8 +12,13 @@
 #    the weekly fstrim is the standard practice.
 #
 # 2. Scrub: weekly auto-scrub to detect and correct silent bit rot.
-#    NixOS' built-in default for services.btrfs.autoScrub.fileSystems
-#    already covers every btrfs mount point, deduplicated per device —
+#    NixOS' built-in default for services.btrfs.autoScrub.fileSystems covers every
+#    btrfs mount point, deduplicated per device (pinned
+#    tasks/filesystems/btrfs.nix:131-143) — **only when nothing pins it**: the
+#    generated hardware-configuration.nix on laptop-hera (:113-116) and
+#    laptop-p16 (:98-101) pins fileSystems."/".btrfs.autoScrub.fileSystems =
+#    [ "/" ], which pins the scrub list to [ "/" ] and leaves their LUKS /data
+#    unscrubbed until the host module overrides it (mkForce, in both host files).
 #    so a layout with several subvolumes on one disk (e.g. /, /home,
 #    /nix) is scrubbed exactly once. We only enable the service and
 #    pick the schedule; overriding fileSystems with all mount points

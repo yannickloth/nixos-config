@@ -2,6 +2,19 @@
 
 with lib;
 {
+  # Scrub coverage: hosts/laptop-hera/hardware-configuration.nix pins the generated
+  # per-mount option fileSystems."/".btrfs.autoScrub.fileSystems = [ "/" ], which
+  # fixes services.btrfs.autoScrub.fileSystems at [ "/" ] - so this host's LUKS
+  # /data btrfs got NO btrfs-scrub-data unit and was never scrubbed (the nixpkgs
+  # default would have covered every btrfs mount point, deduplicated per device:
+  # pinned tasks/filesystems/btrfs.nix:131-143; the pin is what defeats it, and
+  # roles/btrfs.nix says so). mkForce overrides the pinned list; keep it in sync
+  # with this host's btrfs mount points.
+  services.btrfs.autoScrub.fileSystems = lib.mkForce [
+    "/"
+    "/data"
+  ];
+
   imports = [
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
@@ -65,7 +78,7 @@ with lib;
   # on disk do not match the config, and home-manager's auto-resolution of
   # home.uid from the NixOS config then picks up the correct values.
   users.users.aeiuno.uid = mkForce 1000;
-  users.users.nicky.uid  = mkForce 1001;
+  users.users.nicky.uid = mkForce 1001;
 
   # Syncthing device name for this host (see services/syncthing/pool.nix).
   services.syncthing.self = "laptop-hera";
@@ -123,7 +136,10 @@ with lib;
   # One-time migration: if the legacy /sync symlink is still there, swap it for
   # the mount point dir (the bind mount itself is handled by the unit above).
   system.activationScripts.syncthing-hera-data = {
-    deps = [ "users" "groups" ];
+    deps = [
+      "users"
+      "groups"
+    ];
     text = ''
       if [ -L /sync ]; then
         rm /sync

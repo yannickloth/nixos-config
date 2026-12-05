@@ -32,8 +32,11 @@ chk  "/data is a real mount, not a directory" "findmnt -n -o SOURCE /data | grep
 # a check that cannot execute must not push the gate to FAIL (the operator would
 # chase a phantom), and must not PASS.
 need_sudo() { if sudo -n true 2>/dev/null; then return 1; else echo "SKIP  $1 (root: run sudo -v, then re-run)"; return 0; fi; }
+skips=0
 subvol_gate() {
   if ! need_sudo "$1 is a subvolume"; then
+    skips=$((skips + 1))
+  else
     chk "$1 is a subvolume" "sudo btrfs subvolume list /data | grep -q 'path $1'"
   fi
 }
@@ -64,7 +67,8 @@ chk  "data.mount active, unit-managed for this volume" "systemctl is-active -q d
 chk  "data-mountpoint ran"   "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ]"
 chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
-chk  "weekly scrub covers /data" "systemctl is-enabled -q btrfs-scrub-data.timer"
+chk  "weekly scrub covers /data" "systemctl is-enabled -q btrfs-scrub-data.timer && systemctl cat btrfs-scrub-data.service | grep -q 'scrub start -B  */data'"
+chk  "weekly scrub ordered behind /data" "systemctl show -p RequiresMountsFor --value btrfs-scrub-data.service | grep -qw /data"
 # list-unit-files exits 0 with an empty table, so the check is on its output.
 # list-unit-files prints an empty table and exits 0, so an unreadable systemd
 # (no /run/systemd/system) would PASS. Anchor on the positive state.
@@ -101,8 +105,17 @@ echo "    Never activate an older generation before this - by boot entry, by"
 echo "    --rollback, any way: it unmounts /data, creates /data/postgres{,/18} from"
 echo "    its own tmpfiles rules and runs initdb into them."
 show "bees index sizing"     "systemctl show -p MemoryMin -p LimitMEMLOCK beesd@hdd.service beesd@btrfs.service"
-show "disk health"           "sudo smartctl -H /dev/sda; sudo smartctl -A /dev/sda | grep -E 'Reallocated_Sector_Ct|Current_Pending_Sector|Spin_Retry_Count'"
-show "volume space"         "sudo btrfs filesystem usage -T /data"
+# These are checks, not printouts: a `show` never touches $res, so a hard-failing
+# smartctl or usage report left "GATE: all checks passed" standing.
+if sudo -n true 2>/dev/null; then
+  show "disk health"        "sudo smartctl -H /dev/sda; sudo smartctl -A /dev/sda | grep -E 'Reallocated_Sector_Ct|Current_Pending_Sector|Spin_Retry_Count'"
+  chk  "disk health readable" "sudo smartctl -H /dev/sda | grep -qi 'verified to be OK'"
+  show "volume space"      "sudo btrfs filesystem usage -T /data"
+  chk  "volume space readable" "sudo btrfs filesystem usage -T /data | grep -q 'Device'"
+else
+  echo "SKIP  disk health + volume space (root: run sudo -v, then re-run)"
+  skips=$((skips + 2))
+fi
 
 # Unsloth Studio is disabled on this host. Its units live under `mkIf cfg.enable`
 # in the home-manager module, so the switch stops generating them, and the
@@ -144,7 +157,17 @@ for u in nicky aeiuno sven aaron; do
 done
 
 echo
-if [ "$res" = 0 ]; then echo "GATE: all checks passed"; else echo "GATE: failures above - fix before loading games"; fi
+# A gate that could not execute is not a pass: the subvolume gates are the whole
+# point of this script (tmpfiles `v` falls back to a plain directory silently), so
+# skipped root checks keep the gate closed until they run.
+if [ "$res" = 0 ] && [ "$skips" = 0 ]; then
+  echo "GATE: all checks passed"
+elif [ "$res" = 0 ]; then
+  echo "GATE: INCOMPLETE - $skips root check(s) skipped; run sudo -v and re-run before loading games"
+  res=1
+else
+  echo "GATE: failures above - fix before loading games"
+fi
 echo
 echo "Manual steps left (per account, in the desktop session):"
 echo "  Steam -> Settings -> Storage -> Add Drive -> /data/steam/<user>"

@@ -2,6 +2,19 @@
 
 with lib;
 {
+  # Scrub coverage: hosts/laptop-p16/hardware-configuration.nix pins the generated
+  # per-mount option fileSystems."/".btrfs.autoScrub.fileSystems = [ "/" ], which
+  # fixes services.btrfs.autoScrub.fileSystems at [ "/" ] - so this host's LUKS
+  # /data btrfs got NO btrfs-scrub-data unit and was never scrubbed (the nixpkgs
+  # default would have covered every btrfs mount point, deduplicated per device:
+  # pinned tasks/filesystems/btrfs.nix:131-143; the pin is what defeats it, and
+  # roles/btrfs.nix says so). mkForce overrides the pinned list; keep it in sync
+  # with this host's btrfs mount points.
+  services.btrfs.autoScrub.fileSystems = lib.mkForce [
+    "/"
+    "/data"
+  ];
+
   imports = [
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
@@ -102,8 +115,9 @@ with lib;
   # Strata on this host; a fixed pool is parked RAM that normal allocations
   # cannot use. 48 GiB covers ONE engine: a second concurrent engine needs its
   # own ~40 GiB arena.
-  boot.kernel.sysctl."vm.nr_hugepages" =
-    lib.mkIf (config.home-manager.users.nicky.strata.enable or false) 24576;
+  boot.kernel.sysctl."vm.nr_hugepages" = lib.mkIf (config.home-manager.users.nicky.strata.enable
+    or false
+  ) 24576;
 
   # While the Strata engine loads, it faults in ~24 GiB of model file pages
   # and locks them (mlock), while the desktop and the 48 GiB parked hugepage
@@ -122,8 +136,9 @@ with lib;
   # `{ _type = "if"; … }` descriptor as its value ("not of type `sysctl option
   # value'"), while `mkIf … (mkForce 10)` is a conditional definition at the
   # force priority, which is what merges against the generated file.
-  boot.kernel.sysctl."vm.swappiness" =
-    lib.mkIf (config.home-manager.users.nicky.strata.enable or false) (lib.mkForce 10);
+  boot.kernel.sysctl."vm.swappiness" = lib.mkIf (config.home-manager.users.nicky.strata.enable
+    or false
+  ) (lib.mkForce 10);
 
   # 128 GiB RAM -> /tmp in RAM. Volatile by nature, so no cleanOnBoot wipe
   # (deleting psd's tens of thousands of small profile files was slow at boot).
@@ -149,18 +164,22 @@ with lib;
   # - systemd's system-wide default also raises the limit for the user manager
   #   and all user units (including the strata service and any systemd-run
   #   scopes), which PAM alone does not reach on a graphical session.
-  security.pam.loginLimits = [{
-    domain = "nicky";
-    item = "memlock";
-    type = "-";
-    value = "unlimited";
-  }];
-  security.pam.services.sddm.limits = [{
-    domain = "nicky";
-    item = "memlock";
-    type = "-";
-    value = "unlimited";
-  }];
+  security.pam.loginLimits = [
+    {
+      domain = "nicky";
+      item = "memlock";
+      type = "-";
+      value = "unlimited";
+    }
+  ];
+  security.pam.services.sddm.limits = [
+    {
+      domain = "nicky";
+      item = "memlock";
+      type = "-";
+      value = "unlimited";
+    }
+  ];
   # systemd's defaults raise the limit for the system manager (and thus the
   # user@.service) and for the user manager, which PAM alone does not reach on
   # a graphical session. nixos-26.05 has systemd.settings.Manager for the
@@ -185,9 +204,13 @@ with lib;
   networking.firewall.extraInputRules = ''
     tcp dport 6768 ip saddr 100.64.0.0/10 accept
   ''
-    + (import ../../lib).privateNetRules {
-      tcp = [ "8080" "8888" "4000" ];  # strata + unsloth studio + litellm proxy
-    };
+  + (import ../../lib).privateNetRules {
+    tcp = [
+      "8080"
+      "8888"
+      "4000"
+    ]; # strata + unsloth studio + litellm proxy
+  };
 
   # LiteLLM proxy: the rank gateway all hosts' opencode/pi point at (see
   # services/litellm-proxy.nix for the config and docs/litellm-proxy-design.md

@@ -60,11 +60,19 @@ in
   config = lib.mkIf (cfg.mountPoints != [ ]) {
     assertions = [
       {
-        assertion = lib.all (mp: lib.strings.hasPrefix "/" mp && mp != "/") cfg.mountPoints;
-        message =
-          "roles.data-volume.mountPoints: every entry must be an absolute path, and never "
-          / " - this unit chmods 0755 its target, and "
-          / " is scrubbed and mounted by the system units already";
+        # Canonical spelling, checked against the escaped form: mp must equal
+        # "/" + (escaped name with "-" back to "/"). escapeSystemdPath normalizes
+        # leading, trailing and duplicate slashes and "." components, so /data/,
+        # //data and /data/. all escape to "data" - a plain "is absolute" test
+        # accepts them, and the "/" spellings escape to "-", exactly the target
+        # this unit must never touch: `-mountpoint` ordered before `-.mount` would
+        # chmod 0755 the root filesystem. Canonicality also makes the names unique,
+        # which matters because listToAttrs keeps only the last entry of a duplicate
+        # name: a colliding entry silently loses its preparer.
+        assertion = lib.all (
+          mp: mp == "/" + lib.strings.replaceStrings [ "-" ] [ "/" ] (utils.escapeSystemdPath mp)
+        ) cfg.mountPoints;
+        message = ''roles.data-volume.mountPoints: entries must be absolute and canonically spelled - no trailing/duplicate slashes, no "." components, nothing escapeSystemdPath normalizes to a shorter path or to "-", and unique after escaping. Note: this message is a single-quoted Nix string on purpose - with escaped double quotes inside, nixfmt rewrites the literal as `a / b`, which is PATH concatenation, so the message stops being a string.'';
       }
     ];
 

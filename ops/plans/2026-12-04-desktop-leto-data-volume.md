@@ -288,6 +288,15 @@ only inside `/var/lib/postgres-pre-data`.
 
 ## 7. Follow-ups
 
+- **`roles/data-volume.nix` on laptop-hera and laptop-nike** (the fleet half of
+  this change, cited by `roles/data-volume.nix:10-12`): both declare `/data` in
+  their **generated** files (`hosts/laptop-hera/hardware-configuration.nix:80-85`,
+  `hosts/server-nike/hardware-configuration.nix:111`) with no `nofail`, so a fresh
+  install where `/data` does not exist yet fails the mount and takes the boot to
+  emergency mode. Their `/data` directories exist today, so this is latent. One
+  import plus `roles.data-volume.mountPoints = [ "/data" ];` per host; not applied
+  here, because it means rebuilding two hosts unasked.
+
 - **`users/flake.nix` cannot be evaluated from outside its own root.** It imports
   `../packages/hermes-agent` and `../overlays/ai-unstable.nix` (lines 54-58), i.e.
   above the flake root, so `builtins.getFlake` on it fails with

@@ -2,44 +2,46 @@
 # Build/apply via the consolidated flake: home-manager switch --flake ~/code/nixos-config/users
 # (or per-host via the main flake's home-manager.users.nicky).
 #
-{ config
-, pkgs
-, lib
-, ...
+{
+  config,
+  pkgs,
+  lib,
+  ...
 }:
 
 let
   # Tresorit FHS environment definition
   tresoritFHS = pkgs.buildFHSEnv {
     name = "tresorit-fhs";
-    targetPkgs = pkgs: with pkgs; [
-      qt5.qtbase
-      libsForQt5.qtscript
-      libsForQt5.qtx11extras
-      libsForQt5.qtdeclarative
-      libsForQt5.qtsvg
-      libsForQt5.qtgraphicaleffects
-      libsForQt5.qtquickcontrols2
-      libsForQt5.qtwayland
-      fuse
-      libxcb
-      libx11
-      glibc
-      libgcc
-      pcre2
-      libcap
-      libxcb-wm
-      libxcb-image
-      libxcb-keysyms
-      libxcb-render-util
-      libxkbcommon
-      libxext
-      xcb-util-cursor
-      xcbutilxrm
-      libGLU
-      libGL
-      krb5
-    ];
+    targetPkgs =
+      pkgs: with pkgs; [
+        qt5.qtbase
+        libsForQt5.qtscript
+        libsForQt5.qtx11extras
+        libsForQt5.qtdeclarative
+        libsForQt5.qtsvg
+        libsForQt5.qtgraphicaleffects
+        libsForQt5.qtquickcontrols2
+        libsForQt5.qtwayland
+        fuse
+        libxcb
+        libx11
+        glibc
+        libgcc
+        pcre2
+        libcap
+        libxcb-wm
+        libxcb-image
+        libxcb-keysyms
+        libxcb-render-util
+        libxkbcommon
+        libxext
+        xcb-util-cursor
+        xcbutilxrm
+        libGLU
+        libGL
+        krb5
+      ];
     runScript = "bash";
     meta = with pkgs.lib; {
       description = "FHS environment for Tresorit";
@@ -102,8 +104,7 @@ in
   # On CachyOS there is no system agenix / /etc/secrets, so source the provider
   # keys from the home-manager agenix secret decrypted with ~/.ssh/agenix_nicky
   # (see the `age` block below). On NixOS hosts keep the default /etc/secrets.
-  opencode.envFile =
-    lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
+  opencode.envFile = lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
 
   # Orca (agent development environment): the desktop client on every host, and
   # on the inference hosts (laptop-p16, server-nike) the always-on runtime
@@ -145,50 +146,52 @@ in
   # The gateway URL is per-host (config.opencode.proxyBaseURL): the local
   # proxy on NixOS server-nike / laptop-p16, the server-nike gateway over
   # Tailscale elsewhere — the same value opencode/pi point at.
-  home.activation.writeHermesConfig = lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" "writeHermesEnv" ] ''
-    # Bootstrap: create ~/.hermes/config.yaml if nothing else did (herdr's
-    # `integration install hermes` usually does; on a fresh home the patch
-    # below would otherwise skip forever and hermes would start with no
-    # provider config). Skips a file that already has content, replaces an
-    # empty one (yq -i no-ops on empty input). Dry-run safe: $DRY_RUN_CMD
-    # prefix, no shell redirection.
-    $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "$HOME" <<'PYEOF'
-    import os, sys
+  home.activation.writeHermesConfig =
+    lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" "writeHermesEnv" ]
+      ''
+        # Bootstrap: create ~/.hermes/config.yaml if nothing else did (herdr's
+        # `integration install hermes` usually does; on a fresh home the patch
+        # below would otherwise skip forever and hermes would start with no
+        # provider config). Skips a file that already has content, replaces an
+        # empty one (yq -i no-ops on empty input). Dry-run safe: $DRY_RUN_CMD
+        # prefix, no shell redirection.
+        $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "$HOME" <<'PYEOF'
+        import os, sys
 
-    path = os.path.join(sys.argv[1], ".hermes", "config.yaml")
-    if os.path.exists(path) and os.path.getsize(path) > 0:
-        sys.exit(0)
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as out:
-        out.write("model:\n  default: lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\ncustom_providers: []\n")
-    print(f"hermes: created base config {path}")
-    PYEOF
-    # Patch any existing mapping (herdr-created, hermes-created, or the base
-    # above). type == "object" also covers a file that exists without a model
-    # section yet (herdr's first state), which the old .model.default guard
-    # skipped.
-    if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-        .model = {"default": "lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
-      ' "$HOME/.hermes/config.yaml"
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '.plugins.enabled += ["orca-status"]' "$HOME/.hermes/config.yaml"
-      # Gateway + direct subscription providers (idempotent: same-named
-      # entries are replaced, unknown ones kept). key_env names point at the
-      # vars written by writeHermesEnv; hermes' named-custom branch supplies
-      # them as the bearer credential.
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-        .custom_providers = ((.custom_providers // []) | map(select(.name != "proxy" and .name != "zai-coding" and .name != "kimi-code"))) + [
-          {"name": "proxy", "base_url": "${config.opencode.proxyBaseURL}", "key_env": "LITELLM_MASTER_KEY", "model": "lieutenant", "models": {"lieutenant": {}}},
-          {"name": "zai-coding", "base_url": "https://api.z.ai/api/coding/paas/v4", "key_env": "ZAI_CODING_API_KEY", "model": "glm-5.3", "models": {"glm-5.3": {}, "glm-5.3-flash": {}, "glm-5-turbo": {}}},
-          {"name": "kimi-code", "base_url": "https://api.kimi.com/coding/v1", "key_env": "KIMI_CODE_API_KEY", "model": "k3.1-pro", "models": {"k3.1-pro": {}, "k3": {}, "k3-256k": {}, "kimi-for-coding": {}}}
-        ]
-      ' "$HOME/.hermes/config.yaml"
-    else
-      echo "hermes: config.yaml missing or not a mapping; skipping model override" >&2
-    fi
-  '';
+        path = os.path.join(sys.argv[1], ".hermes", "config.yaml")
+        if os.path.exists(path) and os.path.getsize(path) > 0:
+            sys.exit(0)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as out:
+            out.write("model:\n  default: lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\ncustom_providers: []\n")
+        print(f"hermes: created base config {path}")
+        PYEOF
+        # Patch any existing mapping (herdr-created, hermes-created, or the base
+        # above). type == "object" also covers a file that exists without a model
+        # section yet (herdr's first state), which the old .model.default guard
+        # skipped.
+        if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
+          $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
+            .model = {"default": "lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
+          ' "$HOME/.hermes/config.yaml"
+          $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '.plugins.enabled += ["orca-status"]' "$HOME/.hermes/config.yaml"
+          # Gateway + direct subscription providers (idempotent: same-named
+          # entries are replaced, unknown ones kept). key_env names point at the
+          # vars written by writeHermesEnv; hermes' named-custom branch supplies
+          # them as the bearer credential.
+          $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
+            .custom_providers = ((.custom_providers // []) | map(select(.name != "proxy" and .name != "zai-coding" and .name != "kimi-code"))) + [
+              {"name": "proxy", "base_url": "${config.opencode.proxyBaseURL}", "key_env": "LITELLM_MASTER_KEY", "model": "lieutenant", "models": {"lieutenant": {}}},
+              {"name": "zai-coding", "base_url": "https://api.z.ai/api/coding/paas/v4", "key_env": "ZAI_CODING_API_KEY", "model": "glm-5.3", "models": {"glm-5.3": {}, "glm-5.3-flash": {}, "glm-5-turbo": {}}},
+              {"name": "kimi-code", "base_url": "https://api.kimi.com/coding/v1", "key_env": "KIMI_CODE_API_KEY", "model": "k3.1-pro", "models": {"k3.1-pro": {}, "k3": {}, "k3-256k": {}, "kimi-for-coding": {}}}
+            ]
+          ' "$HOME/.hermes/config.yaml"
+        else
+          echo "hermes: config.yaml missing or not a mapping; skipping model override" >&2
+        fi
+      '';
 
   # hermes credential source: upsert the gateway master key and the two
   # subscription backend keys into ~/.hermes/.env (hermes loads that file
@@ -412,7 +415,12 @@ in
     # Custom shapes (separate CMake builds):
     #   hy4      Hy4-Flash — Tencent Hy4 shape engine (strata-hy4)
     #   inkling2 Inkling-2-Mini — Project Maya engine (strata-inkling)
-    shapeEngines = [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ];
+    shapeEngines = [
+      "q4_lite"
+      "q4_mid"
+      "q4_big"
+      "q4_deep"
+    ];
     buildHy4 = true;
     buildInkling = true;
     # Reachable beyond loopback (the other inference host, the LAN, the
@@ -449,7 +457,7 @@ in
     # first, and minFreeVramMib is the backstop that refuses the load (503 +
     # Retry-After) if VRAM is still short after the hook. idleUnloadSeconds
     # above is 3600 on laptop-p16 and 900 on server-nike, so Strata holds the
-     # card deliberately long - a Studio turn
+    # card deliberately long - a Studio turn
     # inside that window is exactly the case this covers.
     minFreeVramMib = 8000;
     # The Studio container reaches Strata through pasta's host loopback
@@ -459,7 +467,10 @@ in
     # access by name over Tailscale (<node>.bee-blues.ts.net); on the LAN,
     # short hostnames resolve locally and also pass the check. IP addresses
     # and the host's own name pass the check without an entry.
-    allowedHosts = [ "host.containers.internal" "169.254.1.2" ];
+    allowedHosts = [
+      "host.containers.internal"
+      "169.254.1.2"
+    ];
     beforeLoad = "${config.home.homeDirectory}/.local/bin/unsloth-studio-unload.sh";
     apiKey = "strata";
     # Force the service to serve this declarative config so the UI cannot
@@ -500,7 +511,8 @@ in
   litellm-proxy.enable = isP16 && isCachyOS;
   # Empty unless the service runs, so the helper's guard is only exercised on
   # hosts that actually start the proxy.
-  litellm-proxy.delegateProxyBaseURL = if isP16 && isCachyOS then "http://server-nike:4000/v1" else "";
+  litellm-proxy.delegateProxyBaseURL =
+    if isP16 && isCachyOS then "http://server-nike:4000/v1" else "";
 
   commonHm.enableDeveloperTools = true;
 
@@ -524,8 +536,11 @@ in
     # ops/plans/2026-12-04-desktop-leto-data-volume.md) - with the server
     # package gone, this line is the only thing that keeps `psql -h ...` and
     # `~/.pgpass` (the activation below) usable there. It is the single site for
-    # this package: packages/litellm-proxy/home.nix used to install it under its
-    # own gate, which covered only laptop-p16's CachyOS proxy host.
+    # this package: packages/litellm-proxy/home.nix installs it too, inside that
+    # module's own enable gate (laptop-p16 under CachyOS) for the server binaries
+    # its user-level cluster needs. Under every other configuration that module
+    # never evaluates, so here is the client; on desktop-leto it is the only
+    # own gate (the system cluster ships its own psql, services/postgresql.nix).
     postgresql_18
 
     charis # SIL Charis, a serif font recommended for readability
@@ -587,7 +602,17 @@ in
     # Merged from the previous nicky-hm.nix config
     amarok
     anki-bin
-    (aspellWithDicts (dicts: with dicts; [ en en-computers en-science de fr nl wa ])) # for emacs
+    (aspellWithDicts (
+      dicts: with dicts; [
+        en
+        en-computers
+        en-science
+        de
+        fr
+        nl
+        wa
+      ]
+    )) # for emacs
     audacious
     audacious-plugins
     audacity
@@ -694,10 +719,12 @@ in
         # silently change between switches. It is copied to a private temp file
         # (never a predictable /tmp path a local user could pre-create), and a
         # failure only warns instead of aborting the whole switch.
-        TRESORIT_INSTALLER=${pkgs.fetchurl {
-          url = "https://installer.tresorit.com/tresorit_installer.run";
-          sha256 = "106h54na02x27qx0m8qspk9iivp00x25dywki6gibxx7y9qrv8vi";
-        }}
+        TRESORIT_INSTALLER=${
+          pkgs.fetchurl {
+            url = "https://installer.tresorit.com/tresorit_installer.run";
+            sha256 = "106h54na02x27qx0m8qspk9iivp00x25dywki6gibxx7y9qrv8vi";
+          }
+        }
         if [ ! -f "$HOME/.local/share/tresorit/tresorit" ]; then
           echo "Installing Tresorit..."
           installer=$(${pkgs.coreutils}/bin/mktemp)
@@ -760,8 +787,8 @@ in
   # switch` never blocks: run `sudo -v` beforehand to have it applied, else it
   # prints the one command. The future NixOS install uses hosts/laptop-p16/
   # instead and never runs this (isCachyOS is false there).
-  home.activation.strataHostTuning = lib.mkIf (isP16 && isCachyOS)
-    (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  home.activation.strataHostTuning = lib.mkIf (isP16 && isCachyOS) (
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       # Activation scripts run in a restricted environment; make sure sudo is
       # available (it lives on the system PATH, not in the Nix store).
       export PATH="/usr/bin:/usr/sbin:$PATH"
@@ -774,7 +801,8 @@ in
           echo "strata: host tuning not installed; run once: sudo $setup/install.sh" >&2
         fi
       fi
-    '');
+    ''
+  );
 
   # Home Manager is pretty good at managing dotfiles. The primary way to manage
   # plain files is through 'home.file'.
@@ -837,102 +865,193 @@ in
       exe = "component:strata-engine";
       args = [
         "--pack"
-        (if isP16 then "/data/Strata-data/packs/swift-iq3_xxs"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs")
+        (
+          if isP16 then
+            "/data/Strata-data/packs/swift-iq3_xxs"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs"
+        )
         "--native"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+        (
+          if isP16 then
+            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        )
         "--ple-gguf"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+        (
+          if isP16 then
+            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        )
         "--expert-profile"
-        (if isP16 then "/data/strata/data/expert-profile.bin"
-          else "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin")
-        "--expert-cache" "auto"
-        "--prefill" "auto"
-        "--spec" "4"
-        "--spec-min-p" "0.5"
+        (
+          if isP16 then
+            "/data/strata/data/expert-profile.bin"
+          else
+            "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin"
+        )
+        "--expert-cache"
+        "auto"
+        "--prefill"
+        "auto"
+        "--spec"
+        "4"
+        "--spec-min-p"
+        "0.5"
         "--mtp"
-        (if isP16 then "/data/Strata-data/mtp/rt"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt")
-        "--max-context" "262144"
-        "--kv" "int8"
-        "--kv-resident" "32768"
+        (
+          if isP16 then
+            "/data/Strata-data/mtp/rt"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt"
+        )
+        "--max-context"
+        "262144"
+        "--kv"
+        "int8"
+        "--kv-resident"
+        "32768"
         "--vision"
       ];
-      cwd = if isP16 then "/data/strata"
-        else "${config.home.homeDirectory}/.local/share/strata";
-      tokenizer = if isP16 then "/data/Strata-data/packs/swift-iq3_xxs/tokenizer"
-        else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs/tokenizer";
+      cwd = if isP16 then "/data/strata" else "${config.home.homeDirectory}/.local/share/strata";
+      tokenizer =
+        if isP16 then
+          "/data/Strata-data/packs/swift-iq3_xxs/tokenizer"
+        else
+          "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs/tokenizer";
       model_name = "swift-1.5-iq3_xxs";
       log = "${config.home.homeDirectory}/.local/state/strata/launch/iq3_xxs-256k.engine.log";
-      lib_dirs = [];
+      lib_dirs = [ ];
       port = 8080;
       gpu = 0;
       gpus_asked = true;
       vision = {
         exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.70-linux-x86_64-cuda/strata-vision";
-        mmproj = if isP16 then "/data/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
-        model = if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
+        mmproj =
+          if isP16 then
+            "/data/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
+        model =
+          if isP16 then
+            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
         gpu = false;
         max_tokens = 300;
-        threads = 12;  # p16: 12 threads, server-nike: 6 threads
+        threads = 12; # p16: 12 threads, server-nike: 6 threads
       };
       api_monitor = true;
       idle_unload_s = 0;
-      env = { STRATA_ADAPT_OVERLAP = "0"; };
+      env = {
+        STRATA_ADAPT_OVERLAP = "0";
+      };
       args_written = [
         "--pack"
-        (if isP16 then "/data/Strata-data/packs/swift-iq3_xxs"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs")
+        (
+          if isP16 then
+            "/data/Strata-data/packs/swift-iq3_xxs"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs"
+        )
         "--native"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+        (
+          if isP16 then
+            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        )
         "--ple-gguf"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+        (
+          if isP16 then
+            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        )
         "--expert-profile"
-        (if isP16 then "/data/strata/data/expert-profile.bin"
-          else "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin")
-        "--expert-cache" "auto"
-        "--prefill" "auto"
-        "--spec" "4"
-        "--spec-min-p" "0.5"
+        (
+          if isP16 then
+            "/data/strata/data/expert-profile.bin"
+          else
+            "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin"
+        )
+        "--expert-cache"
+        "auto"
+        "--prefill"
+        "auto"
+        "--spec"
+        "4"
+        "--spec-min-p"
+        "0.5"
         "--mtp"
-        (if isP16 then "/data/Strata-data/mtp/rt"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt")
-        "--max-context" "262144"
-        "--kv" "int8"
-        "--kv-resident" "32768"
+        (
+          if isP16 then
+            "/data/Strata-data/mtp/rt"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt"
+        )
+        "--max-context"
+        "262144"
+        "--kv"
+        "int8"
+        "--kv-resident"
+        "32768"
         "--vision"
       ];
-      api_key = config.strata.apiKey;  # always "strata"
+      api_key = config.strata.apiKey; # always "strata"
       open_browser = false;
       args_derived = [
         "--pack"
-        (if isP16 then "/data/Strata-data/packs/swift-iq3_xxs"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs")
+        (
+          if isP16 then
+            "/data/Strata-data/packs/swift-iq3_xxs"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs"
+        )
         "--native"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+        (
+          if isP16 then
+            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        )
         "--ple-gguf"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+        (
+          if isP16 then
+            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        )
         "--expert-profile"
-        (if isP16 then "/data/strata/data/expert-profile.bin"
-          else "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin")
-        "--expert-cache" "auto"
-        "--prefill" "auto"
-        "--spec" "4"
-        "--spec-min-p" "0.5"
+        (
+          if isP16 then
+            "/data/strata/data/expert-profile.bin"
+          else
+            "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin"
+        )
+        "--expert-cache"
+        "auto"
+        "--prefill"
+        "auto"
+        "--spec"
+        "4"
+        "--spec-min-p"
+        "0.5"
         "--mtp"
-        (if isP16 then "/data/Strata-data/mtp/rt"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt")
-        "--max-context" "262144"
-        "--kv" "int8"
-        "--kv-resident" "32768"
+        (
+          if isP16 then
+            "/data/Strata-data/mtp/rt"
+          else
+            "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt"
+        )
+        "--max-context"
+        "262144"
+        "--kv"
+        "int8"
+        "--kv-resident"
+        "32768"
         "--vision"
       ];
     };

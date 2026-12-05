@@ -150,6 +150,17 @@ in
   # mkMerge keeps both halves inside the single definition this module declares.
   # The pool half is gated on roles.bees.enable (default true: every host keeps
   # its current behaviour, and a host can now turn it off with one option).
+  # A host key named `btrfs` would merge with the system-pool instance (same key
+  # in services.beesd.filesystems, same tier) instead of adding to it. The
+  # message is a single-quoted Nix string: with escaped double quotes nixfmt
+  # rewrites the literal as `a / b`, which is path concatenation.
+  config.assertions = [
+    {
+      assertion = !(config.roles.bees.instances ? "btrfs");
+      message = ''roles.bees.instances must not use the key "btrfs": the system-pool instance is declared in services.beesd.filesystems under exactly that key, so an instance named "btrfs" merges with the pool instead of adding to it.'';
+    }
+  ];
+
   config.services.beesd.filesystems = mkMerge [
     (mkIf config.roles.bees.enable {
       btrfs = tuning // {

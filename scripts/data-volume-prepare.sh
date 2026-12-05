@@ -60,7 +60,11 @@ if systemctl list-unit-files --no-legend postgresql.service 2>/dev/null | grep -
 else
   echo "SKIP: no postgresql.service (this change removes the unit)"
 fi
-run sudo rsync -aHAX /data/postgres/ "$dest/copy/"
+if [ -d /data/postgres ]; then
+  run sudo rsync -aHAX /data/postgres/ "$dest/copy/"
+else
+  echo "SKIP: /data/postgres is absent - nothing to copy (the trees are in $dest)"
+fi
 echo "-- copy verification (rsync must succeed and report no differing files) --"
 diff_log="${TMPDIR:-/tmp}/pg-copy-$$.diff"
 # Guarded: with the config applied (or after a previous run) the source is gone
