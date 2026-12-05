@@ -55,13 +55,19 @@ echo "    no entry for) and starts postgresql.service, whose preStart runs initd
 echo "    the tmpfiles-created empty /data/postgres/18 (pinned postgresql.nix:768-778)."
 echo "    So the cluster goes back BEFORE the revert is activated:"
 echo "      sudo systemctl stop postgresql.service 2>/dev/null || true"
+echo "      sudo systemctl stop beesd@hdd.service   # active+enabled: it keeps /data busy"
+echo "      # close any Steam/Lutris session with a cwd under /data first, then:"
 echo "      sudo umount /data"
 echo "      sudo mkdir -p /data/postgres"
 echo "      sudo mv /var/lib/postgres-pre-data/original-<date>/. /data/postgres"
 echo "      sudo chown postgres:postgres /data/postgres; sudo chmod 0750 /data/postgres"
 echo "      sudo nixos-rebuild switch --flake .#desktop-leto   # reverted: postgres back"
-echo "    Never boot an older generation before this: that generation starts"
-echo "    postgresql.service, finds the data dir empty and runs initdb into it."
+echo "    umount answers 'target is busy' while beesd@hdd runs (its ExecStart works on"
+echo "    /data); the same wall hits a later switch that changes the /data mount"
+echo "    options, because the mount unit is reloaded (remounted)."
+echo "    Never activate an older generation before this - by boot entry, by"
+echo "    --rollback, any way: it unmounts /data, creates /data/postgres{,/18} from"
+echo "    its own tmpfiles rules and runs initdb into them."
 show "bees index sizing"     "systemctl show -p MemoryMin -p LimitMEMLOCK beesd@hdd.service beesd@btrfs.service"
 show "disk health"           "sudo smartctl -H /dev/sda; sudo smartctl -A /dev/sda | grep -E 'Reallocated_Sector_Ct|Current_Pending_Sector|Spin_Retry_Count'"
 show "volume space"         "sudo btrfs filesystem usage -T /data"
@@ -88,6 +94,10 @@ for u in nicky aeiuno sven aaron; do
   if [ -r "$d" ]; then
     if grep -q "/data/steam/$u" "$d"; then echo "PASS  steam library registered for $u";
     else echo "TODO  $u: Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u"; fi
+  elif [ -e "$d" ]; then
+    # The account's home is 0700, so a non-root run gets EACCES, which is not
+    # "Steam never started". Say which one it is, and how to check it.
+    echo "SKIP  $u: libraryfolders.vdf exists but is not readable by $(id -un) - run this check as $u (Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u)"
   else
     echo "TODO  $u has not started Steam yet (no libraryfolders.vdf)"
   fi

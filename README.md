@@ -19,7 +19,8 @@ Et voilà!
   (`games/steam.nix`); Proton needs a per-user Wine prefix, so a library
   cannot be shared between accounts. btrfs deduplication (`roles/bees.nix`)
   keeps duplicate game data at one physical copy. The legacy `/steamlib`
-  subvolume can be deleted once every account has reinstalled its games.
+  subvolume (laptop-xps only — desktop-leto has none) can be deleted once every
+  account has reinstalled its games.
 - `/sync` — Syncthing data (`services/syncthing/`): parents only; kids
   blocked by default, per-folder `kids`-group ACL whitelist later.
 - `/filedrop` — family drop folder (`users/filedrop.nix`): all accounts

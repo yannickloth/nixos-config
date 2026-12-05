@@ -198,8 +198,11 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
   folders created by the tmpfiles rules in `hosts/desktop-leto/desktop-leto.nix`),
   with shared root-owned game data in `/data/shared`; add the folder once per
   account in Steam → Settings → Storage.
-  The legacy `/steamlib` subvolume still holds the old shared library; delete
-  it once every account has reinstalled what it needs.
+  The legacy `/steamlib` subvolume exists on **laptop-xps only** (it is a subvolume
+  of that machine's root filesystem, `hosts/laptop-xps/hardware-configuration.nix`;
+  desktop-leto has no `/steamlib`). It still holds the old shared library there;
+  delete it on laptop-xps once every account has reinstalled what it needs
+  (`hosts/laptop-xps/btrfs-root-subvolume-migration.md` has the procedure).
 - **`/sync`** — Syncthing data (`services/syncthing/`). The `syncthing`
   group (nicky, aeiuno) has full access. The kids are not in that group; they get
   named ACLs for exactly four things: list the `/sync` root, **rw** in their own

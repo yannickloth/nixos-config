@@ -77,7 +77,8 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    the subvolume exists.
 4. **Mount-point preparer** (`data-mountpoint`, `hosts/desktop-leto/data-volume.nix`):
    oneshot, `After=local-fs-pre.target`, `Before=local-fs.target data.mount`,
-   `WantedBy=local-fs.target`, `DefaultDependencies=false`, `mkdir -p /data`.
+   `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart = mkdir -p /data`
+   **and** `chmod 0755 /data` (`data-volume.nix:120-121`).
    Without it the first boot fails the mount and, with no `nofail`, lands in
    emergency mode.
 5. **Required, not optional:** `defaults`, no `nofail`/`noauto`/`x-systemd.automount`/
@@ -212,6 +213,8 @@ deep. Order:
 
 ```
 sudo systemctl stop postgresql.service 2>/dev/null || true
+sudo systemctl stop beesd@hdd.service     # active + enabled, it keeps /data busy
+# close any Steam/Lutris session whose cwd is under /data/<...>/ first
 sudo umount /data
 sudo mkdir -p /data/postgres
 sudo mv /var/lib/postgres-pre-data/original-<date>/. /data/postgres
@@ -219,7 +222,17 @@ sudo chown postgres:postgres /data/postgres && sudo chmod 0750 /data/postgres
 sudo nixos-rebuild switch --flake .#desktop-leto   # reverted config: postgres unit back
 ```
 
-Do it **before** booting any older generation for the same reason.
+`umount /data` needs `beesd@hdd` stopped: it is `ExecStart=… bees-service-wrapper run
+/data …` with `workDir=.beeshome` (closure drop-in), active and enabled, so the
+mount is permanently busy by design — `umount` answers `target is busy` otherwise.
+The same wall appears on any later switch that changes the `/data` mount options:
+the mount unit is reloaded (remount), and an active `beesd@hdd` blocks it.
+
+Do it **before** activating any older generation — by booting an entry, by
+`nixos-rebuild switch --rollback`, or by any other activation — for the same
+reason: activation unmounts `/data` first (`main.rs:1997-2004`), the older
+config's own tmpfiles rules then create `/data/postgres` and `/data/postgres/18`
+on the SSD, and `preStart` runs `initdb` into them.
 
 The order is not cosmetic. An older generation starts `postgresql.service` with
 `services.postgresql.dataDir = /data/postgres/18`, and the nixpkgs module's
@@ -254,7 +267,8 @@ only inside `/var/lib/postgres-pre-data`.
 | Audit round 6 (convergence, full range) | **PASS**, no blocker, no high: all five round-5 fixes confirmed against the pinned sources and the evaluated configs (incl. the exit-4 anchor `switch-to-configuration-ng/src/main.rs:2573-2578`, the tmpfiles anchor `tmpfiles.nix:253-261`, `fstab(5)`'s `defaults` list, the `postgresql.nix`/`luksroot.nix`/`bees.nix`/`filesystems.nix` anchors, all five toplevels + four subflake activations instantiate, `config.warnings == []` on all five hosts). 2 medium + 3 low, applied: (1) `users/aeiuno/aeiuno-hm.nix:178` still said Studio "runs on every host"; (2) `scripts/data-volume-prepare.sh` printed a handout that skipped the mount-before-switch step the plan gained in round 5 — the handout now prints the unmount/open/mount commands with the reason; (3) `parents.md` said Steam lives in the home folder "on the hosts with one disk" (server-nike has a second disk and keeps Steam in the home folder too); (4) `services/secrets-README.md` described `litellm-db-password` as server-nike-only (laptop-p16's NixOS config mounts and consumes it as well); (5) the plan quoted fstab(5)'s `defaults` list as a definition where the manpage says "usually". Verified: shellcheck exit 0 on both scripts, `checks.scripts-syntax` exit 0, statix and deadnix clean |
 | Audit round 7 (convergence, full range, live host) | **FAIL**, 1 high + 3 medium + 5 low → all applied: (1) **high** - `data-volume-verify.sh` grepped `PATH.*steam`, and btrfs-progs 6.19 prints lowercase `path steam` with no header, so the stage-3 gate could never pass on a correct volume; (2) `data-mountpoint ran` used `systemctl is-active` (a `Type=oneshot` unit is inactive after running) plus `systemctl show -q`, which does not quiet a printed result (systemctl(1)), so it was a false FAIL - now `systemctl show -p ExecMainStatus --value … \| grep -qx 0`; (3) the mount-first switch left an exit-4 hole: `data.mount` is a new unit at switch time, mount units start through mount(8), and mount(8) reports "already mounted" (exit 32) for a covered mount point - stage 2 is now `nixos-rebuild boot` + reboot (`boot` installs the boot-loader entry and exits before activation, pinned `main.rs:110-116`, `:1847-1850`, `:1863-1865`), so the LUKS open, `data-mountpoint`, `data.mount` and the tmpfiles subvolumes all run in the boot order they were written for; the mount-first switch stays documented with its `reset-failed` recovery; (4) the rollback ordered `mv … /data/postgres` with no precondition that `/data` must be the SSD directory - it would have put the cluster on the spindle; (5) `README.md:16` still said every library is `~/.local/share/Steam`; (6) a duplicated mount line in stage 2; (7) `verify.sh` reads `$HOME` and the invoker's user manager, so its header now says run it as nicky without sudo; (8) `fsToSkipCheck` citation was `filesystems.nix:260-266`, btrfs is :267 - fixed in the plan and in `data-volume.nix`. The round-7 claim that `postgresql.nix:717` should be :716 is **refuted**: `users.users.postgres = {` is line 717 in the pinned source. (9) the users subflake cannot be instantiated offline here (`users/flake.nix:50-57` imports above the flake root, `builtins.getFlake` fails with `'overlays' is too short…`) - pre-existing, out of this range, recorded as a follow-up |
 | Audit round 8 (convergence, full range; found the change **already applied** — generation 24, live 11:41) | **FAIL**, 1 high + 1 medium + 5 low, all applied: (1) **high** - the rollback paragraph was unsafe: the reverted config *does* carry five `/data` tmpfiles rules (measured on `46535e5`), and switching it unmounts `/data` (`main.rs:1997-2004`) *and* starts `postgresql.service`, whose `preStart` runs `initdb` into the empty tmpfiles-created `/data/postgres/18`; the order is now stop → `umount /data` → `mkdir -p /data/postgres` → `mv original-<date>/.` → chown/chmod → switch, and a bare `mv original /data/postgres` is called out as nesting one level too deep. (2) `data-mountpoint ran` PASSed on a **missing** unit: systemd materialises not-found units on D-Bus with `ExecMainStatus=0`, so the check now requires `ExecMainPID != 0` as well. (3) the fstab check was vacuous (no `/data` line ⇒ PASS), it now requires the line to exist. (4) the `preLVM` follow-up was false (`grep -rn preLVM --include=*.nix .` → no hits) - bullet removed. (5) the plan's Status was stale - it records generation 24, the real mount/subvolume state, and that stage 2 ran as a *switch* with `/data` pre-mounted (`data.mount` adopted the existing mount, no exit 4, `data-mountpoint` finished 0). (6) the dangling `agenix-install-secrets.service` reference is in `services/ssh-user-keys.nix:62` too. (7) `users/flake.nix` above-root imports are lines 54-58, not 50-57. Verified by the auditor: `services.py:229-243` (`set_profile` for `SWITCH \| BOOT`, `nix.py:668-672` `nix-env --set`) ⇒ `boot` does create a generation; `main.rs:1847-1850` + `:1863-1865` (Boot exits before the `activate` call at `:2235`); `systemd-boot-builder.py:206/:231-245/:291-298/:380/:388` (entries from `system-<gen>-link`, `configurationLimit=5` from `desktop-leto.nix:272`); boot activates via `initrd-nixos-activation.service` (`initrd.nix:765-790`) → `prepare-root:137` `$systemConfig/activate`; btrfs format string `ID %lu gen %lu top level %lu path %s`; all the postgres/luks/tmpfiles/bees/agenix anchors line-accurate |
-| Audit round 9 (convergence, full range) | in progress |
+| Audit round 9 (convergence, full range; live host verified item for item) | **FAIL**, 1 high + 1 medium + 4 low, all applied. The high one is the honest datapoint: `scripts/data-volume-prepare.sh:93-97` still printed the **pre-round-8** rollback order (`mv original-<date> /data/postgres && systemctl start postgresql.service`), because round 8 fixed the two sites it was looking at (plan, verify.sh) and not the third that encodes the same procedure — the fix was per-finding, not per-fact. All three sites now print the same six-step order. Applied together with round 9's medium: `umount /data` is not executable while `beesd@hdd` is active (its `ExecStart` works on `/data`, unit active and enabled — by design the mount is busy), so every rollback text stops `beesd@hdd` first and says to close Steam/Lutris sessions; the same wall hits a later switch that changes the `/data` mount options (mount unit reload). Non-blocking: the Steam loop reported "has not started Steam yet" for accounts whose 0700 home it cannot read (now SKIP + run-it-as-that-user); `parents.md`/`README.md`/`games/steam.nix` stated `/steamlib` fleet-wide, it exists on **laptop-xps only** (desktop-leto has none, measured); plan §4 item 4 omitted the preparer's `chmod 0755` (`data-volume.nix:120-121`); the older-generation warning now covers `nixos-rebuild --rollback` too (activation unmounts `/data` first, `main.rs:1997-2004`). Method change recorded: a fix is now closed by grepping **every** site that encodes the fact (`grep -rn "original-<date>\|steamlib" --include=*.sh --include=*.md .` is what found the two misses) |
+| Audit round 10 (convergence, blind brief: goal + diff + live state only, design attack included) | in progress |
 
 ## 7. Follow-ups
 
