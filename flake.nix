@@ -527,6 +527,11 @@
           # built from the registry tarball on unstable's Node (matches the
           # overlay, so the installed users share this store path).
           rea = unstablePkgs.callPackage ./packages/rea { };
+          # Freehand (microsoft/FreeHand): agent harness, CLI only — PyPI
+          # sdist built with buildPythonPackage (python3 from stable; deps are
+          # prompt_toolkit, rich, anthropic, all in nixpkgs). Exposed here for
+          # `nix build .#freehand` / `nix-update` and via the overlay.
+          freehand = unstablePkgs.callPackage ./packages/freehand { };
           # Microsoft Aptos font family; consumed via roles/fonts.nix and also
           # exposed here so `nix build .#aptos` works.
           aptos = pkgs.callPackage ./packages/aptos { };

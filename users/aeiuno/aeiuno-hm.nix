@@ -221,6 +221,7 @@
       hermes-agent
       magpie
       deepseek-harness
+      freehand
       #jellyfin-media-player
       #joplin-desktop
       kdePackages.dolphin
