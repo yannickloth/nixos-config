@@ -96,7 +96,7 @@
     owner = "Niko1221";
     repo = "Strata";
     rev = "v0.2.28"; # App and Terminal 0.2.28; engine 0.1.75
-    hash = "sha256-VxmyU9QqTer2QusGM/SnWj+KySm5DWIiI+saXO1wOM0=";
+    hash = "sha256-0X94bRnm2u/CIrDXGJoCuWJQqWCAlrHiUMyR97yHFgI=";
   }
 ,
 }:
