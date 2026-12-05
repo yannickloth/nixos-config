@@ -224,8 +224,8 @@ in
         # Pinned release (fetchurl verifies the hash): "releases/latest"
         # downloaded and installed whatever GitHub served at switch time.
         UNSLOTH_DESKTOP_APPIMAGE=${pkgs.fetchurl {
-          url = "https://github.com/unslothai/unsloth/releases/download/v0.1.922-beta/Unsloth-Desktop-Linux.AppImage";
-          sha256 = "1fzc0xafnlcmpp33nvjmglz3027mksg80w28xih94ms0zbw8rf8l";
+          url = "https://github.com/unslothai/unsloth/releases/download/v0.1.929-beta/Unsloth-Desktop-Linux.AppImage";
+          sha256 = "dtTeghB6ARrgWgTetiN17J/cA7mno57giHJw5GbJ/Bk==";
         }}
         $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -Dm0755 "$UNSLOTH_DESKTOP_APPIMAGE" "$app"
       fi
