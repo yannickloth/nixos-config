@@ -51,13 +51,15 @@
 # access" (localhost requests skip the bearer key) stay per-install GUI
 # settings.
 #
-# ONE INSTANCE PER HOST: Studio installs per-user into $HOME and binds the
-# port below, so a second user enabling this on the same machine would
+# ONE INSTANCE PER HOST, and only on the hosts that enable it (laptop-hera,
+# laptop-p16, laptop-xps, server-nike): Studio installs per-user into $HOME and
+# binds the port below, so a second user enabling this on the same machine would
 # collide; a second instance needs its own $HOME prefix as well as its own
 # port. Other users on the host simply point their clients at
 # http://127.0.0.1:<port>. For the API to be up no matter who is logged in,
-# the host must set `users.users.nicky.linger = true` (every host that enables
-# this does: laptop-hera, laptop-p16, laptop-xps, desktop-leto).
+# the host must set `users.users.nicky.linger = true` — all five hosts do,
+# including desktop-leto, which today sets `unsloth-studio.enable = false` and
+# keeps the linger for nicky's other user units.
 # Today it is enabled for nicky only; aeiuno's opencode reaches the same
 # endpoint (users/aeiuno/aeiuno-hm.nix records why, and how to give her her
 # own on a host she owns alone: the import plus `unsloth-studio.enable`).

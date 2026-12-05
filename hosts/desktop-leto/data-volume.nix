@@ -66,11 +66,13 @@
   # here by this mount. If either fails, `v` silently makes a plain directory,
   # which is why the post-boot check is `btrfs subvolume list /data`.
   #
-  # Always mounted, and not unmountable by non-admins: `defaults` implies `auto`
-  # (pinned nixpkgs tasks/filesystems.nix:134-135) and adds no user/users/userspace,
-  # so the entry lands in /etc/fstab (filesystems.nix:498), systemd-fstab-generator
-  # makes a system-manager data.mount unit required by local-fs.target, and
-  # unmounting it requires root/polkit admin. nofail, noauto and x-systemd.automount
+  # Always mounted, and not unmountable by an ordinary user: `defaults` in an
+  # fstab entry means the entry is mounted by fstab(5)/systemd-fstab-generator
+  # and carries no user/userspace option (fstab(5), mount(8)); the option list
+  # here is `defaults` plus btrfs options only, and filesystems.nix:498 writes it
+  # to /etc/fstab, so systemd makes a system-manager data.mount unit required by
+  # local-fs.target, and unmounting it requires root/polkit admin.
+  # nofail, noauto and x-systemd.automount
   # are deliberately absent - hosts/laptop-p16/data-volume.nix uses them because a
   # *keyfile* can be missing; here the passphrase is the one typed for this volume
   # at boot, so a missing disk is a hardware fault that must surface as a boot

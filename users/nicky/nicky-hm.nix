@@ -309,8 +309,9 @@ in
   # no ~/.local/share/clm venv ever existed, so both units sat installed and
   # inactive. Recoverable from git if the engine is ever wanted back.
 
-  # Unsloth Studio on every host (packages/unsloth-studio/home.nix): the
-  # local inference UI/API and — the reason it left its laptop-p16-only gate
+  # Unsloth Studio, on the four hosts that run local inference (laptop-p16,
+  # laptop-hera, laptop-xps, server-nike — desktop-leto sets enable = false):
+  # the local inference UI/API and — the reason it left its laptop-p16-only gate
   # — the Decision API, which serves open System One models (Laya, ...) on a
   # TypeSafe-compatible /v1/systemone. This is the local decisional endpoint:
   # the opencode `systemone` MCP reaches it through the native /mcp/decisions
@@ -325,15 +326,16 @@ in
   # lingering keeps the API up after logout (it also keeps nicky's other user
   # units running: agenix, flatpak-install, nestor-mount, the user timers).
   unsloth-studio.enable = true;
-  # Container backend on every host (packages/unsloth-studio/container.nix):
-  # Studio is built for a normal Linux userland — its installer, in-place
-  # llama.cpp rebuilds, audio/image engine swaps and self-update all assume
-  # one — so the upstream image under rootless podman is the supported path,
-  # and the native install.sh backend (backend = "native") stays available as
-  # the fallback for a host that cannot run it. /data holds the graphroot and
-  # the model data (family-laptop.nix tmpfiles): a separate LUKS+btrfs volume
-  # on laptop-p16 and laptop-hera, a root-disk directory on laptop-xps, which
-  # has no second drive.
+  # Container backend, on every host that runs Studio (packages/unsloth-studio/
+  # container.nix): Studio is built for a normal Linux userland — its installer,
+  # in-place llama.cpp rebuilds, audio/image engine swaps and self-update all
+  # assume one — so the upstream image under rootless podman is the supported
+  # path, and the native install.sh backend (backend = "native") stays available
+  # as the fallback for a host that cannot run it. /data holds the graphroot and
+  # the model data (environments/family-host.nix tmpfiles, created only while
+  # Studio is enabled): /data is a separate LUKS+btrfs volume on laptop-p16,
+  # laptop-hera, server-nike and desktop-leto, and a plain root-disk directory on
+  # laptop-xps, which has no second drive.
   unsloth-studio.backend = "container";
   unsloth-studio.podmanStorageRoot = "/data/containers/nicky";
   unsloth-studio.dataDir = "/data/unsloth";
@@ -661,8 +663,6 @@ in
     zotero
 
     tresoritFHS
-
-    postgresql_18 # User-level PostgreSQL for litellm-proxy admin UI
   ];
   home.file.".npmrc".text = ''
     prefix=${config.home.homeDirectory}/.npm-global
@@ -960,7 +960,8 @@ in
   # we install postgresql_18 as a package and manage it via user-level systemd.
   # Provides the PostgreSQL backend that LiteLLM requires for its admin UI
   # (virtual keys, spend tracking, model management pages).
-  # (Package declared in the existing home.packages block above.)
+  # (Its binaries are installed by packages/litellm-proxy/home.nix, inside that
+  # module's own enable gate — the same host as this gate.)
   #
   # Scope: the host that runs the home-manager proxy, and only there
   # (userPostgresHere = isP16 && isCachyOS). Measured on desktop-leto with the

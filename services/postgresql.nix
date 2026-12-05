@@ -169,7 +169,11 @@ in
     path = [ config.services.postgresql.finalPackage pkgs.coreutils pkgs.gnugrep ];
   };
 
-  systemd.services.postgresql-set-litellm-password = lib.mkIf litellmEnabled {
+  # Gated on the cluster as well as on the proxy: the secret this unit reads is
+  # mounted only while the cluster is on (services/secrets.nix:100-101), so a
+  # host with the proxy on and the cluster off must not start a unit whose
+  # secret is never decrypted.
+  systemd.services.postgresql-set-litellm-password = lib.mkIf (cfg.enable && litellmEnabled) {
     description = "Set PostgreSQL litellm role password from agenix secret";
     after = [ "postgresql-setup.service" "agenix.service" ];
     wants = [ "postgresql-setup.service" ];

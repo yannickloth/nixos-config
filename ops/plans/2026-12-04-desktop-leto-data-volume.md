@@ -121,38 +121,52 @@ Run the `validate-command` gate before any of the privileged commands.
    `~/.local/share/postgresql/18` is outside `/data`. Stop it before the switch
    with `systemctl --user stop 'postgresql*'`.
 
-**Stage 2 — apply and reboot**
+**Stage 2 — mount, apply, reboot**
 
-5. `sudo nixos-rebuild switch --flake .#desktop-leto`
-6. `sudo reboot`. Expect **three** passphrase prompts (root, swap, data).
+5. **Mount `/data` before the switch.** Stage 1 leaves the mapper open; if it is
+   closed, `sudo cryptsetup open /dev/sda1 luks-af4c506e-4f7f-411d-a678-6f8097104daf`,
+   then
+   `sudo mount -t btrfs -o subvolid=5,noatime,compress=zstd /dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf /data`.
+   This is not cosmetic. The switch re-runs tmpfiles on the live system
+   (`systemd-tmpfiles-resetup.service`, `After=local-fs.target`, pinned
+   `nixos/modules/system/boot/systemd/tmpfiles.nix:253-261`), and a failed job
+   makes the switch exit 4 (`switch-to-configuration-ng`, `src/main.rs:2574-2580`).
+   Switching with `/data` unmounted therefore fails with exit 4 *and* applies the
+   tmpfiles rules to the SSD directory the mount is about to hide: `v` falls back
+   to plain directories on a non-btrfs path, so `/data/steam`, `/data/lutris` and
+   `/data/shared` would be created on the root filesystem, buried by the mount,
+   with the subvolumes never created. Mount first and the same rules land on
+   btrfs and make real subvolumes.
+6. `sudo nixos-rebuild switch --flake .#desktop-leto`
+7. `sudo reboot`. Expect **three** passphrase prompts (root, swap, data).
 
 **Stage 3 — gate checks** (`sh scripts/data-volume-verify.sh`; each line prints
 PASS/FAIL. The tmpfiles `v` fallback to plain directories is silent, so these are
 gates, not wishes)
 
-7. `findmnt /data` → btrfs, `subvolid=5`, source is the `luks-af4c` mapper.
-8. `sudo btrfs subvolume list /data` → lists `steam` **and** `lutris`.
-9. `ls -ld /data /data/shared /data/steam /data/steam/*` → 0755 root, 0755 shared,
+8. `findmnt /data` → btrfs, `subvolid=5`, source is the `luks-af4c` mapper.
+9. `sudo btrfs subvolume list /data` → lists `steam` **and** `lutris`.
+10. `ls -ld /data /data/shared /data/steam /data/steam/*` → 0755 root, 0755 shared,
    0700 per account.
-10. `systemctl status data.mount data-mountpoint beesd@hdd beesd@btrfs` → mount
+11. `systemctl status data.mount data-mountpoint beesd@hdd beesd@btrfs` → mount
     active, both bees instances running; `postgresql` **absent**; Studio's user
     unit absent (remove the file the previous generation left in
     `~/.config/systemd/user`).
-11. `grep '/data ' /etc/fstab`; `findmnt /data/postgres` → nothing.
-12. `sudo smartctl -a /dev/sda` → read `Reallocated_Sector_Ct`,
+12. `grep '/data ' /etc/fstab`; `findmnt /data/postgres` → nothing.
+13. `sudo smartctl -a /dev/sda` → read `Reallocated_Sector_Ct`,
     `Current_Pending_Sector`, `Spin_Retry_Count` before loading anything.
-13. `sudo btrfs filesystem usage -T /data`.
+14. `sudo btrfs filesystem usage -T /data`.
 
 **Stage 4 — per account, in the desktop session (this is where games land)**
 
-14. Steam → **Settings → Storage → + Add Drive** → `/data/steam/<user>`, then
+15. Steam → **Settings → Storage → + Add Drive** → `/data/steam/<user>`, then
     install into that drive.
-15. Lutris: choose `/data/lutris/<user>` as the install folder per game; runners
+16. Lutris: choose `/data/lutris/<user>` as the install folder per game; runners
     and Wine prefixes stay in `~/.local/share/lutris`.
-16. Native/DRM-free titles share the root-owned `/data/shared` (readable by all,
+17. Native/DRM-free titles share the root-owned `/data/shared` (readable by all,
     writable by none): Quake3e paks into `/data/shared/quake3/baseq3`, then
     `quake3e +set fs_basepath /data/shared/quake3 +set fs_homepath ~/.q3a`.
-17. Launch one Proton title from two accounts. A `pfx is not owned by you` error
+18. Launch one Proton title from two accounts. A `pfx is not owned by you` error
     means a library is being shared, which the per-account layout exists to prevent.
 
 Rollback: revert the commits, or boot the previous generation **after** putting the

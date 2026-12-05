@@ -10,10 +10,11 @@
 # starts `litellm` with the proxy config.
 #
 # Runs a user-level PostgreSQL 18 instance via systemd (declared in
-# nicky-hm.nix) and connects the proxy to it via DATABASE_URL. The proxy uses
-# Prisma (bundled with litellm) to manage the schema — no separate Prisma
-# build step is needed. This enables admin UI login, spend tracking, key
-# management, and budgets on the home-manager variant. The NixOS module
+# nicky-hm.nix) and installs its binaries (home.packages below, inside the same
+# gate) and connects the proxy to it via DATABASE_URL. The proxy uses Prisma
+# (bundled with litellm) to manage the schema — no separate Prisma build step is
+# needed. This enables admin UI login, spend tracking, key management, and
+# budgets on the home-manager variant. The NixOS module
 # (services/litellm-proxy.nix) has its own PostgreSQL via the NixOS module.
 { config, lib, pkgs, ... }:
 
@@ -958,6 +959,15 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # The admin UI's database server binaries. Where this proxy runs as a user
+    # service, its backend is a user-level PostgreSQL (the systemd units live in
+    # users/nicky/nicky-hm.nix, gated on the same flag: laptop-p16 under
+    # CachyOS), so the module that needs the server installs it, and nowhere
+    # else. On the NixOS hosts LiteLLM's database is the system cluster
+    # (services/postgresql.nix), which ships its own psql, and this block never
+    # evaluates.
+    home.packages = [ pkgs.postgresql_18 ];
+
     # Derive /tmp/litellm-proxy.env from the shared opencode-keys secret.
     # The secret is decrypted by home-manager's agenix module into
     # $HOME/.ssh/agenix_<user>. On nicky's host, that's
