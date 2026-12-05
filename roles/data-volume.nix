@@ -64,7 +64,7 @@ in
     systemd.services = lib.listToAttrs (
       map (
         mp:
-        lib.nameValuePair (lib.strings.removeSuffix ".mount" (mountUnit mp)) {
+        lib.nameValuePair "${utils.escapeSystemdPath mp}-mountpoint" {
           description = "Create the ${mp} mount point for the secondary volume";
           after = [ "local-fs-pre.target" ];
           before = [
