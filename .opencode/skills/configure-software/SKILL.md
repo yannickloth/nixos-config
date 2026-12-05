@@ -207,10 +207,54 @@ Remove artifacts of the old/broken state that nothing manages anymore (env
 files, state dirs, drop-ins). Then re-verify health (3.4) — the cleanup
 itself can break things.
 
-### 3.6 Re-verify + audit
-Re-run 3.4. Non-trivial → `software-config-auditor` (audit mode) with the
-diff, the reality claims, and your ledger. On FAIL: present the findings to
-the user before proceeding.
+### 3.6 Re-verify + audit → **converge**
+Re-run 3.4. Non-trivial → `software-config-auditor` (audit mode) with the diff,
+the reality claims, and your ledger. On FAIL: present the findings to the user
+before proceeding.
+
+**Convergence is the stopping condition, not one round.** Keep the
+round → fix → round loop running until **two consecutive rounds return zero
+findings at every severity** (an auditor's "what I could not check" section is
+not a finding; an unverified claim is not a pass). Do not stop after a PASS that
+carries findings — a PASS-with-findings is a fix round, not a clean round. Say
+each round's number, verdict and severity spread to the user, every round.
+
+Three rules that make the rounds converge instead of spinning (all three are
+failures measured in the 2026-12 desktop-leto `/data` change: 9 rounds, highs in
+rounds 7, 8 and 9):
+
+1. **Fix the fact, not the finding.** A finding names one file; the fact it
+   encodes usually lives in more. Before committing a fix, grep the whole repo
+   for every site that carries the fact and check each one:
+   `grep -rn "<the fact's literal text|paths|host list>" --include=*.nix
+   --include=*.md --include=*.sh .`. The `/data` change produced three rounds of
+   the same class: the restore-order fix reached plan + `verify.sh` and left the
+   third site in `prepare.sh`; `/steamlib` was stated fleet-wide in three files
+   six "doc sweeps" apart; "Studio on every host" survived a round that fixed two
+   of its four sites.
+2. **Brief the auditor blind.** The auditor is independent; the *brief* is
+   yours, and a brief written by the tainted author taints the review. In every
+   round after the first, hand over: the goal, the constraints, the diff range,
+   the pins, the tool limits, and your live-state claims **as claims to refute**.
+   Do not hand over a findings list, your fix rationales, your conclusions
+   ("here is the evidence chain, verify it" is priming), or your audit-round
+   narrative. Mandate, every round: design attack (propose the strongest
+   alternative layout, name this design's failure modes), state enumeration
+   (mount × applied × cluster-location × service-running × boot-entry, and for
+   each state whether the repo's own text predicts the outcome), site closure
+   (rule 1, run by the auditor too), execute-the-gate (run the real commands,
+   derive the verdicts), and "what I could not check and why". Rotate the persona
+   per round: operator-in-this-state, sysadmin-from-six-months-later, lazy
+   implementer whose checks pass on nothing, disk failure, security.
+3. **Run your own gate code against reality before writing it.** Every check you
+   add, execute the exact command and read the output (read-only substitutes
+   where a verb is denied: `strings` on the binary, `busctl get-property` for a
+   denied `systemctl`). Three of the round 7-9 findings were checks that passed on
+   nothing: `grep 'PATH.*steam'` against a lowercase `path`, `is-active` on a
+   `Type=oneshot`, and `! grep '/data ' /etc/fstab | grep -q …` (vacuous when the
+   line is absent). Also build the toplevel and grep `/activate` in the **first**
+   pass, not in round 4: eval-clean configs produce activation-time failures
+   (`chown root:postgres` against a group the config no longer creates).
 
 ### 3.7 Commit + report
 Commit message (root cause, not just the diff):

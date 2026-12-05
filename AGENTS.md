@@ -76,6 +76,8 @@ Non-negotiables, even if the skill is not loaded:
 - **Validate before claiming done:** linters + `nix flake check` + build of the affected host(s); on the local target: apply, live-test every path the config claims, clean up stale leftovers; commit with the root cause, not just the diff. For non-trivial changes, have `software-config-auditor` (`.opencode/agents/`) verify the options pre- and post-write.
 - **Before running state-changing commands:** validate parameters and predict consequences — the `validate-command` skill (`.opencode/skills/validate-command`).
 - The auditor gate needs a primary agent permitted to launch subagents; if it is not permitted, self-verify per the skill's triviality rule and report that the independent audit was skipped.
+- **The audit loop runs to convergence, not to a verdict.** Keep round → fix → round going until **two consecutive rounds return zero findings at every severity**; a PASS that carries findings is a fix round, not a clean round. Report each round's number, verdict and severity spread. Full rules: `configure-software` skill §3.6.
+- **Fix the fact, not the finding**: before committing a fix, grep every site that encodes the fact (`--include=*.nix --include=*.md --include=*.sh`) and check each. **Brief the auditor blind** in every round after the first: goal, constraints, diff, pins, limits, and your claims *as claims to refute* — no findings list, no fix rationales, no conclusions handed as evidence — with mandated design attack, state enumeration, site closure, execute-the-gate, a rotated persona, and "what it could not check".
 
 ## Development Notes
 - All systems use `nixpkgs.config.allowUnfree = true`
