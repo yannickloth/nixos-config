@@ -1,8 +1,13 @@
 # desktop-leto: second disk mounted at /data, game libraries on it
 
 - **Date:** 2026-12-04
-- **Status:** implemented in the config (not yet applied to the machine). Stage 1
-  below has to run before the first switch.
+- **Status:** **applied on desktop-leto.** Generation 24 (2026-12-05 11:41) is live:
+  `/data` mounted from `luks-af4c506e-…` at `subvolid=5`, `/data/steam` and
+  `/data/lutris` are real subvolumes (inode 256), `/data/shared` is a plain dir,
+  the per-account dirs exist, no `postgresql*` unit, no Studio user unit. Stage 2
+  was run as a **switch** with `/data` pre-mounted (the plan's no-reboot variant):
+  `data.mount` adopted the existing mount, the switch did not exit 4, and
+  `data-mountpoint` finished with status 0.
 - **Scope:** `hosts/desktop-leto/` (new `data-volume.nix`), `roles/bees.nix`,
   `services/postgresql.nix` + `services/postgresql-enable.nix`,
   `environments/family-host.nix`, `games/steam.nix`, `users/nicky/nicky-hm.nix`,
@@ -193,20 +198,28 @@ gates, not wishes)
 18. Launch one Proton title from two accounts. A `pfx is not owned by you` error
     means a library is being shared, which the per-account layout exists to prevent.
 
-Rollback. Two preconditions, in this order, because with the new config applied
-`/data` **is the spindle**: revert the commits and apply them
-(`sudo nixos-rebuild switch --flake .#desktop-leto` — the reverted config has no
-`/data` mount and no `/data` tmpfiles rule, so the switch is clean), then
-`sudo umount /data`, and only then put the cluster back on the SSD directory. Do
-it **before** booting any older generation. Order:
+Rollback. The order is measured, not stylistic. With this config applied, `/data`
+**is the spindle**; and the switch of a *reverted* config (a) unmounts `/data`
+because the new config has no entry for it (`switch-to-configuration-ng`,
+`src/main.rs:1997-2004`) and (b) starts `postgresql.service`, whose `preStart`
+runs `initdb` into the empty `/data/postgres/18` that the reverted config's own
+tmpfiles rules create (`postgresql.nix:768-778`; the reverted evaluation of this
+host has five `/data` rules: `d /data`, `d /data/postgres 0750 postgres`,
+`d /data/postgres/18 0700 postgres`, `d /data/unsloth`, `d /data/containers`). So
+the cluster has to be back on the SSD *before* the revert is activated, and a
+plain `mv original-<date> /data/postgres` after the switch nests it one level too
+deep. Order:
 
 ```
 sudo systemctl stop postgresql.service 2>/dev/null || true
-sudo nixos-rebuild switch --flake .#desktop-leto   # reverted config: no data.mount
 sudo umount /data
-sudo mv /var/lib/postgres-pre-data/original-<date> /data/postgres
-sudo systemctl start postgresql.service
+sudo mkdir -p /data/postgres
+sudo mv /var/lib/postgres-pre-data/original-<date>/. /data/postgres
+sudo chown postgres:postgres /data/postgres && sudo chmod 0750 /data/postgres
+sudo nixos-rebuild switch --flake .#desktop-leto   # reverted config: postgres unit back
 ```
+
+Do it **before** booting any older generation for the same reason.
 
 The order is not cosmetic. An older generation starts `postgresql.service` with
 `services.postgresql.dataDir = /data/postgres/18`, and the nixpkgs module's
@@ -240,12 +253,13 @@ only inside `/var/lib/postgres-pre-data`.
 | Audit round 5 (convergence, full range, **local-only** — the earlier attempt died trying to resolve `server-nike`, so every fact about the other hosts is flake evaluation, never a network call) | **PASS**, 1 medium + 4 low, all applied in `3a4d5f1`: (1) the apply sequence put the switch before the mount, which fails the switch (tmpfiles re-runs on the live system, `After=local-fs.target`, pinned `system/boot/systemd/tmpfiles.nix:253-261`; a failed job is exit 4) and creates the `/data` layout as plain directories on the SSD that the mount hides — stage 2 now mounts first; (2) `postgresql-set-litellm-password` was gated on the proxy alone while its secret is gated on the cluster, now `cfg.enable && litellmEnabled`; (3) the Studio/container-backend/`/data`-volume/linger host lists were stale, now the evaluated sets (Studio 4 of 5, linger 5 of 5, `/data` a LUKS volume on 4); (4) `postgresql_18` was in nicky's `home.packages` on every host, now installed by `packages/litellm-proxy/home.nix` under its own gate (eval: nicky on CachyOS `postgresql-18.7`, every other account and every NixOS host none); (5) the `defaults` citation pointed at the option default instead of fstab(5)/mount(8). Independently verified by the auditor: secret settings identical on the four cluster hosts, no secret chowning a missing group on any host, shellcheck exit 0 on both scripts, fstab/units/tmpfiles/bees facts read out of the built closure |
 | Audit round 6 (convergence, full range) | **PASS**, no blocker, no high: all five round-5 fixes confirmed against the pinned sources and the evaluated configs (incl. the exit-4 anchor `switch-to-configuration-ng/src/main.rs:2573-2578`, the tmpfiles anchor `tmpfiles.nix:253-261`, `fstab(5)`'s `defaults` list, the `postgresql.nix`/`luksroot.nix`/`bees.nix`/`filesystems.nix` anchors, all five toplevels + four subflake activations instantiate, `config.warnings == []` on all five hosts). 2 medium + 3 low, applied: (1) `users/aeiuno/aeiuno-hm.nix:178` still said Studio "runs on every host"; (2) `scripts/data-volume-prepare.sh` printed a handout that skipped the mount-before-switch step the plan gained in round 5 — the handout now prints the unmount/open/mount commands with the reason; (3) `parents.md` said Steam lives in the home folder "on the hosts with one disk" (server-nike has a second disk and keeps Steam in the home folder too); (4) `services/secrets-README.md` described `litellm-db-password` as server-nike-only (laptop-p16's NixOS config mounts and consumes it as well); (5) the plan quoted fstab(5)'s `defaults` list as a definition where the manpage says "usually". Verified: shellcheck exit 0 on both scripts, `checks.scripts-syntax` exit 0, statix and deadnix clean |
 | Audit round 7 (convergence, full range, live host) | **FAIL**, 1 high + 3 medium + 5 low → all applied: (1) **high** - `data-volume-verify.sh` grepped `PATH.*steam`, and btrfs-progs 6.19 prints lowercase `path steam` with no header, so the stage-3 gate could never pass on a correct volume; (2) `data-mountpoint ran` used `systemctl is-active` (a `Type=oneshot` unit is inactive after running) plus `systemctl show -q`, which does not quiet a printed result (systemctl(1)), so it was a false FAIL - now `systemctl show -p ExecMainStatus --value … \| grep -qx 0`; (3) the mount-first switch left an exit-4 hole: `data.mount` is a new unit at switch time, mount units start through mount(8), and mount(8) reports "already mounted" (exit 32) for a covered mount point - stage 2 is now `nixos-rebuild boot` + reboot (`boot` installs the boot-loader entry and exits before activation, pinned `main.rs:110-116`, `:1847-1850`, `:1863-1865`), so the LUKS open, `data-mountpoint`, `data.mount` and the tmpfiles subvolumes all run in the boot order they were written for; the mount-first switch stays documented with its `reset-failed` recovery; (4) the rollback ordered `mv … /data/postgres` with no precondition that `/data` must be the SSD directory - it would have put the cluster on the spindle; (5) `README.md:16` still said every library is `~/.local/share/Steam`; (6) a duplicated mount line in stage 2; (7) `verify.sh` reads `$HOME` and the invoker's user manager, so its header now says run it as nicky without sudo; (8) `fsToSkipCheck` citation was `filesystems.nix:260-266`, btrfs is :267 - fixed in the plan and in `data-volume.nix`. The round-7 claim that `postgresql.nix:717` should be :716 is **refuted**: `users.users.postgres = {` is line 717 in the pinned source. (9) the users subflake cannot be instantiated offline here (`users/flake.nix:50-57` imports above the flake root, `builtins.getFlake` fails with `'overlays' is too short…`) - pre-existing, out of this range, recorded as a follow-up |
-| Audit round 8 (convergence, full range) | in progress |
+| Audit round 8 (convergence, full range; found the change **already applied** — generation 24, live 11:41) | **FAIL**, 1 high + 1 medium + 5 low, all applied: (1) **high** - the rollback paragraph was unsafe: the reverted config *does* carry five `/data` tmpfiles rules (measured on `46535e5`), and switching it unmounts `/data` (`main.rs:1997-2004`) *and* starts `postgresql.service`, whose `preStart` runs `initdb` into the empty tmpfiles-created `/data/postgres/18`; the order is now stop → `umount /data` → `mkdir -p /data/postgres` → `mv original-<date>/.` → chown/chmod → switch, and a bare `mv original /data/postgres` is called out as nesting one level too deep. (2) `data-mountpoint ran` PASSed on a **missing** unit: systemd materialises not-found units on D-Bus with `ExecMainStatus=0`, so the check now requires `ExecMainPID != 0` as well. (3) the fstab check was vacuous (no `/data` line ⇒ PASS), it now requires the line to exist. (4) the `preLVM` follow-up was false (`grep -rn preLVM --include=*.nix .` → no hits) - bullet removed. (5) the plan's Status was stale - it records generation 24, the real mount/subvolume state, and that stage 2 ran as a *switch* with `/data` pre-mounted (`data.mount` adopted the existing mount, no exit 4, `data-mountpoint` finished 0). (6) the dangling `agenix-install-secrets.service` reference is in `services/ssh-user-keys.nix:62` too. (7) `users/flake.nix` above-root imports are lines 54-58, not 50-57. Verified by the auditor: `services.py:229-243` (`set_profile` for `SWITCH \| BOOT`, `nix.py:668-672` `nix-env --set`) ⇒ `boot` does create a generation; `main.rs:1847-1850` + `:1863-1865` (Boot exits before the `activate` call at `:2235`); `systemd-boot-builder.py:206/:231-245/:291-298/:380/:388` (entries from `system-<gen>-link`, `configurationLimit=5` from `desktop-leto.nix:272`); boot activates via `initrd-nixos-activation.service` (`initrd.nix:765-790`) → `prepare-root:137` `$systemConfig/activate`; btrfs format string `ID %lu gen %lu top level %lu path %s`; all the postgres/luks/tmpfiles/bees/agenix anchors line-accurate |
+| Audit round 9 (convergence, full range) | in progress |
 
 ## 7. Follow-ups
 
 - **`users/flake.nix` cannot be evaluated from outside its own root.** It imports
-  `../packages/hermes-agent` and `../overlays/ai-unstable.nix` (lines 50-57), i.e.
+  `../packages/hermes-agent` and `../overlays/ai-unstable.nix` (lines 54-58), i.e.
   above the flake root, so `builtins.getFlake` on it fails with
   `'overlays' is too short to be a valid store path`. Pre-existing, not part of
   this change; it means the CachyOS home configurations cannot be instantiated
@@ -260,18 +274,17 @@ only inside `/var/lib/postgres-pre-data`.
   the risk is load time and streaming stutter.
 - **Disk age**: a 17-year-old spindle holds re-downloadable data only. The weekly
   scrub and `smartctl` are the early-warning pair.
-- **`preLVM`** is deprecated in the pinned source (`luksroot.nix:1101-1106`,
-  removal in 26.11) and the generated `hardware-configuration.nix` sets it on both
-  system volumes. Clean it at the next pin bump.
 - **Linger comments** on laptop-hera and laptop-xps cite the Orca runtime server,
   which is disabled on both (`orca.server.enable = false`); linger is still used
   there by nicky's other user units. Rewrite at the next touch of those files.
 - **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
   would collapse the three boot prompts to one.
 - **Dangling unit reference, pre-existing and out of scope here**
-  (`services/host-age.nix:256-257`): `age-secrets-guard` declares
-  `After`/`Wants = [ "agenix-install-secrets.service" ]`, and no evaluated config
-  on this fleet has such a unit: the pinned agenix (0.15) decrypts through the
-  `agenixInstall` activation snippet in `/activate`, not through a service. The
-  `Wants` can never resolve. Worth its own change, with the ordering rewritten
-  against `agenix`'s real activation point.
+  (`services/host-age.nix:256-257` and `services/ssh-user-keys.nix:62`):
+  `age-secrets-guard` declares `After`/`Wants = [ "agenix-install-secrets.service" ]`
+  and `ssh-user-keys.service` orders `After` the same unit. No evaluated config on
+  this fleet has such a unit: agenix 0.15 creates it only under
+  `systemd.sysusers.enable` (`age.nix:343`, `:362`, `:389`), false on all five
+  hosts, and decrypts through the `agenixInstall` activation snippet in `/activate`
+  (`age.nix:162-164`) instead. The `Wants` can never resolve. Worth its own change,
+  with the ordering rewritten against agenix's real activation point.

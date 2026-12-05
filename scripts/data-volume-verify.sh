@@ -31,27 +31,37 @@ show "subvolume list"       "sudo btrfs subvolume list /data"
 show "directory ownership"  "ls -ld /data /data/shared /data/steam /data/steam/* /data/lutris /data/lutris/*"
 chk  "no service data under the mount" "! findmnt /data/postgres >/dev/null 2>&1"
 chk  "no postgres rule in tmpfiles" "! grep -q '/data/postgres' /etc/tmpfiles.d/00-nixos.conf"
-chk  "fstab entry is required and not user-mountable" "! grep '/data ' /etc/fstab | grep -q 'noauto\\|nofail\\|user'"
+chk  "fstab entry exists, is required and not user-mountable" "grep -q '/data ' /etc/fstab && ! grep '/data ' /etc/fstab | grep -q 'noauto\\|nofail\\|user'"
 chk  "data.mount active"     "systemctl is-active -q data.mount"
 # Type=oneshot without RemainAfterExit is *inactive* after it has run, so
 # is-active is not the evidence here; ExecMainStatus is. `systemctl show -q`
 # does not suppress it - systemctl(1): "This does not suppress output of
 # commands for which the printed output is the only result (like show)" - so use
-# the value form, which prints just `0`.
-chk  "data-mountpoint ran"   "systemctl show -p ExecMainStatus --value data-mountpoint.service | grep -qx 0"
+# the value form, which prints just `0`. A unit systemd has never seen is
+# materialised on D-Bus with LoadState=not-found and ExecMainStatus=0, so the
+# status alone would PASS on a missing unit: ExecMainPID must be non-zero too
+# (the real run on this host: ExecMainPID 278198).
+chk  "data-mountpoint ran"   "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ]"
 chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
 chk  "weekly scrub covers /data" "systemctl is-enabled -q btrfs-scrub-data.timer"
 # list-unit-files exits 0 with an empty table, so the check is on its output.
 chk  "postgresql gone"       "! systemctl list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
 show "preserved cluster trees" "ls -la /var/lib/postgres-pre-data/ 2>/dev/null"
-echo "    Restore order (the mount matters): first revert the commits and apply them"
-echo "    (nixos-rebuild switch/boot) so data.mount is gone, then sudo umount /data,"
-echo "    then sudo mv /var/lib/postgres-pre-data/original-<date> /data/postgres. With"
-echo "    this config applied, /data IS the spindle, and the mv would put the cluster"
-echo "    on a 2008-era disk. Do it BEFORE booting an older generation too: that"
-echo "    generation starts postgresql.service, finds the data dir empty and runs"
-echo "    initdb into it (pinned postgresql.nix:769-777)."
+echo "    Restore order (measured, and it is not cosmetic): with this config applied"
+echo "    /data IS the spindle, and the switch of a REVERTED config both unmounts /data"
+echo "    (switch-to-configuration-ng main.rs:1997-2004 drops mounts the new config has"
+echo "    no entry for) and starts postgresql.service, whose preStart runs initdb into"
+echo "    the tmpfiles-created empty /data/postgres/18 (pinned postgresql.nix:768-778)."
+echo "    So the cluster goes back BEFORE the revert is activated:"
+echo "      sudo systemctl stop postgresql.service 2>/dev/null || true"
+echo "      sudo umount /data"
+echo "      sudo mkdir -p /data/postgres"
+echo "      sudo mv /var/lib/postgres-pre-data/original-<date>/. /data/postgres"
+echo "      sudo chown postgres:postgres /data/postgres; sudo chmod 0750 /data/postgres"
+echo "      sudo nixos-rebuild switch --flake .#desktop-leto   # reverted: postgres back"
+echo "    Never boot an older generation before this: that generation starts"
+echo "    postgresql.service, finds the data dir empty and runs initdb into it."
 show "bees index sizing"     "systemctl show -p MemoryMin -p LimitMEMLOCK beesd@hdd.service beesd@btrfs.service"
 show "disk health"           "sudo smartctl -H /dev/sda; sudo smartctl -A /dev/sda | grep -E 'Reallocated_Sector_Ct|Current_Pending_Sector|Spin_Retry_Count'"
 show "volume space"         "sudo btrfs filesystem usage -T /data"
