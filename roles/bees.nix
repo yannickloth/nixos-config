@@ -25,7 +25,9 @@ in
   # One instance per btrfs filesystem: dedup crosses subvolumes, so subvolumes
   # of one filesystem must not get one instance each
   # (pinned nixpkgs services/misc/bees.nix:27-30). On these hosts /, /home and
-  # /nix (plus the legacy /steamlib and the /home snapshots) are subvolumes of a
+  # /nix (plus the legacy /steamlib - a laptop-xps subvolume only, see
+  # hosts/laptop-xps/hardware-configuration.nix - and the /home snapshots) are
+  # subvolumes of a
   # single filesystem, so one instance covers them all; pointing at "/" is
   # enough because the bees service wrapper works from the filesystem root
   # (it mounts subvolid=5 itself), and on this fleet / is mounted as that root -
@@ -108,7 +110,8 @@ in
     '';
   };
 
-  # The system pool: /, /home and /nix (plus the legacy /steamlib and the /home
+  # The system pool: /, /home and /nix (plus the legacy /steamlib on laptop-xps,
+  # the only host that has that subvolume, and the /home
   # snapshots) are subvolumes of one filesystem, so one instance covers them.
   #
   # Declared as a definition, not as the option's default. Measured on the pinned
@@ -123,13 +126,24 @@ in
   # In other words: had the "/" instance been the option default, desktop-leto's
   # hdd entry would have silently stopped deduplicating its own system pool.
   #
+  options.roles.bees.enable = mkEnableOption
+    "the fleet-wide system-pool deduplication instance (spec \"/\"). Same shape as \
+     `roles.postgres.enable`: without a flag, the only way a host stops the pool \
+     instance is an override at tier 50 (mkForce), which is what this module used \
+     to be - a host that wants no pool instance must then out-force every \
+     definition in the file, and the module has no explicit off state." // {
+    default = true;
+  };
+
   # mkMerge keeps both halves inside the single definition this module declares.
+  # The pool half is gated on roles.bees.enable (default true: every host keeps
+  # its current behaviour, and a host can now turn it off with one option).
   config.services.beesd.filesystems = mkMerge [
-    {
+    (mkIf config.roles.bees.enable {
       btrfs = tuning // {
         spec = "/";
       };
-    }
+    })
     (mapAttrs (_: i: {
       inherit (i)
         spec

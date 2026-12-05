@@ -28,7 +28,16 @@
 #
 # A Proton prefix must never live on a *shared* directory — see games/steam.nix
 # and the per-account layout in desktop-leto.nix.
-{ pkgs, ... }: {
+{ ... }:
+let
+  # The one place this UUID is written. systemd-cryptsetup names the mapper
+  # `luks-<LUKS header UUID>` (the crypttab entry is generated from the device
+  # name), so the crypttab key, the fstab device and the device paths the two
+  # scripts check are all this one string.
+  luksUuid = "af4c506e-4f7f-411d-a678-6f8097104daf";
+in
+{
+  imports = [ ../../roles/data-volume.nix ];
   # Addressed by the LUKS header UUID, never by /dev/sda1, so a cable move or a
   # device-name shuffle cannot break the mount.
   #
@@ -52,8 +61,7 @@
   #
   # allowDiscards stays at its default false (luksroot.nix:802): TRIM buys
   # nothing on a spinning disk and leaks which blocks are in use.
-  boot.initrd.luks.devices."luks-af4c506e-4f7f-411d-a678-6f8097104daf".device =
-    "/dev/disk/by-uuid/af4c506e-4f7f-411d-a678-6f8097104daf";
+  boot.initrd.luks.devices."luks-${luksUuid}".device = "/dev/disk/by-uuid/${luksUuid}";
 
   # subvolid=5 is the btrfs fs-tree root: it exists on every btrfs by
   # definition, while subvol=@ exists only if an installer created a subvolume
@@ -80,7 +88,7 @@
   # wait on a ~2008-era spindle. btrfs skips the fsck pass (fsToSkipCheck,
   # filesystems.nix:260-267, btrfs at :267), which is why the entry ends in the `0 0` seen in fstab.
   fileSystems."/data" = {
-    device = "/dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf";
+    device = "/dev/mapper/luks-${luksUuid}";
     fsType = "btrfs";
     options = [
       "defaults"
@@ -91,34 +99,14 @@
     ];
   };
 
-  # The mount point itself, created before the mount unit runs.
-  #
-  # Nothing in nixpkgs creates a fileSystems mount point (tasks/filesystems.nix
-  # only renders the fstab entry), and the directory-creating mechanism this
-  # config does have - systemd.tmpfiles - runs After=local-fs.target, i.e. after
-  # data.mount has already been attempted. On a host where /data does not exist
-  # yet, that means the mount fails on the first boot, and with no nofail on the
-  # entry it takes the boot to emergency mode with it.
-  #
-  # So the mount point is prepared by a oneshot ordered before local-fs.target,
-  # operating on the root filesystem (which is what the mount point lives on -
-  # the mount covers it afterwards). mkdir -p makes it existence-gated: a no-op
-  # once the directory is there. DefaultDependencies=off keeps this unit out of
-  # the sysinit transaction it would otherwise pull in from below the target it
-  # is ordered before.
-  systemd.services.data-mountpoint = {
-    description = "Create the /data mount point for the secondary volume";
-    after = [ "local-fs-pre.target" ];
-    before = [
-      "local-fs.target"
-      "data.mount"
-    ];
-    wantedBy = [ "local-fs.target" ];
-    unitConfig.DefaultDependencies = false;
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.coreutils}/bin/mkdir -p /data
-      ${pkgs.coreutils}/bin/chmod 0755 /data
-    '';
-  };
+  # The mount point directory is NOT created here: roles/data-volume.nix
+  # (imported above) generates it from roles.data-volume.mountPoints. Nothing in
+  # nixpkgs creates a fileSystems mount point, and systemd.tmpfiles runs
+  # After=local-fs.target - after data.mount has been attempted - so the
+  # directory needs a oneshot ordered before the mount. The unit that module
+  # generates for this mount point is `data-mountpoint` (its name is derived from
+  # the mount point via utils.escapeSystemdPath: /data -> data.mount ->
+  # data-mountpoint), and the rationale - including why the preparer chmods 0755 -
+  # is in that module's header.
+  roles.data-volume.mountPoints = [ "/data" ];
 }

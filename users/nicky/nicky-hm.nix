@@ -516,6 +516,18 @@ in
     # # "Hello, world!" when run.
     # pkgs.hello
 
+    # PostgreSQL 18 client (psql, pg_dump, pgcli's backend). Ungated on purpose:
+    # nicky connects to the system cluster on the four hosts that run it
+    # (`services/postgresql.nix`, whose psql is the server's own package and is
+    # absent where no cluster runs). desktop-leto is exactly that case since
+    # 2026-12-05 (`roles.postgres.enable = false`,
+    # ops/plans/2026-12-04-desktop-leto-data-volume.md) - with the server
+    # package gone, this line is the only thing that keeps `psql -h ...` and
+    # `~/.pgpass` (the activation below) usable there. It is the single site for
+    # this package: packages/litellm-proxy/home.nix used to install it under its
+    # own gate, which covered only laptop-p16's CachyOS proxy host.
+    postgresql_18
+
     charis # SIL Charis, a serif font recommended for readability
     stix-two # STIX Two, a Unicode font covering scientific and mathematical notation
 
