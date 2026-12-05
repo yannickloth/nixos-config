@@ -22,6 +22,15 @@ in
   # keeps its own copy and bees collapses the identical data back to one copy
   # in the background, without Steam or Wine noticing.
   #
+  # Dedup is a space saving, not a correctness requirement: per-user libraries
+  # with duplicate installs are the accepted design (owner's decision,
+  # 2026-12-05 - "per-user, as by standard steam; if that needs duplicate
+  # installs, then so be it"). On a 465 GiB volume holding four accounts'
+  # libraries (130-150 GiB before dedup, ops/plans/
+  # 2026-12-04-desktop-leto-data-volume.md §7) it is what makes the capacity
+  # work; a host that does not need the space saving can simply declare no
+  # instances.
+  #
   # One instance per btrfs filesystem: dedup crosses subvolumes, so subvolumes
   # of one filesystem must not get one instance each
   # (pinned nixpkgs services/misc/bees.nix:27-30). On these hosts /, /home and

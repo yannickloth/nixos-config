@@ -25,7 +25,9 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 ## System highlights
 
 - btrfs + LUKS full-disk encryption; each user's Steam games live in their
-  own library and btrfs deduplication keeps one physical copy
+  own library (per-user libraries are how Steam is meant to be used, so the same
+  game can be installed by two accounts) and btrfs deduplication collapses the
+  duplicates to one physical copy to save space
   (`games/steam.nix`, `roles/bees.nix`). On desktop-leto the libraries are on
   the second disk, `/data/steam/<your-name>` (mounted by
   `hosts/desktop-leto/data-volume.nix`, layout created by the tmpfiles rules in
@@ -123,8 +125,10 @@ per host.
   server-nike's own `/data`, which is not used for games), and
   `/data/steam/<your-name>` on desktop-leto, whose second disk is the game
   volume. Proton requires the Wine prefix to be owned by the running user, so a
-  library cannot be shared between accounts; btrfs deduplication
-  (`roles/bees.nix`) keeps the duplicate game data at one physical copy.
+  library cannot be shared between accounts, so each account installs what it
+  plays and duplicate installs are accepted; btrfs deduplication
+  (`roles/bees.nix`) collapses the duplicate game data to one physical copy,
+  which is the space saving that makes a shared 465 GiB volume work.
   The config prepares the per-account directories and the dedup; pointing a
   running Steam at its directory is one click per account, once, because Steam
   owns its own library list (`~/.config/Steam/libraryfolders.vdf`):
@@ -192,7 +196,8 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
 
 - **Steam** — each account has its own library (`games/steam.nix`); games are
   installed per user (Proton needs a per-user Wine prefix), and btrfs
-  deduplication (`roles/bees.nix`) keeps the shared data at one physical copy.
+  deduplication (`roles/bees.nix`) keeps the shared data at one physical copy
+  (a space saving, not a condition).
   On desktop-leto the libraries live on the second disk,
   `/data/steam/<account>` (mounted by `hosts/desktop-leto/data-volume.nix`, the
   folders created by the tmpfiles rules in `hosts/desktop-leto/desktop-leto.nix`),

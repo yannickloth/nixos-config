@@ -13,7 +13,7 @@ delete or change it**. Source of truth: `users/readmes/aaron.md`.
   laptops inside your home folder. Mum or dad added that folder to Steam once
   (Steam → Settings → Storage → Add Drive); when a game is installed, it goes in
   that drive. Ask mum or dad before installing a big game — the system
-  automatically removes duplicate game files between the family accounts to save
+  also collapses duplicate game files between the family accounts, which reclaims
   space.
 
 ## Family rules (set up by the system)

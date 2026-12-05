@@ -17,8 +17,10 @@ Et voilà!
   laptops and server-nike, `/data/steam/<your-name>` on desktop-leto, whose
   second disk is the game volume
   (`games/steam.nix`); Proton needs a per-user Wine prefix, so a library
-  cannot be shared between accounts. btrfs deduplication (`roles/bees.nix`)
-  keeps duplicate game data at one physical copy. The legacy `/steamlib`
+  cannot be shared between accounts, so duplicate installs are accepted - that
+  is how Steam is meant to be used. btrfs deduplication (`roles/bees.nix`)
+  collapses the duplicate data to one physical copy: a space saving on a 465 GiB
+  volume shared by four accounts, not a condition of the layout. The legacy `/steamlib`
   subvolume (laptop-xps only — desktop-leto has none) can be deleted once every
   account has reinstalled its games.
 - `/sync` — Syncthing data (`services/syncthing/`): parents only; kids

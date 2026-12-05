@@ -15,8 +15,8 @@ NixOS flake.
   folder to Steam once (Steam → Settings → Storage → Add Drive); when you install
   a game, pick that drive. For games from Lutris, choose `/data/lutris/sven` as
   the install folder. Ask mum or dad before installing a big game — disk space is
-  shared, but the system automatically removes duplicate game files between the
-  family accounts.
+  shared; the system also collapses duplicate game files between the family
+  accounts, which reclaims space.
 
 ## Family rules (set up by the system)
 

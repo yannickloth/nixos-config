@@ -30,8 +30,10 @@ with lib;
   # user, and symlink/bind-mount workarounds break on Steam updates.
   #
   # So instead of sharing the library, each account installs the games it
-  # plays and btrfs block-level deduplication (roles/bees.nix) collapses the
-  # duplicate game data back to one physical copy. The legacy /steamlib
+  # plays - per-user libraries, standard Steam, duplicate installs accepted
+  # (owner's decision 2026-12-05) - and btrfs block-level deduplication
+  # (roles/bees.nix) collapses the duplicate game data back to one physical
+  # copy, which is what makes the capacity work on a shared 465 GiB volume. The legacy /steamlib
   # subvolume is no longer a Steam library; it can be deleted once every
   # account has reinstalled the games it wants.
   programs.steam = {

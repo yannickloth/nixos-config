@@ -89,8 +89,11 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    `steam/<user>` and `lutris/<user>` at 0700 from
    `(import ../../lib).filterExistingUsers`.
 7. **Per-user Steam libraries** (Proton prefix ownership) plus **a bees instance
-   for this filesystem** (`roles.bees.instances.hdd`, 256 MiB index) deliver "no
-   duplicate installs" without a shared library.
+   for this filesystem** (`roles.bees.instances.hdd`, 256 MiB index). Requirement
+   as set on 2026-12-05 by the owner: libraries are per-user exactly as standard
+   Steam does it, and **duplicate installs are accepted** - dedup is therefore the
+   capacity answer (130-150 GiB of library per account before dedup on a 465 GiB
+   volume), not a requirement that the layout avoid duplication.
 8. **Postgres off on this host** (`roles.postgres.enable = false`), and nicky's
    user-level cluster is gated to the host that runs the home-manager LiteLLM
    proxy. Both facts are in `hosts/desktop-leto/desktop-leto.nix`.
