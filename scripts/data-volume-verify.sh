@@ -2,8 +2,11 @@
 # Stage 3 of the /data rollout on desktop-leto: post-reboot gate checks. Full plan:
 # ops/plans/2026-12-04-desktop-leto-data-volume.md
 #
-# Read-only. Run as nicky, WITHOUT sudo: sh scripts/data-volume-verify.sh
-# The checks that need root call sudo themselves; the Studio and user-postgres
+# Read-only. Run as nicky: sh scripts/data-volume-verify.sh
+# The btrfs subvolume checks and the disk-health lines need root and call sudo
+# themselves - so `sudo -v` first, otherwise they report SKIP (as nicky the
+# subvolume ioctl is EPERM, and a check that cannot run must not report FAIL on
+# a healthy volume, nor PASS on a broken one). The Studio and user-postgres
 # checks read $HOME and the invoking user's systemd user manager, so running
 # this under sudo would test root's (nonexistent) user manager and print a
 # misleading PASS "for nicky".
@@ -25,14 +28,31 @@ chk  "/data is a real mount, not a directory" "findmnt -n -o SOURCE /data | grep
 # btrfs-progs 6.19 prints `ID <n> gen <n> top level <n> path <name>` in lower
 # case, with no header line (verified against the binary's format string), so the
 # pattern is `path <name>`.
-chk  "steam/ is a subvolume" "sudo btrfs subvolume list /data | grep -q 'path steam'"
-chk  "lutris/ is a subvolume" "sudo btrfs subvolume list /data | grep -q 'path lutris'"
-show "subvolume list"       "sudo btrfs subvolume list /data"
+# sudo-gated checks report SKIP when sudo needs a password and none was given:
+# a check that cannot execute must not push the gate to FAIL (the operator would
+# chase a phantom), and must not PASS.
+need_sudo() { if sudo -n true 2>/dev/null; then return 1; else echo "SKIP  $1 (root: run sudo -v, then re-run)"; return 0; fi; }
+subvol_gate() {
+  if ! need_sudo "$1 is a subvolume"; then
+    chk "$1 is a subvolume" "sudo btrfs subvolume list /data | grep -q 'path $1'"
+  fi
+}
+subvol_gate steam
+subvol_gate lutris
+if ! need_sudo "subvolume list"; then show "subvolume list" "sudo btrfs subvolume list /data"; fi
 show "directory ownership"  "ls -ld /data /data/shared /data/steam /data/steam/* /data/lutris /data/lutris/*"
-chk  "no service data under the mount" "! findmnt /data/postgres >/dev/null 2>&1"
-chk  "no postgres rule in tmpfiles" "! grep -q '/data/postgres' /etc/tmpfiles.d/00-nixos.conf"
+# Both negations are vacuous on an absent system: `! findmnt /data/postgres`
+# passes with no /data at all, and a missing 00-nixos.conf has no postgres rule.
+# So each is anchored on the positive state it is supposed to describe.
+chk  "no service data under the mount" "findmnt /data >/dev/null && ! findmnt /data/postgres >/dev/null 2>&1"
+chk  "no postgres rule in tmpfiles" "test -f /etc/tmpfiles.d/00-nixos.conf && ! grep -q '/data/postgres' /etc/tmpfiles.d/00-nixos.conf"
 chk  "fstab entry exists, is required and not user-mountable" "grep -q '/data ' /etc/fstab && ! grep '/data ' /etc/fstab | grep -q 'noauto\\|nofail\\|user'"
-chk  "data.mount active"     "systemctl is-active -q data.mount"
+# is-active on data.mount is also satisfied by an adopted mount: a mount made by
+# hand is adopted by systemd (measured on this host: data.mount is active with
+# zero journal records this boot, because the mount existed before the unit).
+# What must be true is that the *unit* exists and points at this volume, so the
+# What= property is checked too (systemd's own record, not findmnt's).
+chk  "data.mount active, unit-managed for this volume" "systemctl is-active -q data.mount && systemctl show -p What --value data.mount | grep -q luks-af4c506e"
 # Type=oneshot without RemainAfterExit is *inactive* after it has run, so
 # is-active is not the evidence here; ExecMainStatus is. `systemctl show -q`
 # does not suppress it - systemctl(1): "This does not suppress output of
@@ -46,7 +66,9 @@ chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
 chk  "weekly scrub covers /data" "systemctl is-enabled -q btrfs-scrub-data.timer"
 # list-unit-files exits 0 with an empty table, so the check is on its output.
-chk  "postgresql gone"       "! systemctl list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
+# list-unit-files prints an empty table and exits 0, so an unreadable systemd
+# (no /run/systemd/system) would PASS. Anchor on the positive state.
+chk  "postgresql gone"       "test -d /run/systemd/system && ! systemctl list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
 show "preserved cluster trees" "ls -la /var/lib/postgres-pre-data/ 2>/dev/null"
 echo "    Restore order (measured, and it is not cosmetic): with this config applied"
 echo "    /data IS the spindle, and the switch of a REVERTED config both unmounts /data"
@@ -54,6 +76,12 @@ echo "    (switch-to-configuration-ng main.rs:1997-2004 drops mounts the new con
 echo "    no entry for) and starts postgresql.service, whose preStart runs initdb into"
 echo "    the tmpfiles-created empty /data/postgres/18 (pinned postgresql.nix:768-778)."
 echo "    So the cluster goes back BEFORE the revert is activated:"
+echo "    Precondition: revert the WORKING TREE first (git checkout of the"
+echo "    pre-change commits), so the tree you switch IS the reverted config; and"
+echo "    after that activation, remount /data (sudo mount /data): activating a"
+echo "    config without the entry stops data.mount and mounts are never remade"
+echo "    by the next switch, because unchanged units are not restarted"
+echo "    (main.rs:1985-1996)."
 echo "      sudo systemctl stop postgresql.service 2>/dev/null || true"
 echo "      sudo systemctl stop beesd@hdd.service   # active+enabled: it keeps /data busy"
 echo "      # close any Steam/Lutris session with a cwd under /data first, then:"
@@ -64,7 +92,11 @@ echo "      sudo chown postgres:postgres /data/postgres; sudo chmod 0750 /data/p
 echo "      sudo nixos-rebuild switch --flake .#desktop-leto   # reverted: postgres back"
 echo "    umount answers 'target is busy' while beesd@hdd runs (its ExecStart works on"
 echo "    /data); the same wall hits a later switch that changes the /data mount"
-echo "    options, because the mount unit is reloaded (remounted)."
+echo "    options is a mount-unit RELOAD (main.rs:1993-1995: option change goes to"
+echo "    units_to_reload, i.e. systemctl reload = mount -o remount), which needs no"
+echo "    unbusy mount and succeeds with bees/Steam running. It fails only when btrfs"
+echo "    refuses the option change - a failed job, which is exit 4. The bees stop"
+echo "    above is for the umount path, not for that one."
 echo "    Never activate an older generation before this - by boot entry, by"
 echo "    --rollback, any way: it unmounts /data, creates /data/postgres{,/18} from"
 echo "    its own tmpfiles rules and runs initdb into them."
@@ -85,13 +117,21 @@ elif [ -e "$unit" ]; then
 else
   echo "PASS  no Studio user unit for $(id -un)"
 fi
-chk  "no user postgres unit for nicky" "! systemctl --user list-unit-files --no-legend 'postgresql*' 2>/dev/null | grep -q '^postgresql'"
+# The user manager is unreachable from a non-graphical session, and 2>/dev/null
+# turns that into an empty table - a PASS with nothing measured. Anchor it.
+chk  "no user postgres unit for nicky" "systemctl --user is-system-running >/dev/null 2>&1 && ! systemctl --user list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
 
 # The games only live here once each account has registered its library. Steam
 # owns ~/.config/Steam/libraryfolders.vdf, so this is checked, not configured.
 for u in nicky aeiuno sven aaron; do
   d="/home/$u/.config/Steam/libraryfolders.vdf"
-  if [ -r "$d" ]; then
+  # The account's home is 0700, so as another user every test on $d - readable,
+  # writable, even -e - is EACCES, not "the file is absent". Test the home first,
+  # otherwise the SKIP branch below is unreachable and all four accounts print
+  # "has not started Steam yet".
+  if [ ! -r "/home/$u" ]; then
+    echo "SKIP  $u: /home/$u is not readable by $(id -un) - run this check as $u (Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u)"
+  elif [ -r "$d" ]; then
     if grep -q "/data/steam/$u" "$d"; then echo "PASS  steam library registered for $u";
     else echo "TODO  $u: Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u"; fi
   elif [ -e "$d" ]; then

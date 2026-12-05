@@ -19,8 +19,10 @@ Et voilà!
   (`games/steam.nix`); Proton needs a per-user Wine prefix, so a library
   cannot be shared between accounts, so duplicate installs are accepted - that
   is how Steam is meant to be used. btrfs deduplication (`roles/bees.nix`)
-  collapses the duplicate data to one physical copy: a space saving on a 465 GiB
-  volume shared by four accounts, not a condition of the layout. The legacy `/steamlib`
+  collapses the duplicate data to one physical copy: a space saving, not a
+  condition of the layout. It runs offline and collapses only byte-identical
+  extents, so the volume budget is the accounts’ **unique** bytes (their chosen
+  libraries are 130-150 GiB each, before dedup). The legacy `/steamlib`
   subvolume (laptop-xps only — desktop-leto has none) can be deleted once every
   account has reinstalled its games.
 - `/sync` — Syncthing data (`services/syncthing/`): parents only; kids

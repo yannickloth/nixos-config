@@ -27,9 +27,11 @@ in
   # 2026-12-05 - "per-user, as by standard steam; if that needs duplicate
   # installs, then so be it"). On a 465 GiB volume holding four accounts'
   # libraries (130-150 GiB before dedup, ops/plans/
-  # 2026-12-04-desktop-leto-data-volume.md §7) it is what makes the capacity
-  # work; a host that does not need the space saving can simply declare no
-  # instances.
+  # 2026-12-04-desktop-leto-data-volume.md §7) it is what keeps the volume
+  # feasible: bees is offline and collapses only byte-identical extents, so the
+  # capacity that matters is the accounts' combined **unique** data. The off switch is `roles.bees.enable = false`: the instance set is
+  # additive (config.services.beesd.filesystems is the mkMerge of the pool half
+  # and roles.bees.instances), so declaring no instances still dedups "/".
   #
   # One instance per btrfs filesystem: dedup crosses subvolumes, so subvolumes
   # of one filesystem must not get one instance each
@@ -135,14 +137,15 @@ in
   # In other words: had the "/" instance been the option default, desktop-leto's
   # hdd entry would have silently stopped deduplicating its own system pool.
   #
-  options.roles.bees.enable = mkEnableOption
-    "the fleet-wide system-pool deduplication instance (spec \"/\"). Same shape as \
+  options.roles.bees.enable =
+    mkEnableOption "the fleet-wide system-pool deduplication instance (spec \"/\"). Same shape as \
      `roles.postgres.enable`: without a flag, the only way a host stops the pool \
      instance is an override at tier 50 (mkForce), which is what this module used \
      to be - a host that wants no pool instance must then out-force every \
-     definition in the file, and the module has no explicit off state." // {
-    default = true;
-  };
+     definition in the file, and the module has no explicit off state."
+    // {
+      default = true;
+    };
 
   # mkMerge keeps both halves inside the single definition this module declares.
   # The pool half is gated on roles.bees.enable (default true: every host keeps

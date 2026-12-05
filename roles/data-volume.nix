@@ -37,9 +37,13 @@ let
   # from systemd's own path rule (unit(5)): "/" becomes "-" and leading/trailing/
   # duplicate "/" are dropped, so /data -> data.mount. nixpkgs implements exactly
   # that rule in nixos/lib/utils.nix:106-155 (escapeSystemdPath, used the same way
-  # by iso-image.nix:918) and throws on a non-normalized path (utils.nix:141),
-  # which is the guard this module wants: a mount point whose unit name cannot be
-  # derived is an eval error, not a unit that silently orders nothing.
+  # by iso-image.nix:918). Its exact behaviour, measured: trailing, leading and
+  # duplicate slashes are NORMALIZED (so /data/ and /data//x are accepted and
+  # become data and data-x), and it throws only on `..` components and on a
+  # relative path that reduces to nothing (utils.nix:141). The guard this module
+  # needs is therefore its own assertion below - absolute paths, never "/" -
+  # because a unit named `-mountpoint` ordered before `-.mount` would chmod 0755
+  # the root filesystem.
   mountUnit = mp: "${utils.escapeSystemdPath mp}.mount";
 in
 {
@@ -56,8 +60,11 @@ in
   config = lib.mkIf (cfg.mountPoints != [ ]) {
     assertions = [
       {
-        assertion = lib.all (mp: lib.strings.hasPrefix "/" mp) cfg.mountPoints;
-        message = "roles.data-volume.mountPoints: every entry must be an absolute path";
+        assertion = lib.all (mp: lib.strings.hasPrefix "/" mp && mp != "/") cfg.mountPoints;
+        message =
+          "roles.data-volume.mountPoints: every entry must be an absolute path, and never "
+          / " - this unit chmods 0755 its target, and "
+          / " is scrubbed and mounted by the system units already";
       }
     ];
 
@@ -66,7 +73,10 @@ in
         mp:
         lib.nameValuePair "${utils.escapeSystemdPath mp}-mountpoint" {
           description = "Create the ${mp} mount point for the secondary volume";
-          after = [ "local-fs-pre.target" ];
+          after = [
+            "local-fs-pre.target"
+            "systemd-remount-fs.service"
+          ];
           before = [
             "local-fs.target"
             (mountUnit mp)

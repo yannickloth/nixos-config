@@ -33,7 +33,8 @@ with lib;
   # plays - per-user libraries, standard Steam, duplicate installs accepted
   # (owner's decision 2026-12-05) - and btrfs block-level deduplication
   # (roles/bees.nix) collapses the duplicate game data back to one physical
-  # copy, which is what makes the capacity work on a shared 465 GiB volume. The legacy /steamlib
+  # copy - which is what keeps a shared 465 GiB volume feasible. Bees is offline
+  # and collapses only byte-identical extents, so the budget is the unique bytes. The legacy /steamlib
   # subvolume is no longer a Steam library; it can be deleted once every
   # account has reinstalled the games it wants.
   programs.steam = {

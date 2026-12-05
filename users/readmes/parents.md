@@ -128,7 +128,9 @@ per host.
   library cannot be shared between accounts, so each account installs what it
   plays and duplicate installs are accepted; btrfs deduplication
   (`roles/bees.nix`) collapses the duplicate game data to one physical copy,
-  which is the space saving that makes a shared 465 GiB volume work.
+  which is the space saving that keeps a shared 465 GiB volume feasible - dedup
+  runs offline and only collapses byte-identical extents, so the volume budget is
+  the unique data of the accounts.
   The config prepares the per-account directories and the dedup; pointing a
   running Steam at its directory is one click per account, once, because Steam
   owns its own library list (`~/.config/Steam/libraryfolders.vdf`):

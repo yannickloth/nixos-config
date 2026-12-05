@@ -18,7 +18,12 @@
 #    /nix) is scrubbed exactly once. We only enable the service and
 #    pick the schedule; overriding fileSystems with all mount points
 #    would scrub each device once per subvolume.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  utils,
+  ...
+}:
 
 with lib;
 
@@ -27,11 +32,15 @@ let
 in
 {
   options.btrfs.role = {
-    enable = mkEnableOption "btrfs filesystem improvements" // { default = true; };
+    enable = mkEnableOption "btrfs filesystem improvements" // {
+      default = true;
+    };
 
     # btrfs auto-scrub reads all data and metadata to detect and correct
     # silent bit rot. Runs weekly by default.
-    autoScrub.enable = mkEnableOption "btrfs auto-scrub" // { default = true; };
+    autoScrub.enable = mkEnableOption "btrfs auto-scrub" // {
+      default = true;
+    };
     autoScrub.interval = mkOption {
       type = types.str;
       default = "weekly";
@@ -44,5 +53,23 @@ in
       enable = true;
       interval = cfg.autoScrub.interval;
     };
+
+    # The generated btrfs-scrub-<fs> units carry no RequiresMountsFor (pinned
+    # tasks/filesystems/btrfs.nix:154-170 builds them from the escaped fs name
+    # only), so when a target is not mounted - the rollback state: a reverted
+    # activation stops data.mount, main.rs:1997-2004 - the weekly scrub service
+    # starts anyway and fails on an unmounted path. Order each scrub service
+    # behind its own mount point, with the name built exactly as nixpkgs builds
+    # it: "btrfs-scrub-" + utils.escapeSystemdPath fs (so / -> btrfs-scrub--).
+    systemd.services = mkIf cfg.autoScrub.enable (
+      listToAttrs (
+        map (
+          fs:
+          nameValuePair "btrfs-scrub-${utils.escapeSystemdPath fs}" {
+            unitConfig.RequiresMountsFor = [ fs ];
+          }
+        ) config.services.btrfs.autoScrub.fileSystems
+      )
+    );
   };
 }

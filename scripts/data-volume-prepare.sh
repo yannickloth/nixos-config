@@ -7,7 +7,14 @@
 #
 # Every step is echoed before it runs and the script stops on the first failure.
 # Nothing here deletes data: the cluster is copied, verified, then moved. Needs
-# sudo for the root steps. Run the validate-command gate on the privileged
+# sudo for the root steps.
+#
+# SINGLE USE. It runs *before* the config is applied, and it is not idempotent in
+# the interesting parts: after stage 1 the cluster source is gone, the
+# postgresql unit is gone and the /data directories are gone. The steps that
+# depend on those are now guarded (STOP-free SKIPs) so a re-run reports what it
+# skipped instead of dying under `set -e`; the handout at the end is what you run
+# after it. Run the validate-command gate on the privileged
 # commands first.
 #
 # pipefail is a bash option: on NixOS /bin/sh is bash, and the repo's CI check
@@ -48,17 +55,33 @@ fi
 # on it, so nothing may be parked inside /data.
 dest=/var/lib/postgres-pre-data
 run sudo mkdir -p "$dest/copy"
-run sudo systemctl stop postgresql.service
+if systemctl list-unit-files --no-legend postgresql.service 2>/dev/null | grep -q '^postgresql'; then
+  run sudo systemctl stop postgresql.service
+else
+  echo "SKIP: no postgresql.service (this change removes the unit)"
+fi
 run sudo rsync -aHAX /data/postgres/ "$dest/copy/"
 echo "-- copy verification (rsync must succeed and report no differing files) --"
 diff_log="${TMPDIR:-/tmp}/pg-copy-$$.diff"
-if ! sudo rsync -aHAXn --delete /data/postgres/ "$dest/copy/" >"$diff_log"; then
-  fail "the verification run itself failed, refusing to move (see $diff_log)"
+# Guarded: with the config applied (or after a previous run) the source is gone
+# and the unit does not exist; under `set -e` an unguarded `systemctl stop` of an
+# absent unit and an rsync of a missing source abort the script.
+if systemctl list-unit-files --no-legend postgresql.service 2>/dev/null | grep -q '^postgresql'; then
+  run sudo systemctl stop postgresql.service
+else
+  echo "SKIP: no postgresql.service (already stopped by this change, or never present)"
 fi
-if [ -s "$diff_log" ]; then
-  fail "copy differs, refusing to move the cluster (see $diff_log)"
+if [ -d /data/postgres ]; then
+  if ! sudo rsync -aHAXn --delete /data/postgres/ "$dest/copy/" >"$diff_log"; then
+    fail "the verification run itself failed, refusing to move (see $diff_log)"
+  fi
+  if [ -s "$diff_log" ]; then
+    fail "copy differs, refusing to move the cluster (see $diff_log)"
+  fi
+  run sudo mv /data/postgres "$dest/original-$(date +%F)"
+else
+  echo "SKIP: /data/postgres is absent - the cluster has already been moved (see $dest)"
 fi
-run sudo mv /data/postgres "$dest/original-$(date +%F)"
 
 echo "== 4. Unsloth Studio / Studio container storage (verified empty on this host) =="
 for d in /data/unsloth /data/containers; do
@@ -95,7 +118,7 @@ echo "applied /data IS the spindle, and a reverted config unmounts /data *and*"
 echo "starts postgresql.service, whose preStart runs initdb into the empty"
 echo "tmpfiles-created /data/postgres/18 (postgresql.nix:768-778):"
 echo "  sudo systemctl stop postgresql.service 2>/dev/null || true"
-echo "  sudo systemctl stop beesd@hdd.service       # it keeps /data busy"
+echo "  sudo systemctl stop beesd@hdd.service 2>/dev/null || true   # it keeps /data busy"
 echo "  # close any Steam/Lutris session whose cwd is under /data first"
 echo "  sudo umount /data"
 echo "  sudo mkdir -p /data/postgres"
