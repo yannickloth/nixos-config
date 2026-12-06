@@ -26,44 +26,50 @@
 # entrypoint, BUILD.json and engine-component.json — ready to be copied
 # into the shape component folder.
 
-{ lib
-, stdenv
-, pkgs
-, cudaPackages
-, cmake
-, fetchFromGitHub
-, cudaArch ? "86"
-, shape ? null
-, strataSrc ? fetchFromGitHub {
+{
+  lib,
+  stdenv,
+  pkgs,
+  cudaPackages,
+  cmake,
+  fetchFromGitHub,
+  cudaArch ? "86",
+  shape ? null,
+  strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
     rev = "v0.2.28";
     hash = "sha256-0X94bRnm2u/CIrDXGJoCuWJQqWCAlrHiUMyR97yHFgI=";
-  }
-, engineVersion ? "0.1.75"
-, isCachyOS ? false
-, }:
+  },
+  engineVersion ? "0.1.75",
+  isCachyOS ? false,
+}:
 let
   # Shape validation — lib.assertMsg throws on failure and returns a value.
-  _check1 = lib.assertMsg (shape != null)
-    "shape_engine.nix: 'shape' must be set";
-  _check2 = lib.assertMsg (
-    builtins.match "^[a-z][a-z0-9_]{1,21}[a-z0-9]$" shape != null
-  ) "shape_engine.nix: shape must be a valid geometry name (lowercase, digits, underscore, like q4_lite): ${shape}";
+  _check1 = lib.assertMsg (shape != null) "shape_engine.nix: 'shape' must be set";
+  _check2 =
+    lib.assertMsg (builtins.match "^[a-z][a-z0-9_]{1,21}[a-z0-9]$" shape != null)
+      "shape_engine.nix: shape must be a valid geometry name (lowercase, digits, underscore, like q4_lite): ${shape}";
+
+  # Nix is lazy: a `let` binding that nothing evaluates never runs, so the two
+  # asserts above throw *nothing* - a bad `shape` reaches the build with no
+  # message. They are forced here, in an attribute stdenv.mkDerivation always
+  # evaluates (version), which is what makes them guards at all.
+  checksForced = builtins.seq [ _check1 _check2 ] true;
 
   # --- Naming conventions from upstream shape_engine.py ---
   componentId =
-    if shape == "inkling2" then "strata-inkling"
-    else "strata-${builtins.replaceStrings ["_"] ["-"] shape}";
-  entrypoint =
-    if shape == "inkling2" then "strata-inkling"
-    else "strata";
+    if shape == "inkling2" then
+      "strata-inkling"
+    else
+      "strata-${builtins.replaceStrings [ "_" ] [ "-" ] shape}";
+  entrypoint = if shape == "inkling2" then "strata-inkling" else "strata";
   hasCustomReader = shape == "inkling2";
 
   # Shape engine binary: same CUDA build as engine.nix, plus -DSTRATA_GEOMETRY.
   engineBin = stdenv.mkDerivation {
     pname = "strata-engine-${shape}";
-    version = "${engineVersion}-${shape}";
+    version = if checksForced then "${engineVersion}-${shape}" else throw "unreachable";
     src = strataSrc;
     sourceRoot = "source/engine";
 
@@ -120,68 +126,74 @@ let
 
   # The component folder: entrypoint + BUILD.json + manifest.
   # This is the same layout upstream's package_engine.py --shape produces.
-  shapeComponent = pkgs.runCommand "strata-shape-${shape}-${engineVersion}"
-    {
-      nativeBuildInputs = [ pkgs.python3 pkgs.coreutils ];
-      buildInputs = [ engineBin ];
-    } ''
-    dest=$out/${componentDirName}
-    mkdir -p $dest
+  shapeComponent =
+    pkgs.runCommand "strata-shape-${shape}-${engineVersion}"
+      {
+        nativeBuildInputs = [
+          pkgs.python3
+          pkgs.coreutils
+        ];
+        buildInputs = [ engineBin ];
+      }
+      ''
+            dest=$out/${componentDirName}
+            mkdir -p $dest
 
-    # Copy entrypoint (no wrapper: shape engines don't need configPatch).
-    cp "${engineBin}/bin/${entrypoint}" "$dest/${entrypoint}"
-    chmod 755 "$dest/${entrypoint}"
+            # Copy entrypoint (no wrapper: shape engines don't need configPatch).
+            cp "${engineBin}/bin/${entrypoint}" "$dest/${entrypoint}"
+            chmod 755 "$dest/${entrypoint}"
 
-    # BUILD.json — shape engines have a "shape" field; custom readers
-    # (inkling2) embed their reader so no vision_archs needed.
-    python3 - "$dest" "${engineVersion}" "${shape}" "${cudaArch}" "${componentId}" "${lib.boolToString hasCustomReader}" <<'BUILDJSON'
-import json, sys
-dest, version, shape, arch, comp_id, custom_reader = sys.argv[1:]
-meta = {
-    "version": version,
-    "source": "nix",
-    "archs": arch,
-    "portable": True,
-    "lib_dirs": [],
-    "shape": shape,
-}
-if custom_reader != "true":
-    meta["vision_archs"] = arch
-with open(dest + "/BUILD.json", "w", encoding="utf-8") as f:
-    json.dump(meta, f, indent=1)
-BUILDJSON
+            # BUILD.json — shape engines have a "shape" field; custom readers
+            # (inkling2) embed their reader so no vision_archs needed.
+            python3 - "$dest" "${engineVersion}" "${shape}" "${cudaArch}" "${componentId}" "${lib.boolToString hasCustomReader}" <<'BUILDJSON'
+        import json, sys
+        dest, version, shape, arch, comp_id, custom_reader = sys.argv[1:]
+        meta = {
+            "version": version,
+            "source": "nix",
+            "archs": arch,
+            "portable": True,
+            "lib_dirs": [],
+            "shape": shape,
+        }
+        if custom_reader != "true":
+            meta["vision_archs"] = arch
+        with open(dest + "/BUILD.json", "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=1)
+        BUILDJSON
 
-    # Manifest — schema 2 with "shape" field and shape-specific id/name.
-    python3 - "$dest" "${componentId}" "${engineVersion}" "${shape}" "${cudaArch}" "${entrypoint}" <<'MANIFEST'
-import hashlib, json, os, sys
-dest, comp_id, version, shape, arch, entry = sys.argv[1:]
-files = []
-for name in sorted(os.listdir(dest)):
-    path = os.path.join(dest, name)
-    if name == "engine-component.json" or not os.path.isfile(path):
-        continue
-    with open(path, "rb") as f:
-        data = f.read()
-    files.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
-manifest = {
-    "schema_version": 2,
-    "id": comp_id,
-    "name": comp_id,
-    "version": version,
-    "platform": "linux-x86_64",
-    "backend": "cuda",
-    "archs": ["sm_" + arch, "compute_" + arch],
-    "shape": shape,
-    "min_driver": {"nvidia": "575.51"},
-    "build_id": "nix-" + version + "-cuda12",
-    "entrypoint": entry,
-    "files": files,
-    "signature": None,
-}
-with open(os.path.join(dest, "engine-component.json"), "w", encoding="utf-8") as f:
-    json.dump(manifest, f, indent=1)
-    f.write("\n")
-MANIFEST
-'';
+            # Manifest — schema 2 with "shape" field and shape-specific id/name.
+            python3 - "$dest" "${componentId}" "${engineVersion}" "${shape}" "${cudaArch}" "${entrypoint}" <<'MANIFEST'
+        import hashlib, json, os, sys
+        dest, comp_id, version, shape, arch, entry = sys.argv[1:]
+        files = []
+        for name in sorted(os.listdir(dest)):
+            path = os.path.join(dest, name)
+            if name == "engine-component.json" or not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                data = f.read()
+            files.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
+        manifest = {
+            "schema_version": 2,
+            "id": comp_id,
+            "name": comp_id,
+            "version": version,
+            "platform": "linux-x86_64",
+            "backend": "cuda",
+            "archs": ["sm_" + arch, "compute_" + arch],
+            "shape": shape,
+            "min_driver": {"nvidia": "575.51"},
+            "build_id": "nix-" + version + "-cuda12",
+            "entrypoint": entry,
+            "files": files,
+            "signature": None,
+        }
+        with open(os.path.join(dest, "engine-component.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=1)
+            f.write("\n")
+        MANIFEST
+      '';
 
-in shapeComponent
+in
+shapeComponent

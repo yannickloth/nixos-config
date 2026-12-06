@@ -20,11 +20,70 @@
 # its own — one source, no mkForce arms race.
 { config, lib, ... }:
 
+let
+  # The service directories follow the users who actually configured the service:
+  # the paths are per-user options in the home-manager module
+  # (users/nicky/nicky-hm.nix:343-344 sets unsloth-studio.dataDir and
+  # .podmanStorageRoot), so gating the rules on ONE user's flag is a coupling - a
+  # second account that enables Studio (users/aeiuno/aeiuno-hm.nix invites exactly
+  # that) would get a missing graphroot, and podman fails every command when its
+  # storage.conf path is absent. So every user's own settings produce their own
+  # directory, with their own ownership. Only /data paths are in scope here - the
+  # defaults of these options are inside $HOME, and the home tree is not this
+  # module's business.
+  #
+  # Rules are (path, line) records, not strings: the host-managed opt-out and the
+  # uniqueness assertion below both need the path, and reading it back out of
+  # generated tmpfiles text would mean parsing my own output.
+  studioUsers = lib.filterAttrs (_: uc: uc.enable or false) (
+    lib.mapAttrs (_: u: u.unsloth-studio or { }) config.home-manager.users
+  );
+  onData = p: p != null && lib.strings.hasPrefix "/data/" p;
+  allDataDirRules = [
+    {
+      path = "/data";
+      line = "d /data 0755 root root -"; # root-FS dir on hosts with no second volume; mount point on the others
+    }
+  ]
+  ++ lib.optionals config.services.postgresql.enable [
+    {
+      path = "/data/postgres";
+      line = "d /data/postgres 0750 postgres postgres -"; # PostgreSQL 18 cluster
+    }
+  ]
+  ++ lib.concatMap (
+    u:
+    let
+      uc = config.home-manager.users.${u}.unsloth-studio;
+    in
+    lib.optionals (onData uc.dataDir) [
+      {
+        path = uc.dataDir;
+        line = "d ${uc.dataDir} 0700 ${u} ${u} -"; # Studio model data (HF cache, host drop)
+      }
+    ]
+    ++ lib.optionals (onData uc.podmanStorageRoot) [
+      {
+        path = uc.podmanStorageRoot;
+        # Studio's container backend: the graphroot its own storage.conf points
+        # at (unsloth-studio.podmanStorageRoot). Not the system podman storage,
+        # which stays at the default /var/lib/containers/storage.
+        line = "d ${uc.podmanStorageRoot} 0755 ${u} ${u} -";
+      }
+    ]
+  ) (lib.attrNames studioUsers);
+  # The host-managed opt-out: see the comment on the rules below.
+  dataDirRules = lib.filter (
+    r: !(lib.lists.elem r.path config.roles.family-host.hostManagedDataDirs)
+  ) allDataDirRules;
+in
+
 {
   imports = [
     # Roles / base policy.
     ../roles/base.nix
     ../roles/bees.nix
+    ../roles/data-dir-ownership.nix
     ../roles/fonts.nix
     ../roles/i18n/fr_BE.nix
     ../roles/nix-gc.nix
@@ -195,49 +254,39 @@
   # server-nike and desktop-leto. On the hosts without a second drive
   # (laptop-xps) these rules create /data itself as a plain root-disk directory,
   # so their data is not encrypted at rest; tmpfiles creates the leading dir as
-  # root and the subdirs below as the appropriate user. "d" only creates what is
-  # missing, so server-nike's own stricter modes (2770 for the sync/containers
-  # dirs, set by its host unit) are never overwritten.
+  # root and the subdirs below as the appropriate user.
+  #
+  # What these rules do to a directory that ALREADY exists, because it decided a
+  # bug: the `d` type adjusts mode and ownership when they are specified - pinned
+  # tmpfiles.d(5), read on this host from
+  # /run/current-system/sw/share/man/man5/tmpfiles.d.5.gz:207: "Create a directory.
+  # The mode and ownership will be adjusted if specified." And
+  # systemd-tmpfiles-setup.service is ordered After=local-fs.target (measured from
+  # /etc/systemd/system/systemd-tmpfiles-setup.service), i.e. after every unit
+  # inside the mount chain, so these rules are the LAST writer of a /data dir's
+  # mode. A host that manages such a dir itself lists it in
+  # roles.family-host.hostManagedDataDirs (roles/data-dir-ownership.nix) and gets
+  # no rule for it: server-nike sets 2770 setgid group-write on /data/unsloth and
+  # /data/containers/nicky in hosts/server-nike/server-nike.nix:154-164 - the
+  # Studio-external share and Studio's podman storage. The text here used to claim
+  # "d only creates what is missing, so server-nike's stricter modes are never
+  # overwritten", the opposite of what tmpfiles does: it reset server-nike's dirs
+  # to 0700/0755 nicky:nicky on every activation.
   #
   # Each service directory is created only when the service that uses it is on.
   # This matters beyond tidiness: on a host whose /data is the game volume
   # (desktop-leto), an unconditional rule would create the PostgreSQL cluster
   # directory *on that volume*, and postgres would use it; the same rules litter
   # every host with directories nothing consumes.
-  systemd.tmpfiles.rules =
-    let
-      # The service directories follow the users who actually configured the
-      # service: the paths are per-user options in the home-manager module
-      # (users/nicky/nicky-hm.nix:343-344 sets unsloth-studio.dataDir and
-      # .podmanStorageRoot), so gating the rules on ONE user's flag is a coupling -
-      # a second account that enables Studio (users/aeiuno/aeiuno-hm.nix invites
-      # exactly that) would get a missing graphroot, and podman fails every command
-      # when its storage.conf path is absent. So every user's own settings produce
-      # their own directory, with their own ownership. Only /data paths are in
-      # scope here - the defaults of these options are inside $HOME, and the home
-      # tree is not this module's business.
-      studioUsers = lib.filterAttrs (_: uc: uc.enable or false) (
-        lib.mapAttrs (_: u: u.unsloth-studio or { }) config.home-manager.users
-      );
-      onData = p: p != null && lib.strings.hasPrefix "/data/" p;
-    in
-    [
-      "d /data 0755 root root -" # root-FS dir on hosts with no second volume; mount point on the others
-    ]
-    ++ lib.optionals config.services.postgresql.enable [
-      "d /data/postgres 0750 postgres postgres -" # PostgreSQL 18 cluster
-    ]
-    ++ lib.concatMap (
-      u:
-      let
-        uc = config.home-manager.users.${u}.unsloth-studio;
-      in
-      lib.optionals (onData uc.dataDir) [ "d ${uc.dataDir} 0700 ${u} ${u} -" ] # Studio model data (HF cache, host drop)
-      ++ lib.optionals (onData uc.podmanStorageRoot) [
-        # Studio's container backend: the graphroot its own storage.conf points
-        # at (unsloth-studio.podmanStorageRoot). This is not the system podman
-        # storage, which stays at the default /var/lib/containers/storage.
-        "d ${uc.podmanStorageRoot} 0755 ${u} ${u} -"
-      ]
-    ) (lib.attrNames studioUsers);
+  systemd.tmpfiles.rules = map (r: r.line) dataDirRules;
+
+  assertions = [
+    {
+      # Two accounts enabling Studio on the same dataDir emit two `d` lines for one
+      # path, and tmpfiles applies them in order: the last owner wins silently and
+      # the other account's Studio runs against a dir owned by someone else.
+      assertion = (map (r: r.path) dataDirRules) == (lib.lists.unique (map (r: r.path) dataDirRules));
+      message = "environments/family-host.nix: two users' unsloth-studio.dataDir / podmanStorageRoot resolve to the same /data path, so two tmpfiles rules claim one directory and the last owner wins. Give each account its own dataDir and podmanStorageRoot.";
+    }
+  ];
 }

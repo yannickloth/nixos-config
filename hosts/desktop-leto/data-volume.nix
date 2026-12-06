@@ -28,7 +28,7 @@
 #
 # A Proton prefix must never live on a *shared* directory — see games/steam.nix
 # and the per-account layout in desktop-leto.nix.
-{ ... }:
+_:
 let
   # The one place this UUID is written. systemd-cryptsetup names the mapper
   # `luks-<LUKS header UUID>` (the crypttab entry is generated from the device

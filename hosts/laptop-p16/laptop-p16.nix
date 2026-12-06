@@ -10,7 +10,7 @@ with lib;
   # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix:33-43), so a weekly
   # scrub service would pull its mount - a LUKS unlock and a disk spin-up - and
   # nixpkgs cancels a scrub on every suspend
-  # (tasks/filesystems/btrfs.nix:184-187, 201-203): a 465 GiB scrub on a machine
+  # (tasks/filesystems/btrfs.nix:183-186, 201-203): a 465 GiB scrub on a machine
   # that suspends starts over every week and finishes never. Accept that, and
   # watch this spindle with smartctl.
   # roles.btrfs.autoScrub.extraFileSystems = [ "/data" ]; is the switch if you

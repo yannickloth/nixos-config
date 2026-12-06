@@ -12,8 +12,6 @@ with lib;
     # (see the file header for why).
     ../../hardware/nvidia_ampere.nix
 
-
-
     # Shared family-host module set (IVP, see environments/family-host.nix):
     # the same chassis-independent family policy the portables get via
     # family-laptop.nix — roles, KDE Plasma desktop stack, family services
@@ -22,6 +20,13 @@ with lib;
     # so it is a family host, not a bare server; keeping this shared instead
     # of hand-picking modules stops the drift from laptop-p16.
     ../../environments/family-host.nix
+
+    # The mount-point guarantee for this host's /data (roles/data-volume.nix):
+    # ./hardware-configuration.nix declares the LUKS /data btrfs mount with no
+    # `nofail`, and nixpkgs creates no mount-point directory - tmpfiles runs
+    # After=local-fs.target, too late for the mount unit. The directory exists
+    # today, so this is a latent first-boot emergency mode, not a live break.
+    ../../roles/data-volume.nix
 
     # Host delta (like laptop-xps and desktop-leto): sddm.wayland = false for
     # the NVIDIA open driver — kwin_wayland spins on open NVIDIA KMS/drm-mode
@@ -164,10 +169,29 @@ with lib;
     '';
   };
 
+  # The fleet tmpfiles rules must not touch the two dirs this unit owns.
+  # systemd-tmpfiles' `d` type adjusts mode and ownership of existing directories
+  # (tmpfiles.d(5), "Create a directory. The mode and ownership will be adjusted if
+  # specified") and systemd-tmpfiles-setup.service runs After=local-fs.target, so
+  # its rules are the last writer - without this opt-out they reset these dirs from
+  # 2770 setgid group-write to 0700/0755 nicky:nicky at every activation, which is
+  # Studio's group share and its podman storage. See environments/family-host.nix
+  # and roles/data-dir-ownership.nix.
+  roles.family-host.hostManagedDataDirs = [
+    "/data/containers/nicky"
+    "/data/unsloth"
+  ];
+
+  # The /data directory itself, before its mount unit (see the import comment).
+  roles.data-volume.mountPoints = [ "/data" ];
+
   # One-time migration: if the legacy /sync symlink is still there, swap it for
   # the mount point dir (the bind mount itself is handled by the unit above).
   system.activationScripts.syncthing-nike-data = {
-    deps = [ "users" "groups" ];
+    deps = [
+      "users"
+      "groups"
+    ];
     text = ''
       if [ -L /sync ]; then
         rm /sync
@@ -226,8 +250,9 @@ with lib;
   # fixed pool is parked RAM that normal allocations cannot use, and Unsloth
   # Studio runs beside Strata on this host. laptop-p16 sets the same pool in its
   # own host file.
-  boot.kernel.sysctl."vm.nr_hugepages" =
-    lib.mkIf (config.home-manager.users.nicky.strata.enable or false) 24576;
+  boot.kernel.sysctl."vm.nr_hugepages" = lib.mkIf (config.home-manager.users.nicky.strata.enable
+    or false
+  ) 24576;
 
   # Strata's expert arena uses MAP_HUGETLB|MAP_HUGE_2MB; that needs both the
   # global hugepage pool (boot.kernel.sysctl) and an unlimited locked-memory
@@ -236,18 +261,22 @@ with lib;
   # - systemd's system-wide default also raises the limit for the user manager
   #   and all user units (including the strata service and any systemd-run
   #   scopes), which PAM alone does not reach on a graphical session.
-  security.pam.loginLimits = [{
-    domain = "nicky";
-    item = "memlock";
-    type = "-";
-    value = "unlimited";
-  }];
-  security.pam.services.gdm.limits = [{
-    domain = "nicky";
-    item = "memlock";
-    type = "-";
-    value = "unlimited";
-  }];
+  security.pam.loginLimits = [
+    {
+      domain = "nicky";
+      item = "memlock";
+      type = "-";
+      value = "unlimited";
+    }
+  ];
+  security.pam.services.gdm.limits = [
+    {
+      domain = "nicky";
+      item = "memlock";
+      type = "-";
+      value = "unlimited";
+    }
+  ];
   # systemd's defaults raise the limit for the system manager (and thus the
   # user@.service) and for the user manager, which PAM alone does not reach on
   # a graphical session. nixos-26.05 has systemd.settings.Manager for the
@@ -284,9 +313,13 @@ with lib;
     tcp dport 5000 ip saddr 192.168.178.0/24 accept # nix-serve (local LAN)
     tcp dport 6768 ip saddr 100.64.0.0/10 accept  # orca runtime server (Tailscale)
   ''
-    + (import ../../lib).privateNetRules {
-      tcp = [ "8080" "8888" "4000" ];  # strata + unsloth studio + litellm proxy
-    };
+  + (import ../../lib).privateNetRules {
+    tcp = [
+      "8080"
+      "8888"
+      "4000"
+    ]; # strata + unsloth studio + litellm proxy
+  };
 
   # LiteLLM proxy: the rank gateway all hosts' opencode/pi point at (see
   # services/litellm-proxy.nix for the config and docs/litellm-proxy-design.md

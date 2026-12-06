@@ -79,7 +79,10 @@ chk  "data.mount active, unit-managed for this volume" "systemctl is-active -q d
 # materialised on D-Bus with LoadState=not-found and ExecMainStatus=0, so the
 # status alone would PASS on a missing unit: ExecMainPID must be non-zero too
 # (the real run on this host: ExecMainPID 278198).
-chk  "data-mountpoint ran"   "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ]"
+# ExecMainStatus is sticky across boots - it reports the last run of the unit, not
+# the state of the directory - so the check names the state the unit exists to
+# produce, not just its own exit code.
+chk  "data-mountpoint ran and /data is a 0755 directory" "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ] && [ -d /data ] && [ \"$(stat -c %a /data)\" = 755 ]"
 chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
 # The timer alone proves nothing: assert the command it fires at, target included
@@ -115,7 +118,7 @@ echo "    pre-change commits), so the tree you switch IS the reverted config; an
 echo "    after that activation, remount /data (sudo mount /data): activating a"
 echo "    config without the entry stops data.mount and mounts are never remade"
 echo "    by the next switch, because unchanged units are not restarted"
-echo "    (main.rs:1985-1996)."
+echo "    (main.rs:1296-1322: compare_units returns Equal and the match does nothing)."
 echo "      sudo systemctl stop postgresql.service 2>/dev/null || true"
 echo "      sudo systemctl stop beesd@hdd.service   # active+enabled: it keeps /data busy"
 echo "      # close any Steam/Lutris session with a cwd under /data first, then:"

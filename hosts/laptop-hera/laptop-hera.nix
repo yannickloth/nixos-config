@@ -20,6 +20,15 @@ with lib;
       };
     }
 
+    # The mount-point guarantee for this host's /data (roles/data-volume.nix):
+    # ./hardware-configuration.nix:80-85 declares the LUKS /data btrfs mount with no
+    # `nofail`, and nothing in nixpkgs creates the directory a mount needs -
+    # systemd-tmpfiles runs After=local-fs.target, i.e. too late. The directory
+    # exists on this machine today, so the failure is latent: a fresh install boots
+    # to emergency mode when the first /data mount has no directory. Same guarantee
+    # desktop-leto runs (ops/plans/2026-12-04-desktop-leto-data-volume.md).
+    ../../roles/data-volume.nix
+
     # laptop-hera-only modules.
     ../../apps/benchmark.nix
 
@@ -119,6 +128,9 @@ with lib;
       chmod 2770 /data/syncthing
     '';
   };
+
+  # The /data directory itself, before its mount unit (see the import comment).
+  roles.data-volume.mountPoints = [ "/data" ];
 
   # One-time migration: if the legacy /sync symlink is still there, swap it for
   # the mount point dir (the bind mount itself is handled by the unit above).

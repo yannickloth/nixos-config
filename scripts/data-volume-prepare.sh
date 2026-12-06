@@ -26,10 +26,18 @@ run() { echo "+ $*"; "$@"; }
 
 [ "$(hostname)" = "desktop-leto" ] || fail "not on desktop-leto ($(hostname))"
 
-echo "== 1. identity of the disk that is about to be mounted at /data =="
-lsblk -o NAME,SIZE,TYPE,FSTYPE,UUID /dev/sda
-echo "-- mapper (open it if this says it is missing) --"
-ls -l /dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf 2>/dev/null \
+echo "== 1. identity of the volume that is about to be mounted at /data =="
+# Read-only, and with NO sudo: every privileged step of this script sits after the
+# /data state check in step 2, so a re-run in the migrated state reports why it
+# refuses to run instead of stopping at a password prompt. The *disk* is derived
+# from the mapper in step 4, where sudo is already legitimate - unprivileged
+# `lsblk -no PKNAME` on a mapper is EMPTY (measured), so a device name cannot be
+# derived without root, and this script does not hardcode one.
+mapper=/dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf
+lsblk -o NAME,SIZE,TYPE,FSTYPE,UUID "$mapper" 2>/dev/null \
+  || echo "  $mapper is not open - step 1 cannot name the volume yet"
+echo "-- mapper (open it if the line above says it is missing) --"
+ls -l "$mapper" 2>/dev/null \
   || fail "no mapper: cryptsetup open /dev/sda1 luks-af4c506e-4f7f-411d-a678-6f8097104daf"
 
 echo "== 2. nothing may be mounted at /data today =="
@@ -41,7 +49,11 @@ if findmnt /data >/dev/null 2>&1; then
   fail "/data is already a mount point ($(findmnt -n -o SOURCE /data)) - do not stack a mount on it. If that is the luks-af4c506e mapper, stage 1 and the config are already applied: this script runs once, before the change, and has nothing to do now (see plan §5 for what comes next)"
 fi
 ls -la /data
-run sudo blkid /dev/sda1
+part=$(sudo lsblk -no PKNAME "$mapper" | head -1)   # dm -> partition (e.g. sda1)
+disk=$(sudo lsblk -no PKNAME "/dev/$part" | head -1)  # partition -> whole disk (e.g. sda)
+echo "-- volume partition: /dev/$part on /dev/$disk (derived from the mapper) --"
+run sudo blkid "/dev/$part"
+run sudo smartctl -H "/dev/$disk" || echo "  SMART self-assessment: see step notes"
 
 echo "== 3. postgres: stop it, copy the cluster, verify, move it out of the mount point =="
 if systemctl is-active postgresql.service >/dev/null 2>&1; then
@@ -128,7 +140,8 @@ echo "tmpfiles-created /data/postgres/18 (postgresql.nix:768-778):"
 echo "Preconditions, in this order: revert the WORKING TREE first (git checkout of"
 echo "the pre-change commits), so the tree you switch IS the reverted config; and"
 echo "after that activation /data stays unmounted - a config without the entry"
-echo "stops data.mount and unchanged units are never restarted (main.rs:1985-1996),"
+echo "stops data.mount, and a unit whose generated text is unchanged is never"
+echo "restarted (main.rs:1296-1322: compare_units returns Equal, the match does nothing),"
 echo "so coming forward again is the boot+reboot path, not a switch."
 echo "  sudo systemctl stop postgresql.service 2>/dev/null || true"
 echo "  sudo systemctl stop beesd@hdd.service 2>/dev/null || true   # it keeps /data busy"

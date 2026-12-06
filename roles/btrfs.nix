@@ -14,7 +14,7 @@
 # 2. Scrub: weekly auto-scrub to detect and correct silent bit rot.
 #    NixOS' built-in default for services.btrfs.autoScrub.fileSystems covers every
 #    btrfs mount point, deduplicated per device (pinned
-#    tasks/filesystems/btrfs.nix:130-146) - but it is a `mkDefault` (tier 1000), so
+#    tasks/filesystems/btrfs.nix:128-146) - but it is a `mkDefault` (tier 1000), so
 #    a plain assignment anywhere overrides it. Both generated
 #    hardware-configuration.nix files carry one: laptop-hera
 #    `services.btrfs.autoScrub.fileSystems = [ "/" ]` (:111-117, the value at :116)
@@ -37,11 +37,13 @@
 #    (laptop-p16's /data). Its scrub service carries RequiresMountsFor, so the
 #    weekly timer would force a LUKS unlock and a disk spin-up on a laptop, and
 #    nixpkgs gives every scrub service `conflicts = [ sleep.target ]` with an
-#    ExecStop that cancels the scrub (:184-187, :201-203) - so a 465 GiB scrub on
+#    ExecStop that cancels the scrub (:183-186, :201-203) - so a 465 GiB scrub on
 #    a machine that suspends starts over every week and finishes never. On those
 #    hosts the early-warning pair is smartctl plus the volume's own health checks.
-#    roles.btrfs.autoScrub.extraFileSystems is the escape hatch for a host that
-#    wants the scrub anyway.
+#    The two hatches, in the two directions: roles.btrfs.autoScrub.extraFileSystems
+#    adds a target the rule skips (accepting that the timer then pulls its mount),
+#    roles.btrfs.autoScrub.skipFileSystems drops a computed one (mkForce owns the
+#    list, so a host has no other in-tree way to shrink it).
 #
 #    So a layout with several subvolumes on one disk (e.g. /, /home, /nix) is
 #    scrubbed exactly once. We only enable the service, pick the schedule and fix
@@ -74,6 +76,21 @@ in
       type = types.str;
       default = "weekly";
       description = "Cron-style schedule for btrfs scrub.";
+    };
+    # The mirror of extraFileSystems: a computed target a host does not want.
+    # mkForce (tier 50) owns the whole list here, so a host cannot shrink it with
+    # a plain assignment or a mkForce of its own (that replaces the list and loses
+    # the per-device dedup this module computes). This option is the in-tree way.
+    autoScrub.skipFileSystems = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "/home" ];
+      description = ''
+        Mount points to drop from the computed scrub list, by the exact mount point
+        string as it appears in <option>fileSystems</option>. Use it for a
+        filesystem whose spindle must stay quiet (a scrub reads the whole device,
+        so it wakes the disk), where the automount rule above does not apply.
+      '';
     };
     autoScrub.extraFileSystems = mkOption {
       type = types.listOf types.str;
@@ -110,31 +127,36 @@ in
       # tasks/filesystems/btrfs.nix:128-146, `uniqueDeviceList`), reproduced here
       # because the mkForce below has to compute the list itself.
       fileSystems = mkForce (
-        unique (
-          map (e: e.mountPoint) (
-            foldl' (acc: e: if any (x: x.device == e.device) acc then acc else acc ++ [ e ]) [ ] (
-              mapAttrsToList
-                (mp: fs: {
-                  mountPoint = mp;
-                  device = fs.device;
-                })
-                (
-                  filterAttrs (
-                    _: fs: fs.fsType == "btrfs" && !(any (o: o == "x-systemd.automount") fs.options)
-                  ) config.fileSystems
-                )
+        # skipFileSystems applies to the finished list, so it can drop a computed
+        # target and an extraFileSystems one alike.
+        lib.filter (mp: !(builtins.elem mp cfg.autoScrub.skipFileSystems)) (
+          unique (
+            map (e: e.mountPoint) (
+              foldl' (acc: e: if any (x: x.device == e.device) acc then acc else acc ++ [ e ]) [ ] (
+                mapAttrsToList
+                  (mp: fs: {
+                    inherit (fs) device;
+                    mountPoint = mp;
+                  })
+                  (
+                    filterAttrs (
+                      _: fs: fs.fsType == "btrfs" && !(any (o: o == "x-systemd.automount") fs.options)
+                    ) config.fileSystems
+                  )
+              )
             )
+            ++ cfg.autoScrub.extraFileSystems
           )
-          ++ cfg.autoScrub.extraFileSystems
         )
       );
     };
 
-    # The generated btrfs-scrub-<fs> units carry no RequiresMountsFor (pinned
-    # tasks/filesystems/btrfs.nix:154-170 builds them from the escaped fs name
-    # only), so when a target is not mounted - the rollback state: a reverted
-    # activation stops data.mount, main.rs:1997-2004 - the weekly scrub service
-    # starts anyway and fails on an unmounted path. Order each scrub service
+    # The generated btrfs-scrub-<fs> units carry no RequiresMountsFor: nixpkgs
+    # builds the services from the escaped fs name only (pinned
+    # tasks/filesystems/btrfs.nix:172-207; the timers are :152-170). So when a
+    # target is not mounted - the rollback state: a reverted activation stops
+    # data.mount, main.rs:1997-2004 - the weekly scrub service starts anyway and
+    # fails on an unmounted path. Order each scrub service
     # behind its own mount point, with the name built exactly as nixpkgs builds
     # it: "btrfs-scrub-" + utils.escapeSystemdPath fs (so / -> btrfs-scrub--).
     systemd.services = mkIf cfg.autoScrub.enable (

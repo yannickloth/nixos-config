@@ -10,7 +10,7 @@
 # /etc/systemd/system/systemd-tmpfiles-setup.service, a symlink into the systemd
 # package - says `After=local-fs.target`, `Before=sysinit.target`,
 # `ExecStart=systemd-tmpfiles --create --remove --boot`. (The `tmpfiles.nix`
-# block at :252-261 is `systemd-tmpfiles-resetup`, the *switch-time* unit; it is
+# block at :253-261 is `systemd-tmpfiles-resetup`, the *switch-time* unit; it is
 # the same ordering, not the boot one.) So on a host whose secondary volume's
 # mount point does not exist yet, the mount fails on the first boot, and with no
 # `nofail` on the entry it takes the boot to emergency mode with it.
@@ -93,6 +93,17 @@ in
           lib.length (lib.unique (map utils.escapeSystemdPath cfg.mountPoints)) == lib.length cfg.mountPoints;
         message = "roles.data-volume.mountPoints: two entries produce the same unit name. With canonical paths this means the same mount point is listed twice, and systemd.services is built with listToAttrs - the last entry wins and the other preparer is silently lost.";
       }
+      {
+        # The unit-name shape the canonical test allows is not a *shell-safe* shape:
+        # systemd runs a Type=oneshot script through /bin/sh, and a "mount point"
+        # like `/data;reboot` passes a path-shape test and reaches the script
+        # verbatim. Measured with the pinned escapeSystemdPath: it escapes `;` and
+        # space for the UNIT NAME (to \x3b, \x20) and says nothing about the
+        # script. So the script escapes the argument, and this assertion keeps the
+        # option to characters no mount point needs: letters, digits, _ . - + @ /.
+        assertion = lib.all (mp: builtins.match "^[A-Za-z0-9_./+@-]+$" mp != null) cfg.mountPoints;
+        message = ''roles.data-volume.mountPoints: every entry must contain only letters, digits and the characters "_", ".", "-", "+", "@" and "/". A space, ";", "$", "&", "|", "(", a quote or a backtick makes the path a shell construct: systemd runs the preparer's Type=oneshot script through /bin/sh as root before local-fs.target. The script escapes its argument as well - this assertion is the belt, the escape is the braces.'';
+      }
     ];
 
     systemd.services = lib.listToAttrs (
@@ -111,9 +122,10 @@ in
           wantedBy = [ "local-fs.target" ];
           unitConfig.DefaultDependencies = false;
           serviceConfig.Type = "oneshot";
+          # escapeShellArg, not bare interpolation: see the charset assertion.
           script = ''
-            ${pkgs.coreutils}/bin/mkdir -p ${mp}
-            ${pkgs.coreutils}/bin/chmod 0755 ${mp}
+            ${pkgs.coreutils}/bin/mkdir -p ${lib.strings.escapeShellArg mp}
+            ${pkgs.coreutils}/bin/chmod 0755 ${lib.strings.escapeShellArg mp}
           '';
         }
       ) cfg.mountPoints
