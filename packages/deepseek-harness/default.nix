@@ -66,6 +66,7 @@ buildNpmPackage {
     cp ${./package-lock.json} package-lock.json
   '';
 
+  npmDepsHash = "sha256-UaOUviXC1B/m3Jg9YpEjgV23aGvSkG04LIm5d4keg9I=";
   makeCacheWritable = true;
   npmFlags = [ "--legacy-peer-deps" ];
 
