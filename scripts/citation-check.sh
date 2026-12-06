@@ -17,6 +17,10 @@
 #   tasks/filesystems/btrfs.nix  a nixpkgs module, by its path tail under $PIN_NIXPKGS
 #   nixos-generate-config.pl:NNN any file of a pin, by basename
 #   main.rs:NNNN-NNNN            the activation program's source, under $PIN_STC
+#   switch-to-configuration-ng/src/main.rs:NNNN
+#                                the same, named with the pin's store component as
+#                                the first path component (the pin's directory is
+#                                <hash>-<name>, so the tail carries a `-`, not a `/`)
 #   age.nix:NNN-NNN              the agenix module, under $PIN_AGENIX
 #   :NNN and :NNN                bare ranges, bound to the closest preceding filename
 #                                on the same line (the repo's "`file.nix`: at `:NNN`" form)
@@ -99,6 +103,24 @@ if [ -z "$pin" ] || [ -z "$stc" ] || [ -z "$agenix" ] \
   exit 2
 fi
 
+# A pin directory that is not the source tree it names (a typo, a wrong store
+# path, the repo itself) passes the directory test and silently empties every
+# pinned citation's only reading - the same success-over-nothing class, one
+# directory away. Each pin must contain a file that only its own tree has
+# (measured present in all three pins at this revision).
+[ -f "$pin/nixos/modules/tasks/filesystems.nix" ] || {
+  printf 'citation-check: PIN_NIXPKGS exists but has no nixos/modules/tasks/filesystems.nix - it is not the nixpkgs source tree it names.\n' >&2
+  exit 2
+}
+[ -f "$stc/src/main.rs" ] || {
+  printf 'citation-check: PIN_STC exists but has no src/main.rs - it is not the activation-program source it names.\n' >&2
+  exit 2
+}
+[ -f "$agenix/modules/age.nix" ] || {
+  printf 'citation-check: PIN_AGENIX exists but has no modules/age.nix - it is not the agenix source it names.\n' >&2
+  exit 2
+}
+
 # The file set both modes scan. Kept identical on host and CI: a citation in a tracked
 # file must be judged in both places, and binaries are not read in either.
 TEXT_EXT='nix md sh json toml yaml yml conf txt pl rs c h py'
@@ -117,6 +139,10 @@ else
   ext_re=$(printf '%s|' $TEXT_EXT); ext_re=${ext_re%|}
   tracked=$(find . -type f -regextype posix-extended \
     -regex ".*\.(${ext_re})" -print 2>/dev/null | sed 's|^\./||' || true)
+  if printf '%s\n' "${tracked:-}" | grep -q ' '; then
+    printf 'citation-check: the store-copy scan found a file name with a space; this scan splits on whitespace and would misparse it (the git-mode quoted-path guard is the same class).\n' >&2
+    exit 2
+  fi
 fi
 
 # `git ls-files` quotes a path that contains a space (`"a b.md"`), and this scan
@@ -145,6 +171,16 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
   repo_top=$(git ls-files | sed -n 's|^\([^/]*\)/.*$|\1|p' | sort -u)
 else
   repo_top=$(find . -type f -print 2>/dev/null | sed -n 's|^\./\([^/]*\)/.*$|\1|p' | sort -u)
+fi
+
+# A truncated enumeration is not a pass either: this repo scans around 270 tracked
+# text files, so a scan set below the declared floor of 100 means the enumeration
+# died quietly (a partial checkout, a regex that matches nothing), not that the repo
+# shrank.
+n_files=$(printf '%s\n' "${tracked:-}" | grep -c . || true)
+if [ "$n_files" -lt 100 ]; then
+  printf 'citation-check: the scan set covers only %s files, below the declared floor of 100 (this repo scans around 270) - a truncated enumeration is not a pass.\n' "$n_files" >&2
+  exit 2
 fi
 
 # One index of the pins, built once: resolving citations is the whole job here, and a
@@ -183,7 +219,7 @@ candidates=$(
       }
       {
         line = $0
-        gsub(/[*[\]<>]/, " ", line)
+        gsub(/[*[\]<>()]/, " ", line)
         # `file.nix:NNN - NNN` (a range written with spaces) is one citation. Written
         # with an explicit loop: gawk 5.4 inserted ":\1-\2" literally for a
         # backreference replacement, measured, so no backreference is used here.
@@ -257,7 +293,11 @@ candidates_for() {
       # basename-exact: the full relative path must line up.
       if [ -n "$pin_index" ]; then
         esc=$(printf '%s' "$name" | sed 's/[.[\*^$]/\\&/g')
-        printf '%s\n' "$pin_index" | grep -x -e "$pin/$name" -e ".*/$esc" 2>/dev/null || true
+        # `.*/-${esc}` is the store-component form: a name that starts with the
+        # pin's own name (`switch-to-configuration-ng/src/main.rs`) resolves
+        # against the pin's store directory `<hash>-<name>` - the bare tail needs
+        # a `/` before the name, but the store component carries a `-`.
+        printf '%s\n' "$pin_index" | grep -x -e "$pin/$name" -e ".*/$esc" -e ".*/-${esc}" 2>/dev/null || true
       fi
       ;;
     *)
@@ -334,7 +374,12 @@ fi
 n_off=$( [ -s "$off_file" ] && grep -c . "$off_file" || echo 0)
 n_ungr=$( [ -s "$ungr_file" ] && grep -c . "$ungr_file" || echo 0)
 
-printf 'citation-check: %s citations checked, %s offenders, %s unguarded (names no readable file backs); pins: nixpkgs=%s stc=%s agenix=%s\n' \
-  "$n_tot" "$n_off" "$n_ungr" "$pin" "$stc" "$agenix"
+if [ "$n_tot" -gt 0 ] && [ $((n_ungr * 100 / n_tot)) -gt 20 ]; then
+  printf 'citation-check: %s of %s candidates (%s%%) are unguarded; a green run that cannot judge most of its citations is not a pass - a pin is likely resolving to the wrong tree.\n' "$n_ungr" "$n_tot" "$((n_ungr * 100 / n_tot))" >&2
+  exit 2
+fi
+
+printf 'citation-check: %s citations checked in %s scanned files, %s offenders, %s unguarded (names no readable file backs); pins: nixpkgs=%s stc=%s agenix=%s\n' \
+  "$n_tot" "$n_files" "$n_off" "$n_ungr" "$pin" "$stc" "$agenix"
 [ "$n_off" = 0 ] || exit 1
 exit 0

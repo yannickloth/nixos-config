@@ -21,7 +21,12 @@
 # private key never leaves the .age files). Hosts without one let Syncthing
 # generate a fresh identity on first boot (hasSyncthingIdentity).
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 with lib;
 
@@ -34,45 +39,49 @@ let
   # The full device list for this host. The local node stays in the map: the
   # nixpkgs module resolves folder peers through settings.devices by name (self
   # included), and Syncthing itself ignores its own ID as a remote device.
-  devices =
-    mapAttrs (name: dev: { inherit name; inherit (dev) id; }) pool.devices;
+  devices = mapAttrs (name: dev: {
+    inherit name;
+    inherit (dev) id;
+  }) pool.devices;
 
   # Folders this host should sync: those whose share matrix includes self.
   # Each is shared with exactly the peers listed in the matrix.
-  folders =
-    mapAttrs
-      (label: f: {
-        inherit (f) id;
-        inherit label;
-        type = "sendreceive";
-        rescanIntervalS = 3600;
-        versioning = {
-          type = "staggered";
-          params.maxAge = "31536000"; # 1 year
-        };
-        path = "${cfg.dataDir}/${label}";
-        inherit (f) devices;
-      })
-      (helpers.selectFoldersForHost pool.folders selfName);
+  folders = mapAttrs (label: f: {
+    inherit (f) id;
+    inherit label;
+    type = "sendreceive";
+    rescanIntervalS = 3600;
+    versioning = {
+      type = "staggered";
+      params.maxAge = "31536000"; # 1 year
+    };
+    path = "${cfg.dataDir}/${label}";
+    inherit (f) devices;
+  }) (helpers.selectFoldersForHost pool.folders selfName);
 
   # Device groups for Syncthing's Web UI folder sharing interface. Folders
   # declare which groups they share with; Syncthing resolves each group to its
   # member devices at runtime.
-  groups =
-    mapAttrs
-      (name: members: {
-        inherit name;
-        devices = map (d: pool.devices.${d}.id) members;
-      })
-      pool.groups;
+  groups = mapAttrs (name: members: {
+    inherit name;
+    devices = map (d: pool.devices.${d}.id) members;
+  }) pool.groups;
 
   # Person folders synced on this host (used for the XDG subdirs and the
   # recursive ACL repair below).
   helpers = import ../../lib;
-  syncedPersonFolders = helpers.filterExistingFolders folders [ "yannick" "christine" "sven" "aaron" ];
+  syncedPersonFolders = helpers.filterExistingFolders folders [
+    "yannick"
+    "christine"
+    "sven"
+    "aaron"
+  ];
   # Stamp for the expensive recursive ACL repair: it only needs to run when the
   # folder set changes (or on a fresh install), not on every switch.
-  aclStamp = helpers.aclStamp syncedPersonFolders [ "sven" "aaron" ];
+  aclStamp = helpers.aclStamp syncedPersonFolders [
+    "sven"
+    "aaron"
+  ];
   # Full ACL (access + default) for the /sync root, shared between the
   # tmpfiles rule (boot) and the activation script (every switch, and the
   # full-tree repair below): the parents' group is rwx; the kids can list the
@@ -163,8 +172,14 @@ in
     # authenticated sync port on 22000 (TCP and UDP, LAN and tailnet), and
     # local discovery on UDP 21027 (LAN-only, broadcasts).
     networking.firewall = {
-      allowedTCPPorts = [ 8384 22000 ];
-      allowedUDPPorts = [ 22000 21027 ];
+      allowedTCPPorts = [
+        8384
+        22000
+      ];
+      allowedUDPPorts = [
+        22000
+        21027
+      ];
     };
 
     # --- Access control ---
@@ -176,7 +191,10 @@ in
     # them, so they can cd into them but never list or read their contents.
     # The web UI needs the shared GUI password, which is provisioned by
     # services/secrets.nix from secrets/.
-    users.groups.syncthing.members = [ "nicky" "aeiuno" ];
+    users.groups.syncthing.members = [
+      "nicky"
+      "aeiuno"
+    ];
 
     # NOTE: the firewall ports live in the `networking.firewall` block next to
     # the services.syncthing settings above (GUI 8384 on LAN/Wi-Fi + tailnet,
@@ -232,7 +250,12 @@ in
     # for the kids on their own folders. Idempotent.
     system.activationScripts.syncthing-acl = stringAfter [ "users" "groups" "syncthing-data-dir" ] ''
       ACL_STAMP="${aclStamp}"
-      if [ -d /sync ]; then
+      # Round 21: a mount test, not a directory test. In the exit-4 state (a
+      # switch with the volume unmounted) /sync exists as the root-FS placeholder,
+      # and a directory test would build the whole 2770 + ACL tree on the root
+      # filesystem - a contamination writer the preparer-scope text never named.
+      # The idiom is packages/strata/home.nix:404's.
+      if ${pkgs.util-linux}/bin/mountpoint -q /sync; then
         # The root's full ACL (access + default, see syncRootAcl) on every
         # switch: self-heals if anything clobbers it between switches.
         ${pkgs.acl}/bin/setfacl -m ${syncRootAcl} /sync 2>/dev/null || true
@@ -328,12 +351,18 @@ in
           # their own folder only (named + default ACL, so new synced content
           # stays writable by them). Adults reach their folders through the
           # group, so they need no per-user ACL.
-          ${concatMapStringsSep "\n" (d: ''
-            ${pkgs.acl}/bin/setfacl -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-            ${pkgs.acl}/bin/setfacl -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-            ${pkgs.acl}/bin/setfacl -R -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-            ${pkgs.acl}/bin/setfacl -R -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-          '') [ "sven" "aaron" ]}
+          ${concatMapStringsSep "\n"
+            (d: ''
+              ${pkgs.acl}/bin/setfacl -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+              ${pkgs.acl}/bin/setfacl -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+              ${pkgs.acl}/bin/setfacl -R -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+              ${pkgs.acl}/bin/setfacl -R -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+            '')
+            [
+              "sven"
+              "aaron"
+            ]
+          }
 
           # Roms: rX for the kids — the strip above removed what the
           # per-switch pass set earlier in this script.
@@ -359,7 +388,10 @@ in
     # the home-manager-<user> boot services, which is what users/common-hm.nix
     # linkSyncDir relies on. tmpfiles still enforces ownership/ACLs at boot.
     system.activationScripts.syncthing-data-dir = {
-      deps = [ "groups" "users" ];
+      deps = [
+        "groups"
+        "users"
+      ];
       text = ''
         mkdir -p /sync
         chmod 2770 /sync

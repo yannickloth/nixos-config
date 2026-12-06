@@ -180,9 +180,9 @@ with lib;
   # opt-out they reset these dirs from 2770 setgid group-write to 0700/0755
   # nicky:nicky on every boot and every activation, which is Studio's group share
   # and its podman storage. The other writer the fleet must not let run last on a
-  # covered mount point is the mount-point preparer's chmod - guarded by
-  # `mountpoint -q` since round 20. See environments/family-host.nix and
-  # roles/data-dir-ownership.nix.
+  # covered mount point is the mount-point preparer - its mode write is
+  # creation-scoped since round 21 (it writes only the directory it creates).
+  # See environments/family-host.nix and roles/data-dir-ownership.nix.
   roles.family-host.hostManagedDataDirs = [
     "/data/containers/nicky"
     "/data/unsloth"

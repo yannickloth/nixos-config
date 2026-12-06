@@ -17,7 +17,11 @@
 # That script is host-agnostic in this mode: it only generates the key and adds
 # it to a LUKS keyslot, which is exactly what NixOS cannot do declaratively.
 # The passphrase slot stays valid as the recovery path, and must stay.
-_: {
+{ lib, ... }:
+let
+  luksUuid = "bfece090-af9c-4962-89e9-061d799cf864";
+in
+{
   imports = [ ../../roles/data-volume.nix ];
 
   # The mount-point preparer (`data-mountpoint`) is on this host too, and the automount
@@ -38,8 +42,19 @@ _: {
   # systemd-cryptsetup-generator reads /etc/crypttab at boot; the identifier is
   # the mapper name CachyOS already uses, so both installs see the same device
   # name. `nofail` keeps a lost key from blocking the boot.
+  assertions = [
+    {
+      # The same LUKS UUID is hardcoded in the CachyOS-side script, which
+      # self-selects on /etc/NIXOS and so can never read this module: a drift
+      # between the two spellings would silently unlock the wrong container or
+      # enroll a keyfile for the wrong one. The assertion is the lockstep.
+      assertion = lib.strings.hasInfix luksUuid (lib.readFile ./cachyos/automount-data.sh);
+      message = "hosts/laptop-p16: the LUKS UUID in environment.etc.crypttab and the luks_uuid constant in hosts/laptop-p16/cachyos/automount-data.sh must be identical - they are two spellings of the same container.";
+    }
+  ];
+
   environment.etc."crypttab".text = ''
-    luks-bfece090-af9c-4962-89e9-061d799cf864 UUID=bfece090-af9c-4962-89e9-061d799cf864 /etc/luks/data.key luks,discard,nofail
+    luks-${luksUuid} UUID=${luksUuid} /etc/luks/data.key luks,discard,nofail
   '';
 
   # By filesystem UUID rather than by mapper path: the mapper only exists after

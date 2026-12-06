@@ -86,16 +86,24 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    the subvolume exists.
 4. **Mount-point preparer** (`data-mountpoint`, the unit `roles/data-volume.nix` generates; a
    host file only enables it, with `roles.data-volume.mountPoints = [ "/data" ]`):
-   oneshot, `After=local-fs-pre.target`, `Before=local-fs.target data.mount`,
-   `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart = mkdir -p /data`
-   **and** `chmod 0755 /data` - guarded by `mountpoint -q` since round 20
-   (`roles/data-volume.nix:330-335`, the unit's `script`; the `chmod` is line 333). That range moved twice under this change - it was 112-115 (a comment),
+   oneshot, `After=local-fs-pre.target systemd-remount-fs.service` (plus the
+   parent's mount unit when the entry is nested under another prepared mount),
+    `Before=local-fs.target data.mount data.automount
+   systemd-tmpfiles-setup.service systemd-tmpfiles-resetup.service`,
+   `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart` removes a
+   legacy mount-point symlink and then `mkdir -p /data` **and** `chmod 0755 /data`
+   - creation-scoped since round 21 (the unit writes only the mode of the
+   directory it creates; a mounted volume root or an unmounted placeholder
+   belongs to its own writers). The script's citation
+   (`roles/data-volume.nix:446-454`, the unit's `script`; the `chmod` is line 452),
+   re-measured in this commit. That range moved twice under this change - it was 112-115 (a comment),
    then 142-145 (the script), then a five-line comment insertion pushed it to 147-150, and the
    round-18 assertions pushed it here. **Re-measure every citation of a file you insert lines
    into**: a length check passes a range that shifted by five inside a 200-line file.
-   That `chmod` runs at every boot and activation, so the volume root's mode is a
-   declared value, not a local choice: an admin who chmods `/data` has it reset at the
-   next boot (the per-directory modes are tmpfiles rules, same story).
+   That `chmod` is creation-scoped since round 21: the unit owns the mode 0755 of
+   the directory it creates, and of nothing else - a mounted volume root (or the
+   unmounted placeholder) belongs to its own writers, so an admin who chmods
+   `/data` keeps it. The per-directory modes are tmpfiles rules, same story.
    Without it the first boot fails the mount and, with no `nofail`, lands in
    emergency mode.
 5. **Required, not optional:** `defaults`, no `nofail`/`noauto`/`x-systemd.automount`/
@@ -383,9 +391,9 @@ blind auditor brief cannot leak its own previous findings into the next round.
   measured by eval) - so a fresh install where the mount-point directory does not
   exist yet fails the mount and takes the boot to emergency mode. Each host now
   imports the module with `roles.data-volume.mountPoints = [ "/data" ];`; evaluated:
-  `data-mountpoint` exists on desktop-leto, laptop-hera and server-nike and on
-  neither laptop-p16 nor laptop-xps, scrub lists unchanged, `warnings []` on all
-  five. **What is left is the rebuild, not the config**: the two hosts apply this at
+  `data-mountpoint` exists on all four hosts that mount `/data` (desktop-leto,
+  laptop-hera, laptop-p16 and server-nike) and on no host that does not
+  (laptop-xps), scrub lists unchanged, `warnings []` on all five. **What is left is the rebuild, not the config**: the two hosts apply this at
   their next `nixos-rebuild`, and a rebuild of a laptop is the operator's call.
 
 - **`users/flake.nix` cannot be evaluated from outside its own root.** It imports
@@ -423,9 +431,9 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 - **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
   would collapse the three boot prompts to one. laptop-p16 already runs the keyfile
-  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:41-43`, the `environment.etc."crypttab"`
+  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:56-58`, the `environment.etc."crypttab"`
 text; 22-27 at round 18, 31-36 after the preparer block, 41-43 after the round-20
-scope comment - each insertion re-measured).
+scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measured).
 
 - **`/data` is deliberately unscrubbed on laptop-p16.** The computed scrub rule in
   `roles/btrfs.nix` skips `x-systemd.automount` mounts. There the weekly timer would
@@ -475,8 +483,10 @@ scope comment - each insertion re-measured).
 
 - **`litellm-db-password` is decryptable by every host.** `secrets.nix:145` gives the (line 137 at `5652d1a`; the round-18 comment grew the file to 160 lines)
   key to `user-nicky ++ hosts`, while **server-nike and laptop-p16** consume it (measured at
-  `hosts/laptop-p16/laptop-p16.nix:223` is `services.litellm-proxy.enable = true;`
-  (222 at `5652d1a`; the round-19 comment above it shifted the line), the module import is `:49`, and laptop-p16's eval mounts `/run/agenix/litellm-db-password`);
+  `hosts/laptop-p16/laptop-p16.nix:224` is `services.litellm-proxy.enable = true;`
+  (222 at `5652d1a`; the round-19 comment above it shifted the line, and the
+  round-21 scrub-comment edit shifted it once more), the module import is `:51`,
+  and laptop-p16's eval mounts `/run/agenix/litellm-db-password`);
   the mount gate in
   `services/secrets.nix:113-121` is now strict (`litellm-proxy.enable &&
   services.postgresql.enable`, no `or true` default, which could only fire as a

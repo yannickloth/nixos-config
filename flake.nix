@@ -201,7 +201,10 @@
           # reading of the name (tracked repo path, tracked repo basename, a file of
           # the pinned nixpkgs / activation-program / agenix sources) lands inside the
           # file's length, and a name that is only satisfied by a gitignored checkout
-          # is no reading at all: repo files are resolved from git's index. It checks
+          # is no reading at all: on a working checkout repo files resolve from
+          # git's index; inside this sandbox the script uses its store-copy
+          # branch (no git in nativeBuildInputs, no .git in the source copy), so
+          # a gitignored checkout is moot there. It checks
           # length, not meaning - see the Known-limits block in the script.
           citations =
             pkgs.runCommandLocal "citations"

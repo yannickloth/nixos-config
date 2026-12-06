@@ -80,9 +80,14 @@ chk  "data.mount active, unit-managed for this volume" "systemctl is-active -q d
 # status alone would PASS on a missing unit: ExecMainPID must be non-zero too
 # (the real run on this host: ExecMainPID 278198).
 # ExecMainStatus is sticky across boots - it reports the last run of the unit, not
-# the state of the directory - so the check names the state the unit exists to
-# produce, not just its own exit code.
-chk  "data-mountpoint ran and /data is a 0755 directory" "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ] && [ -d /data ] && [ \"$(stat -c %a /data)\" = 755 ]"
+# the state of the directory. Round 21 split this check: the mode conjunct is no
+# longer the unit's to prove. The preparer's mode write is creation-scoped (it
+# chmods 0755 only the directory it creates), so on a mounted volume the root's
+# mode is the volume's own, and an admin who chmods it keeps it - asserting 755
+# here would fail a legitimate state. What the unit still owns: the placeholder
+# directory is 0755 in the unmounted state.
+chk  "data-mountpoint ran" "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ]"
+chk  "/data placeholder is 0755 when unmounted (skipped while mounted)" "mountpoint -q /data 2>/dev/null || [ \"$(stat -c %a /data)\" = 755 ]"
 chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
 # The timer alone proves nothing: assert the command it fires at, target included

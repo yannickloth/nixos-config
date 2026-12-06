@@ -98,8 +98,8 @@ with lib;
       };
 
       # LiteLLM proxy database role password. server-nike and laptop-p16 run the
-      # proxy (hosts/laptop-p16/laptop-p16.nix:223 sets
-      # `services.litellm-proxy.enable = true;`, import at :49; both hosts' evals
+      # proxy (hosts/laptop-p16/laptop-p16.nix:224 sets
+      # `services.litellm-proxy.enable = true;`, import at :51; both hosts' evals
       # mount the secret); the conditional keeps the other hosts from mounting an
       # unused secret. Both
       # conditions are required: this secret is root:postgres too, and its
