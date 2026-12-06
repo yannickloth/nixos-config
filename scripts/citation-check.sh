@@ -23,8 +23,8 @@
 #   - the name's first path component is a top-level directory of this repo (so the
 #     citation claims a file of this repo) and git does not track any such file.
 # Reported, not failed: citations nothing can read - a bare basename with no match, or
-# a path rooted in somebody else's project (`strata_cli/launch/runner.py:746`, an
-# upstream source). Those are printed and counted as UNGUARDED. They are counted as UNGUARDED and
+# a path rooted in somebody else's project (`strata_cli/launch/runner.py`, line 746,
+# an upstream source). Those are printed and counted as UNGUARDED. They are counted as UNGUARDED and
 # printed, because "the gate covers the repo" must never be read as "every citation was
 # checked". Make a citation guarded by naming the pin file's basename, and make a
 # historical number prose.
@@ -36,9 +36,16 @@
 #     spaces, and ranges that continue onto the next line are invisible; that is why
 #     historical numbers are written as prose in this repo.
 #   - A bare basename is satisfied by ANY tracked repo file of that name, and by any
-#     file of a pin. That is what stops a correct pinned-source citation being judged
-#     against a same-named repo module, and it is also how a citation passes by naming
-#     the wrong file. Write repo citations as a repo-relative path.
+#     file of a pin. A name with a `/` in it must line up path-tail-exactly with a
+#     tracked repo file or with a path inside a pin. Both rules are what let a citation
+#     of a pinned module be judged against the pinned module and not a same-named repo
+#     file - and both are how a citation can pass by naming the wrong file. Write repo
+#     citations as the repo-relative path.
+#   - Repo directory names collide with nixpkgs' own tree: `services/databases/
+#     postgresql.nix` (a nixpkgs module) has a first component that is also a repo
+#     directory, so a path citation is settled by exact paths, not by the first
+#     component - the top-level-directory test only decides what an *unresolvable*
+#     name means.
 #   - A bare range binds to the last filename on the same line. A sentence that names
 #     file A and then cites ":166" about file B is read as a citation of A - write the
 #     file name next to every range.
@@ -117,9 +124,44 @@ candidates=$(
 #    friends) hold same-named files that would satisfy citations no repo file backs.
 candidates_for() {
   name=$1
+  site=$2
   base=${name##*/}
-  printf '%s\n' "$tracked" | grep -x -e "$name" -e "./$name" -e ".*/$base" 2>/dev/null || true
-  [ -n "$pin_index" ] && printf '%s\n' "$pin_index" | grep -F "/$base" 2>/dev/null || true
+  # `./hardware-configuration.nix` names the file beside the citing file - the repo's
+  # host modules cite their generated sibling that way, exactly as Nix imports it.
+  case $name in
+    ./*)
+      dir=$(dirname "$site")
+      dir=${dir#./}
+      [ "$dir" = "." ] && dir=""
+      printf '%s\n' "$tracked" | grep -x "${dir:+$dir/}${name#./}" 2>/dev/null || true
+      return 0
+      ;;
+  esac
+  case $name in
+    */*)
+      # A name with a `/` in it names ONE file. Match it exactly - as a repo path, or as
+      # a path inside a pin. Matching it by basename too would let a citation of
+      # a repo path like apps/<gone>.nix pass because some unrelated file of the same
+      # basename, elsewhere in the tree, is long enough - the exact defect this check
+      # exists to catch.
+      printf '%s\n' "$tracked" | grep -x -e "$name" -e "./$name" 2>/dev/null || true
+      # Pinned sources are addressed by their path inside the source tree, so the name
+      # has to match a path's tail exactly (`services/databases/postgresql.nix` is
+      # <nixpkgs>/nixos/modules/services/databases/postgresql.nix). Tail-exact, not
+      # basename-exact: the full relative path must line up.
+      if [ -n "$pin_index" ]; then
+        esc=$(printf '%s' "$name" | sed 's/[.[\*^$]/\\&/g')
+        printf '%s\n' "$pin_index" | grep -x -e "$pin/$name" -e ".*/$esc" 2>/dev/null || true
+      fi
+      ;;
+    *)
+      # A bare basename legitimately denotes several files (the repo's `btrfs.nix` and
+      # the pinned nixpkgs `tasks/filesystems/btrfs.nix`); the caller accepts a pass if
+      # any reading has the lines.
+      printf '%s\n' "$tracked" | grep -x -e "$name" -e "./$name" -e ".*/$base" 2>/dev/null || true
+      [ -n "$pin_index" ] && printf '%s\n' "$pin_index" | grep -F "/$base" 2>/dev/null || true
+      ;;
+  esac
 }
 
 off_file=$(mktemp)
@@ -128,15 +170,26 @@ trap 'rm -f "$off_file" "$ungr_file"' EXIT
 
 printf '%s\n' "$candidates" | while IFS=' ' read -r site line name range; do
   [ -n "${name:-}" ] || continue
+  base=${name##*/}
   start=${range%%-*}
   case $range in
     *-*) end=${range#*-} ;;
     *) end=$start ;;
   esac
-  targets=$(candidates_for "$name" | sort -u)
+  targets=$(candidates_for "$name" "$site" | sort -u)
   if [ -z "$targets" ]; then
     top=$(printf "%s" "$name" | sed -n "s|^\([^/]*\)/.*$|\1|p")
-    if [ -n "$top" ] && printf "%s\n" "$repo_top" | grep -qx "$top"; then
+    # Offence when the name claims a repo file: its first component is a directory of
+    # this repo, or its basename is a file this repo tracks - a prefix typo (a `role/`
+    # for `roles/`) or a deleted file with a same-named sibling elsewhere, neither of
+    # which may read as a pass.
+    # The basename test is for a one-directory prefix typo (`role/x.nix` for `roles/x.nix`),
+    # so it only applies to a two-component name. Deeper names nothing supplies are
+    # somebody else's tree (a plugin's `skills/<name>/SKILL.md`), and a repo-tracked file
+    # that happens to share the basename must not turn that into a repo offence.
+    comps=$(printf '%s' "$name" | awk -F/ '{print NF}')
+    if { [ -n "$top" ] && printf "%s\n" "$repo_top" | grep -qx "$top"; } ||
+       { [ "$comps" = 2 ] && printf '%s\n' "$tracked" | grep -qx ".*/$base"; }; then
       printf "OFF  site %s:%s cites %s:%s - names a file of this repo (%s/), which is not in git\n" \
         "$site" "$line" "$name" "$range" "$top" >> "$off_file"
     else
