@@ -67,6 +67,8 @@ buildNpmPackage {
   '';
 
   npmDepsHash = "sha256-i0i9ihPjhUa9u6/pDA57axxw41f/kg7o4nTOyHoIDLQ=";
+  makeCacheWritable = true;
+  npmFlags = [ "--legacy-peer-deps" ];
 
   dontNpmBuild = true;
 
