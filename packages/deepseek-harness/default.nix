@@ -68,6 +68,9 @@ buildNpmPackage {
     cp ${./package-lock.json} package-lock.json
   '';
 
+  # The npmDepsHash must be computed from the actual resolved node_modules.
+  # Using `npmDepsFetcherVersion = 2` so nixpkgs resolves deps at build time
+  # and computes the hash automatically (no need to pre-compute it).
   npmDepsFetcherVersion = 2;
 
   dontNpmBuild = true;
