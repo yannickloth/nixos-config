@@ -34,7 +34,7 @@ buildNpmPackage {
     cp ${./package-lock.json} package-lock.json
   '';
 
-  npmDepsHash = "sha256-AafCPB9FUHf7s25TQXC47j6rviah3oEq1W7S939FRCw==";
+  npmDepsHash = "sha256-07OHXyM8ryP/Ig0eaMMDf4ni/eRZrcNBv+n2Hjy65nI=";
 
   dontNpmBuild = true;
 

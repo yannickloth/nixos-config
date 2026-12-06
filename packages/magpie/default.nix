@@ -33,12 +33,16 @@ buildGoModule rec {
 
   # SRI hash of the vendored dependencies (the recursive output of `go mod
   # vendor`, computed by buildGoModule) - not the hash of go.sum.
-  vendorHash = "sha256-9x4oBEHBN1gbREjzwLrPKjwlCq3847nLjP5QHBFEy4E=";
+  vendorHash = "sha256-RFTnIdshJAUbLBIgrjD2f6JPpz7V9MGLyNFlXnLH8D0=";
 
   # Terminal-only build: no cgo, no WebKit/GTK. Cross-compiles cleanly and
   # avoids the broken WebKit rendering path on NVIDIA/Plasma/Wayland.
   env.CGO_ENABLED = "0";
   tags = [ "nogui" ];
+  # Upstream 0.1.5736 ships third_party/jsonschema as a vendored C library
+  # (not a Go package). buildGoModule scans all subdirectories and tries to
+  # build them; restrict to the main package to skip the third_party subtree.
+  subPackages = [ "." ];
 
   # Upstream's tests shell out to hardcoded /bin/cat, /bin/mkdir and fetch
   # release URLs, so they cannot run in the build sandbox. The build itself is
