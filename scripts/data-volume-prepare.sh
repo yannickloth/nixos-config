@@ -28,16 +28,20 @@ run() { echo "+ $*"; "$@"; }
 
 echo "== 1. identity of the disk that is about to be mounted at /data =="
 lsblk -o NAME,SIZE,TYPE,FSTYPE,UUID /dev/sda
-run sudo blkid /dev/sda1
 echo "-- mapper (open it if this says it is missing) --"
 ls -l /dev/mapper/luks-af4c506e-4f7f-411d-a678-6f8097104daf 2>/dev/null \
   || fail "no mapper: cryptsetup open /dev/sda1 luks-af4c506e-4f7f-411d-a678-6f8097104daf"
 
 echo "== 2. nothing may be mounted at /data today =="
+# Checked with read-only commands, and BEFORE any sudo step: this is the state a
+# re-run lands in after the change is applied, and a script that reaches the root
+# steps first stops at the password prompt instead of telling the operator why it
+# must not run.
 if findmnt /data >/dev/null 2>&1; then
-  fail "/data is already a mount point - do not stack a mount on it"
+  fail "/data is already a mount point ($(findmnt -n -o SOURCE /data)) - do not stack a mount on it. If that is the luks-af4c506e mapper, stage 1 and the config are already applied: this script runs once, before the change, and has nothing to do now (see plan §5 for what comes next)"
 fi
 ls -la /data
+run sudo blkid /dev/sda1
 
 echo "== 3. postgres: stop it, copy the cluster, verify, move it out of the mount point =="
 if systemctl is-active postgresql.service >/dev/null 2>&1; then
