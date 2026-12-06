@@ -17,7 +17,7 @@
 #
 # That is a property of the mechanism, not of one host, which is why it lives
 # here. desktop-leto hit it first (ops/plans/2026-12-04-desktop-leto-data-volume.md);
-# laptop-hera (hosts/laptop-hera/hardware-configuration.nix:81-85) and server-nike
+# laptop-hera (hosts/laptop-hera/hardware-configuration.nix:80-85) and server-nike
 # (hosts/server-nike/server-nike.nix + its hardware-configuration.nix:111) declare
 # `/data` the same way, and neither has `nofail` - laptop-hera's options are
 # `[ "compress=zstd" "noatime" ]`, server-nike's `[ "compress=zstd" "noatime" ]` on
@@ -26,7 +26,8 @@
 # directories exist today, so this is latent until a fresh install - and it is
 # applied, not deferred: both hosts import this module with
 # `roles.data-volume.mountPoints = [ "/data" ]` (hosts/laptop-hera/laptop-hera.nix:30
-# and :34, hosts/server-nike/server-nike.nix:31 and :186; evaluated -
+# `roles.data-volume.mountPoints` at :133, hosts/server-nike/server-nike.nix:29 and
+# :186; evaluated -
 # `data-mountpoint` exists on desktop-leto, laptop-hera and server-nike, and on
 # neither of the two hosts without a `/data` mount).
 #

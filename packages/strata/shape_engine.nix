@@ -53,9 +53,13 @@ let
 
   # Nix is lazy: a `let` binding that nothing evaluates never runs, so the two
   # asserts above throw *nothing* - a bad `shape` reaches the build with no
-  # message. They are forced here, in an attribute stdenv.mkDerivation always
-  # evaluates (version), which is what makes them guards at all.
-  checksForced = builtins.seq [ _check1 _check2 ] true;
+  # message. They must be forced, and forcing a LIST forces only its spine, not
+  # its elements (measured with the pinned nix: `builtins.seq [ (throw "x") ] true`
+  # is `true`, `builtins.seq (throw "x") true` throws), so the guards are chained
+  # one seq inside the other. This is read in `version`, which
+  # stdenv.mkDerivation always evaluates (measured: a derivation whose `version`
+  # throws fails to evaluate).
+  checksForced = builtins.seq _check1 (builtins.seq _check2 true);
 
   # --- Naming conventions from upstream shape_engine.py ---
   componentId =
@@ -134,6 +138,12 @@ let
           pkgs.coreutils
         ];
         buildInputs = [ engineBin ];
+        # The shape guards are exposed so they can be *tested* without building
+        # anything: `<pkg>.passthru.shapeChecks` forces them (true), and a bad
+        # shape throws there. `version` already forces them for the build; this is
+        # the probe handle, measured with `callPackage … { shape = "Q4_lite";
+        # }.passthru.shapeChecks`.
+        passthru.shapeChecks = checksForced;
       }
       ''
             dest=$out/${componentDirName}

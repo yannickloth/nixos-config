@@ -26,7 +26,12 @@
 # Mirrors services/nix-serve.nix pattern: values are set directly in the
 # module body (not inside mkIf), relying on the nixpkgs postgresql module's
 # internal mkIf to activate the service when enable = true.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.postgresql;
@@ -105,16 +110,20 @@ in
     # belong. The data dir, the password units and the setup hook below all
     # follow the flag.
     enable = config.roles.postgres.enable;
-    package = pkgs.postgresql_18;                     # 18.7 in the pinned nixpkgs
-    dataDir = "/data/postgres/18";                    # non-default → module sets ReadWritePaths
+    package = pkgs.postgresql_18; # 18.7 in the pinned nixpkgs
+    dataDir = "/data/postgres/18"; # non-default → module sets ReadWritePaths
 
     # Default role and database for nicky. Peer auth via Unix socket gives
     # nicky full access to the "nicky" database with no password. On hosts
     # running the LiteLLM proxy, also create its dedicated role/database.
     ensureDatabases = [ "nicky" ] ++ lib.optional litellmEnabled "litellm";
     ensureUsers = [
-      { name = "nicky"; ensureDBOwnership = true; }
-    ] ++ lib.optional litellmEnabled {
+      {
+        name = "nicky";
+        ensureDBOwnership = true;
+      }
+    ]
+    ++ lib.optional litellmEnabled {
       name = "litellm";
       ensureDBOwnership = true;
     };
@@ -150,7 +159,10 @@ in
 
   systemd.services.postgresql-set-nicky-password = lib.mkIf cfg.enable {
     description = "Set PostgreSQL nicky role password from agenix secret";
-    after = [ "postgresql-setup.service" "agenix.service" ];
+    after = [
+      "postgresql-setup.service"
+      "agenix.service"
+    ];
     wants = [ "postgresql-setup.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
@@ -166,16 +178,23 @@ in
       # The secret lives in /run/agenix, outside what ProtectSystem covers.
       ReadOnlyPaths = [ "/run/agenix" ];
     };
-    path = [ config.services.postgresql.finalPackage pkgs.coreutils pkgs.gnugrep ];
+    path = [
+      config.services.postgresql.finalPackage
+      pkgs.coreutils
+      pkgs.gnugrep
+    ];
   };
 
   # Gated on the cluster as well as on the proxy: the secret this unit reads is
-  # mounted only while the cluster is on (services/secrets.nix:100-101), so a
+  # mounted only while the cluster is on (services/secrets.nix:110-113), so a
   # host with the proxy on and the cluster off must not start a unit whose
   # secret is never decrypted.
   systemd.services.postgresql-set-litellm-password = lib.mkIf (cfg.enable && litellmEnabled) {
     description = "Set PostgreSQL litellm role password from agenix secret";
-    after = [ "postgresql-setup.service" "agenix.service" ];
+    after = [
+      "postgresql-setup.service"
+      "agenix.service"
+    ];
     wants = [ "postgresql-setup.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
@@ -191,7 +210,11 @@ in
       # The secret lives in /run/agenix, outside what ProtectSystem covers.
       ReadOnlyPaths = [ "/run/agenix" ];
     };
-    path = [ config.services.postgresql.finalPackage pkgs.coreutils pkgs.gnugrep ];
+    path = [
+      config.services.postgresql.finalPackage
+      pkgs.coreutils
+      pkgs.gnugrep
+    ];
   };
 
   # The race-proof half. postgresql-setup is what runs ensureUsers, so its

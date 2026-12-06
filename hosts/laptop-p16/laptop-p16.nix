@@ -13,8 +13,11 @@ with lib;
   # (tasks/filesystems/btrfs.nix:183-186, 201-203): a 465 GiB scrub on a machine
   # that suspends starts over every week and finishes never. Accept that, and
   # watch this spindle with smartctl.
-  # roles.btrfs.autoScrub.extraFileSystems = [ "/data" ]; is the switch if you
-  # want the scrub anyway.
+  # The two hatches on the computed list are roles.btrfs.autoScrub.extraFileSystems
+  # (add a target, accepting the weekly unlock) and roles.btrfs.autoScrub.skipFileSystems
+  # (drop a computed target). Set
+  # `roles.btrfs.autoScrub.extraFileSystems = [ "/data" ];` if you want the scrub here
+  # anyway.
 
   imports = [
     # Include the results of the hardware scan.

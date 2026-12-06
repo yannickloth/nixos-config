@@ -334,7 +334,7 @@ blind auditor brief cannot leak its own previous findings into the next round.
   `d75d21c`, not deferred** (the module header said "recorded follow-up, not
   applied" until the round-15 audit caught that contradiction with the host files).
   Both declare `/data` with no `nofail` - laptop-hera in
-  `hosts/laptop-hera/hardware-configuration.nix:81-85` (`compress=zstd`, `noatime`),
+  `hosts/laptop-hera/hardware-configuration.nix:80-85` (`compress=zstd`, `noatime`),
   server-nike on device `/dev/mapper/data` (`compress=zstd`, `noatime`; both
   measured by eval) - so a fresh install where the mount-point directory does not
   exist yet fails the mount and takes the boot to emergency mode. Each host now
@@ -388,9 +388,13 @@ blind auditor brief cannot leak its own previous findings into the next round.
   (pinned `tasks/filesystems/btrfs.nix:183-186`, `:201-203`), so the scrub starts
   over every week and never finishes. Watch that spindle with `smartctl`;
   `roles.btrfs.autoScrub.extraFileSystems = [ "/data" ];` opts in if you accept the
-  spin-ups. On laptop-hera, laptop-xps, server-nike and desktop-leto the same rule
-  gives one scrub target per btrfs filesystem (`/`, `/home`, `/nix` are subvolumes
-  of one filesystem on desktop-leto and server-nike: scrubbed once, not three times).
+  spin-ups, and `roles.btrfs.autoScrub.skipFileSystems = [ "/data" ];` drops any
+  computed target on any host - the list is `mkForce`d in `roles/btrfs.nix`, so those
+  two options are the only hatches, and both are named in
+  `hosts/laptop-p16/laptop-p16.nix`, where the decision is recorded. On laptop-hera,
+  laptop-xps, server-nike and desktop-leto the same rule gives one scrub target per
+  btrfs filesystem (`/`, `/home`, `/nix` are subvolumes of one filesystem on
+  desktop-leto and server-nike: scrubbed once, not three times).
 
 - **udisks2 gives a parallel, user-unmountable mount.** The fleet enables udisks2,
   so any local session that knows the passphrase can `udisksctl unlock` and mount the
@@ -399,6 +403,21 @@ blind auditor brief cannot leak its own previous findings into the next round.
   user can unmount their own `/run/media` mount and open the volume themselves.
   Mitigation candidates: `udisks.enable = false` on this host, or polkit rules;
   needs its own change with the desktop's expectations checked first.
+
+- **`games/steam.nix:57-62` is an assertion every family host inherits.** Steam's
+  scoped port rules need the nftables backend, so the module asserts
+  `config.networking.nftables.enable`. `environments/family-host.nix:112` imports the
+  module, family-host reaches the laptops through `environments/family-laptop.nix:30`
+  (and the backend through `environments/laptop.nix:10` →
+  `environments/laptop-firewall.nix:11`), and server-nike imports family-host directly
+  at `hosts/server-nike/server-nike.nix:22` and sets
+  `networking.nftables.enable = true` at `:292`. Accepted as-is: the failure is loud
+  (evaluation refuses, and the message names `games/steam.nix`), and the fleet uses the
+  same pattern in `services/avahi.nix:10-11`, `services/sonos.nix:12-13` and
+  `services/tor.nix:27`. What it costs is the pointer: a host that drops the nftables
+  backend fails at a *games* file for a *firewall* decision. If a host is ever meant to
+  run without nftables, gate the import in `games/steam.nix` on the backend
+  (`mkIf config.networking.nftables.enable`) instead of asserting.
 
 - **A dead spindle means emergency mode on a family desktop, and there is no
   family-facing recovery text.** §4 item 5 accepts the consequence (`/data` is
