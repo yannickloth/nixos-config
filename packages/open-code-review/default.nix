@@ -24,13 +24,13 @@
 
 buildGoModule rec {
   pname = "open-code-review";
-  version = "1.13.6";
+  version = "1.14.9";
 
   src = fetchFromGitHub {
     owner = "alibaba";
     repo = "open-code-review";
     rev = "v${version}";
-    hash = "sha256-cMYsqLOwpVI6zQF6q9bzlZRO21XUMSNYcEvavDRdLkA=";
+    hash = "sha256-HGtOb2CQbKgl1GKKt1SI42ErIHc95+oWL5HqSf683e8=";
   };
 
   vendorHash = "sha256:0zi4g74r5k15wy50sszn3wjx0658yvz95dc9vvk5k755p5wpmmx4";

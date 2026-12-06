@@ -587,6 +587,7 @@ in
     hermes-agent
     magpie
     deepseek-harness
+    freehand
 
     jdk25 # Java 25
     elan # Lean theorem prover version manager

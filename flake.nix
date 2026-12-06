@@ -19,7 +19,7 @@
     namaka.inputs.nixpkgs.follows = "nixpkgs";
     namaka.inputs.haumea.inputs.nixpkgs.follows = "nixpkgs";
     # Strata (github.com/Niko1221/Strata) is not a flake input: packages/strata
-    # fetches it directly with fetchFromGitHub, pinned to v0.2.23 (engine 0.1.70,
+    # fetches it directly with fetchFromGitHub, pinned to v0.2.28 (engine 0.1.75,
     # feed 139). The engine is a separately-versioned CUDA build (engine.nix) and
     # the desktop AppImage is a separate package (desktop.nix), version-locked to
     # the Terminal in the flake declaration. (Since 0.2.16 the engine is an
@@ -537,6 +537,11 @@
           # built from the registry tarball on unstable's Node (matches the
           # overlay, so the installed users share this store path).
           rea = unstablePkgs.callPackage ./packages/rea { };
+          # Freehand (microsoft/FreeHand): agent harness, CLI only — PyPI
+          # sdist built with buildPythonPackage (python3 from stable; deps are
+          # prompt_toolkit, rich, anthropic, all in nixpkgs). Exposed here for
+          # `nix build .#freehand` / `nix-update` and via the overlay.
+          freehand = unstablePkgs.callPackage ./packages/freehand { };
           # Microsoft Aptos font family; consumed via roles/fonts.nix and also
           # exposed here so `nix build .#aptos` works.
           aptos = pkgs.callPackage ./packages/aptos { };

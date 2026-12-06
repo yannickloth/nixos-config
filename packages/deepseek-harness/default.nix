@@ -26,7 +26,7 @@
 }:
 
 let
-  version = "0.2.2-rc.1";
+  version = "0.2.2-rc.5";
 
   # Replaces node-addon-require-builtin at require time. The real addon's
   # `requireBuiltin` is only ever used to obtain internal loaders
@@ -59,7 +59,7 @@ buildNpmPackage {
 
   src = fetchurl {
     url = "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-${version}.tgz";
-    hash = "sha256-rSGWiu0DN6MmuFNQeiOzDqy77E1nqwfztv3mm3WxnNY=";
+    hash = "sha256-Z9paPEWPRs0njg7satDjpE6Z/RMIfG8RobNiJokApSw==";
   };
 
   postPatch = ''

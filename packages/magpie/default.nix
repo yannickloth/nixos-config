@@ -20,15 +20,15 @@
 
 buildGoModule rec {
   pname = "magpie";
-  version = "0.1.3383";
+  version = "0.1.5736";
 
   src = fetchFromGitHub {
     owner = "yetone";
     repo = "magpie";
-    rev = "9dd7aabca8af76c9467039979076e58d59d3f03b"; # v0.1.3383
+    rev = "23572964dad1f35cf64e2e842d57ffac50e90364"; # v0.1.5736
     # fetchzip recursive hash of the unpacked source tree (fetchFromGitHub's
     # default for public repos); not the hash of the .tar.gz bytes.
-    hash = "sha256-wJWgFaNKqXXVnuKMYwcizFxYM8TQ3o0LELTkUhYZI58=";
+    hash = "sha256-1qLBEQ9VamZRrDzDntgwjMYo/BTMzdPqK0YKeimun7Q=";
   };
 
   # SRI hash of the vendored dependencies (the recursive output of `go mod

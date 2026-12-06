@@ -58,6 +58,11 @@ _final: _prev: {
   # DeepSeek Harness (dsh): agent harness published only on npm, packaged
   # in-tree from the registry tarball (packages/deepseek-harness).
   deepseek-harness = unstablePkgs.callPackage ../packages/deepseek-harness { };
+  # Freehand (microsoft/FreeHand): agent harness that leaves the decisions to
+  # the model; published on PyPI as `freehand-ai`, the CLI command and import
+  # are `freehand`. Built in-tree from the sdist (standard Python, no native
+  # deps beyond prompt_toolkit/rich/anthropic).
+  freehand = unstablePkgs.callPackage ../packages/freehand { };
   # disabled — Open Code Review (ocr): Alibaba's AI code-review CLI. Not in
   # nixpkgs, and its npm wrapper downloads the Go binary at install time, so it
   # is built from the upstream source in-tree
