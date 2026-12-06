@@ -3,64 +3,100 @@
 # exist in a file that name can legitimately denote.
 #
 # Why this exists: the audit rounds of one change repeatedly produced citations that
-# read well and were off - a range outside a 134-line file, a comment line quoted as
-# code, a range that shifted by one after an edit. Nobody settles that by reading; it
-# is mechanical: a citation names a file and lines, and files have a length.
+# read well and were off - a range past the end of a 134-line file, a comment line
+# quoted as code, a range that shifted by one after an edit, a citation of a file that
+# is not in the tree at all. Nobody settles that by reading; it is mechanical: a
+# citation names a file and lines, and files have a length.
 #
-# Checked shapes:
-#   hosts/x/y.nix:12-15        repo-relative path
-#   y.nix:12                   bare basename, resolved by repo lookup
-#   tasks/filesystems/btrfs.nix:128-146   a nixpkgs module, resolved under $PIN_NIXPKGS
-# A citation PASSES if any reading lands inside that file's length: this repo has
-# services/postgresql.nix and the pinned nixpkgs declares
-# services/databases/postgresql.nix, so `postgresql.nix:768-778` is satisfied by the
-# pinned file and must not be judged against the repo's 209-line module.
-# Skipped: citations whose name resolves to no reachable file (man pages, store
-# paths, URLs), and citations without a number.
+# What is recognised (one token, split on space/backtick/paren/pipe/comma/quote):
+#   path/to/file.nix:NNN         repo-relative path
+#   file.nix:NNN-NNN             bare basename
+#   tasks/filesystems/btrfs.nix:NNN-NNN    a nixpkgs module, resolved under $PIN_NIXPKGS
+#   nixos-generate-config.pl:NNN           any file of a pin, by basename
+#   main.rs:NNNN-NNNN            the activation program's source, resolved under $PIN_STC
+#   age.nix:NNN-NNN              the agenix module, resolved under $PIN_AGENIX
+#   :NNN and :NNN                bare ranges, bound to the closest preceding filename
+#                                on the same line (the repo's "`file.nix`: at `:NNN`" form)
+#
+# Offences (exit 1):
+#   - the cited lines are past the end of every file the name denotes;
+#   - the name contains a `/` (so it names one specific file) and nothing supplies it.
+# Reported, not failed: citations whose bare basename resolves to no readable file
+# (man pages, generated files, third-party sources). They are counted as UNGUARDED and
+# printed, because "the gate covers the repo" must never be read as "every citation was
+# checked". Make a citation guarded by naming the pin file's basename, and make a
+# historical number prose.
+#
+# Known limits, stated so a green run is never read as "the citations are right":
+#   - It checks LENGTH, not meaning. A citation pointing at an unrelated line passes
+#     ; only a reader settles whether the cited text says what is claimed.
+#   - It only sees the shapes above. "line 160 of some.nix", ranges written with
+#     spaces, and ranges that continue onto the next line are invisible; that is why
+#     historical numbers are written as prose in this repo.
+#   - A bare basename is satisfied by ANY tracked repo file of that name, and by any
+#     file of a pin. That is what stops a correct pinned-source citation being judged
+#     against a same-named repo module, and it is also how a citation passes by naming
+#     the wrong file. Write repo citations as a repo-relative path.
+#   - A bare range binds to the last filename on the same line. A sentence that names
+#     file A and then cites ":166" about file B is read as a citation of A - write the
+#     file name next to every range.
+#   - Illustrative placeholders are written with NNN (e.g. `some.nix:NNN-NNN`), which
+#     is not numeric and is skipped. A placeholder with digits is checked, and fails.
 #
 # Run:      sh scripts/citation-check.sh
 # Full:     PIN_NIXPKGS=/nix/store/<hash>-source \
 #           PIN_STC=/nix/store/<hash>-switch-to-configuration-ng \
+#           PIN_AGENIX=/nix/store/<hash>-agenix-source \
 #           sh scripts/citation-check.sh
-# Exit 0 = all citations land inside their files; 1 = offenders printed.
-#
-# Known limits, stated so a green run is never read as "the citations are right":
-#   - It checks LENGTH, not meaning. `file.nix:120` pointing at an unrelated line passes;
-#     only a human (or an audit round) settles whether the cited text says what is claimed.
-#   - It only sees the shape `name.ext:number[-number]` as one token. "line 160 of
-#     some.nix", "some.nix:120 - 135" (with spaces), and ranges written as ":120, :135"
-#     are invisible to it, which is why prose history is written as prose in this repo.
-#   - A bare basename is satisfied by ANY file of that name (repo file, pinned nixpkgs
-#     module, activation main.rs). That is what stops a correct pinned-source citation from
-#     being judged against a same-named repo module, and it also lets a citation pass by
-#     naming the wrong file. Write repo citations as a repo-relative path.
-#   - Citations inside Nix strings and heredocs are scanned like any other line; a
-#     citation that is only generated text (a message shown to a user) is checked too.
+# Exit 0 = every checked citation lands inside its file and no repo-style citation
+# names a missing file; 1 = offenders printed.
 set -eu
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo"
 pin=${PIN_NIXPKGS:-}
 stc=${PIN_STC:-}
+agenix=${PIN_AGENIX:-}
 
 if git rev-parse --git-dir >/dev/null 2>&1; then
-  files=$(git ls-files '*.nix' '*.md' '*.sh')
+  tracked=$(git ls-files)
 else
-  files=$(find . -type f \( -name '*.nix' -o -name '*.md' -o -name '*.sh' \) | sed 's|^\./||')
+  tracked=$(find . -type f \( -name '*.nix' -o -name '*.md' -o -name '*.sh' \) | sed 's|^\./||')
 fi
 
-# 1. every citation, with the site that contains it
+# One index of the pins, built once: resolving citations is the whole job here, and a
+# `find` per citation over a nixpkgs source tree is the slow way to do it.
+pin_index=""
+for p in "$pin" "$stc" "$agenix"; do
+  [ -n "$p" ] && [ -d "$p" ] && pin_index="$pin_index
+$(find "$p" -type f -name '*.*' 2>/dev/null)"
+done
+pin_index=$(printf '%s\n' "$pin_index" | grep . || true)
+
+# 1. every citation, with the site that contains it. The awk pass carries the last
+#    filename seen on the line, so a bare ":166" binds to the file its sentence names.
 candidates=$(
-  printf '%s\n' "$files" | while IFS= read -r src; do
+  printf '%s\n' "$tracked" | while IFS= read -r src; do
     [ -f "$src" ] || continue
     awk -v SRC="$src" '
       {
         n = split($0, toks, /[ (`|,"]/)
+        last = ""
         for (i = 1; i <= n; i++) {
           t = toks[i]
           sub(/[.)`]+$/, "", t)
           if (match(t, /\.(nix|md|sh|pl|rs|json|py|c|txt):[0-9]+(-[0-9]+)?$/)) {
-            print SRC " " t
+            c = index(t, ":")
+            print SRC " " NR " " substr(t, 1, c - 1) " " substr(t, c + 1)
+            last = substr(t, 1, c - 1)
+            continue
+          }
+          if (match(t, /^:[0-9]+(-[0-9]+)?$/) && last != "") {
+            print SRC " " NR " " last " " substr(t, 2)
+            continue
+          }
+          if (match(t, /\.(nix|md|sh|pl|rs|json|py|c|txt)$/)) {
+            last = t
           }
         }
       }
@@ -68,65 +104,61 @@ candidates=$(
   done
 )
 
-# 2. every reading a citation could denote
+# 2. every reading a citation can denote. Repo files come from git's index, never from
+#    a `find` over the working tree: gitignored checkouts (.opencode/node_modules and
+#    friends) hold same-named files that would satisfy citations no repo file backs.
 candidates_for() {
   name=$1
-  [ -f "$name" ] && printf '%s\n' "$name"
-  [ -f "./$name" ] && printf '%s\n' "./$name"
-  if [ -n "$pin" ]; then
-    for cand in "$pin/nixos/modules/$name" "$pin/nixos/lib/$name" "$pin/$name" "$pin/nixos/$name"; do
-      [ -f "$cand" ] && printf '%s\n' "$cand"
-    done
-  fi
-  if [ "${name##*/}" = "main.rs" ] && [ -n "$stc" ] && [ -f "$stc/src/main.rs" ]; then
-    printf '%s\n' "$stc/src/main.rs"
-  fi
-  find . -type f -name "${name##*/}" 2>/dev/null | sed 's|^\./||'
-  # a bare basename naming a nixpkgs module lives somewhere under the pinned tree:
-  # `postgresql.nix` is services/databases/postgresql.nix, `tmpfiles.nix` is
-  # system/boot/systemd/tmpfiles.nix, and judging those against a same-named repo
-  # file is how a correct citation looks like a broken one.
-  if [ -n "$pin" ]; then
-    find "$pin/nixos" "$pin/lib" -type f -name "${name##*/}" 2>/dev/null
-  fi
+  base=${name##*/}
+  printf '%s\n' "$tracked" | grep -x -e "$name" -e "./$name" -e ".*/$base" 2>/dev/null || true
+  [ -n "$pin_index" ] && printf '%s\n' "$pin_index" | grep -F "/$base" 2>/dev/null || true
 }
 
 off_file=$(mktemp)
-n_tot=$(printf '%s\n' "$candidates" | grep -c . || true)
+ungr_file=$(mktemp)
+trap 'rm -f "$off_file" "$ungr_file"' EXIT
 
-printf '%s\n' "$candidates" | while IFS=' ' read -r site citation; do
-  [ -n "${citation:-}" ] || continue
-  name=${citation%:*}
-  range=${citation##*:}
+printf '%s\n' "$candidates" | while IFS=' ' read -r site line name range; do
+  [ -n "${name:-}" ] || continue
   start=${range%%-*}
   case $range in
     *-*) end=${range#*-} ;;
     *) end=$start ;;
   esac
   targets=$(candidates_for "$name" | sort -u)
-  [ -n "$targets" ] || continue
+  if [ -z "$targets" ]; then
+    case $name in
+      */*)
+        printf 'OFF  site %s:%s cites %s:%s - no tracked repo file and no pin supplies that name\n' \
+          "$site" "$line" "$name" "$range" >> "$off_file"
+        ;;
+      *)
+        printf 'UNGUARDED  site %s:%s cites %s:%s - the name resolves to no file this check can read\n' \
+          "$site" "$line" "$name" "$range" >> "$ungr_file"
+        ;;
+    esac
+    continue
+  fi
   ok=0
   while IFS= read -r file; do
     [ -f "$file" ] || continue
     last=$(wc -l < "$file" | tr -d ' ')
-    if [ "$start" -ge 1 ] && [ "$end" -le "$last" ]; then
-      ok=1
-      break
-    fi
+    if [ "$start" -ge 1 ] && [ "$end" -le "$last" ]; then ok=1; break; fi
   done <<EOF
 $targets
 EOF
   [ "$ok" = 1 ] && continue
-  printf 'OFF  site %s cites %s:%s-%s - no reading of that name has those lines (readings: %s)\n' \
-    "$site" "$name" "$start" "$end" "$(printf '%s' "$targets" | tr '\n' ' ')" >> "$off_file"
+  printf 'OFF  site %s:%s cites %s:%s - no reading of that name has those lines (readings: %s)\n' \
+    "$site" "$line" "$name" "$range" "$(printf '%s' "$targets" | tr '\n' ' ')" >> "$off_file"
 done
 
-n_off=0
-if [ -s "$off_file" ]; then
-  cat "$off_file"
-  n_off=$(grep -c . "$off_file")
-fi
-rm -f "$off_file"
-printf 'citation-check: %s numeric citations, %s out of range\n' "$n_tot" "$n_off"
+n_tot=$(printf '%s\n' "$candidates" | grep -c .)
+[ -s "$off_file" ] && cat "$off_file"
+[ -s "$ungr_file" ] && cat "$ungr_file"
+n_off=$( [ -s "$off_file" ] && grep -c . "$off_file" || echo 0)
+n_ungr=$( [ -s "$ungr_file" ] && grep -c . "$ungr_file" || echo 0)
+
+printf 'citation-check: %s citations checked, %s offenders, %s unguarded (bare names no readable file backs)\n' \
+  "$n_tot" "$n_off" "$n_ungr"
 [ "$n_off" = 0 ] || exit 1
 exit 0

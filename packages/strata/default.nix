@@ -587,7 +587,8 @@ let
       #    everything, because naming one config is an explicit decision.
       # 2. The newest run config `strata launch` wrote:
       #    $XDG_STATE_HOME/strata/launch/<name>.json (upstream's
-      #    strata_cli/launch/runner.py:746). The launch screens answer every
+      #    strata_cli/launch/runner.py, line 746 of the upstream source - not a
+      #    file in this repo). The launch screens answer every
       #    engine choice - model, context, kv, vision, drafting, cards - and
       #    launch writes the answers there as a run config. So the unit starts
       #    what the last `strata launch` specified. Sidecars in that folder

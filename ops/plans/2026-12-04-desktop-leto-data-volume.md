@@ -87,7 +87,10 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
 4. **Mount-point preparer** (`data-mountpoint`, `hosts/desktop-leto/data-volume.nix`):
    oneshot, `After=local-fs-pre.target`, `Before=local-fs.target data.mount`,
    `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart = mkdir -p /data`
-   **and** `chmod 0755 /data` (`roles/data-volume.nix:112-115`, the unit's `script`).
+   **and** `chmod 0755 /data` (`roles/data-volume.nix:142-145`, the unit's `script`).
+   That `chmod` runs at every boot and activation, so the volume root's mode is a
+   declared value, not a local choice: an admin who chmods `/data` has it reset at the
+   next boot (the per-directory modes are tmpfiles rules, same story).
    Without it the first boot fails the mount and, with no `nofail`, lands in
    emergency mode.
 5. **Required, not optional:** `defaults`, no `nofail`/`noauto`/`x-systemd.automount`/
@@ -331,7 +334,7 @@ blind auditor brief cannot leak its own previous findings into the next round.
 | Generated tmpfiles | 12 `/data` rules in order, no postgres/unsloth/containers rule on this host |
 | Cross-host probe (hashed evals, baseline `46535e5` vs the change, run twice: 18 paths, then 15 paths including nicky's user-postgres units, `home.activation.pgpass`, strata and litellm-proxy) | Round 1: laptop-hera, laptop-p16, laptop-xps, server-nike byte-identical; desktop-leto only. Round 2 (after gating the user cluster): on the four other hosts **only** the three `postgresql*` user units disappear, which is the point of the fix; everything else on those hosts is byte-identical, including `pgpass`, strata, `litellm-proxy.enable`, tmpfiles, fstab, bees, linger |
 | statix / deadnix on every touched file | clean (the one statix finding the bees rewrite introduced is fixed with `inherit (i)`) |
-| nixfmt | canonical on the new files (`services/postgresql-enable.nix`, `hosts/desktop-leto/data-volume.nix`, `hosts/desktop-leto/desktop-leto.nix`, `environments/family-host.nix`, `roles/bees.nix`); the pre-existing files that were already non-canonical keep their house formatting, so the diffs stay semantic - CI does not enforce formatting (`flake.nix:95-97`) |
+| nixfmt | canonical on the new files (`services/postgresql-enable.nix`, `hosts/desktop-leto/data-volume.nix`, `hosts/desktop-leto/desktop-leto.nix`, `environments/family-host.nix`, `roles/bees.nix`); the pre-existing files that were already non-canonical keep their house formatting, so the diffs stay semantic - CI does not enforce formatting (`flake.nix:110`) |
 
 
 ## 7. Follow-ups
@@ -445,7 +448,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
   `age-secrets-guard` declares `After`/`Wants = [ "agenix-install-secrets.service" ]`
   and `ssh-user-keys.service` orders `After` the same unit. No evaluated config on
   this fleet has such a unit: agenix 0.15 creates it only under
-  `systemd.sysusers.enable` (`age.nix:343`, `:362`, `:389`), false on all five
-  hosts, and decrypts through the `agenixInstall` activation snippet in `/activate`
-  (`age.nix:162-164`) instead. The `Wants` can never resolve. Worth its own change,
+  `systemd.sysusers.enable` (`age.nix:343`, `:362`, `:389`), false on all five hosts,
+  and decrypts through the `agenixInstall` activation snippet in `/activate`
+  (`age.nix:397-403`; `age.nix:162-164` is the `chownSecret` helper, not this claim).
+  The `Wants` can never resolve. Worth its own change,
   with the ordering rewritten against agenix's real activation point.

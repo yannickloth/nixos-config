@@ -192,23 +192,29 @@
             touch $out
           '';
 
-          # Every numeric citation in this repo (`path/file.nix:120-140`) must point at
-          # lines that exist in a file that name can denote. Mechanical, and worth
+          # Every numeric citation in this repo (`some/file.nix:NNN-NNN`) must point
+          # at lines that exist in a file that name can denote. Mechanical, and worth
           # enforcing: the audit rounds of one change produced several citations that
           # read well and were off - a range past the end of a 134-line file, a
-          # comment line quoted as code, a range shifted by one after an edit. A
-          # citation passes if any reading of the name (repo path, repo basename,
-          # pinned nixpkgs module, the activation program's main.rs) lands inside the
-          # file's length.
+          # comment line quoted as code, a range shifted by one after an edit, a
+          # citation of a file that is not in the tree. A citation passes if any
+          # reading of the name (tracked repo path, tracked repo basename, a file of
+          # the pinned nixpkgs / activation-program / agenix sources) lands inside the
+          # file's length, and a name that is only satisfied by a gitignored checkout
+          # is no reading at all: repo files are resolved from git's index. It checks
+          # length, not meaning - see the Known-limits block in the script.
           citations =
             pkgs.runCommandLocal "citations"
               {
                 nativeBuildInputs = [
                   pkgs.coreutils
                   pkgs.findutils
+                  pkgs.gawk
                   pkgs.gnugrep
                 ];
                 PIN_NIXPKGS = "${nixpkgs.outPath}";
+                PIN_STC = "${pkgs.switch-to-configuration-ng.src}";
+                PIN_AGENIX = "${agenix.outPath}";
               }
               ''
                 set -euo pipefail

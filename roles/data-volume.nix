@@ -139,6 +139,11 @@ in
           unitConfig.DefaultDependencies = false;
           serviceConfig.Type = "oneshot";
           # escapeShellArg, not bare interpolation: see the charset assertion.
+          # This runs at every boot and every activation, not only when the
+          # directory is missing: `chmod 0755` is unconditional, so the mount
+          # point's mode is a declared value - chmodding /data by hand is undone
+          # at the next boot, and a mode that should stick belongs in this module
+          # (the per-directory modes follow the same rule as tmpfiles rules).
           script = ''
             ${pkgs.coreutils}/bin/mkdir -p ${lib.strings.escapeShellArg mp}
             ${pkgs.coreutils}/bin/chmod 0755 ${lib.strings.escapeShellArg mp}

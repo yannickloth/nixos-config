@@ -8,9 +8,19 @@ this repository.
 ### System Management
 - **Update packages**: `nix flake update` (updates flake.lock)
 - **Apply configuration**: `sudo nixos-rebuild switch --flake ./`
-- **Format Nix files**: `nix fmt -- --check <files>` / `nix fmt <files>` (repo
-  formatter `pkgs.nixfmt`, `flake.nix:97`; full rule incl. "never pass `.`":
+- **Format Nix files**: `nix fmt <files>` to format; check canonicality with `nixfmt -c
+  <files>` (the repo formatter; exit 1 and it prints "not formatted"). **Do not use
+  `nix fmt -- --check <files>`** - measured on the pinned formatter: the `--` ends option
+  parsing, so `--check` reaches nixfmt as a *file* argument, it prints
+  "Passing directories or non-Nix files ... is deprecated" and exits 0
+  having checked nothing (repo formatter `pkgs.nixfmt`, `flake.nix:110`; full rule incl.
+  the "never pass `.`" rule and why:
   `~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nix-gotchas.md` item 6)
+- **Check citations**: `sh scripts/citation-check.sh` - every numeric citation must point at
+  lines that exist in a file its name denotes (a tracked repo file, or a file of the pinned
+  nixpkgs / activation-program / agenix sources); CI runs it as `checks.citations`. It checks
+  length, not meaning, and its Known-limits block says what it cannot see. Historical line
+  numbers are written as prose, never as `file.nix:NNN`.
 - **Check syntax / lint**: `statix check` (exit 1 on warnings), `deadnix .`
   (exits 0 even when it reports dead code);
   static eval: `nix flake check --no-build` (plain `check` also builds every
@@ -21,13 +31,17 @@ this repository.
 ### Build and Test
 - **Test configuration**: `sudo nixos-rebuild test --flake ./` (applies without making it default)
 - **Build configuration**: `sudo nixos-rebuild build --flake ./` (builds without switching)
+- **Run the gate alone**: `nix flake check` needs the whole box (~27-45 min here: 5 host
+  configs plus 40 checks). Run it next to another heavy nix job and both die - measured on
+  this host: `kernel: Out of memory: Killed process 437094 (nix) total-vm:21704756kB`, with
+  the gate log ending mid-`hosts-eval`.
 
 ## Architecture
 
 This is a modular NixOS configuration using Nix flakes with the following structure:
 
 ### Core Architecture
-- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:652`). `users/flake.nix` is a second flake with its own pins.
+- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:745`). `users/flake.nix` is a second flake with its own pins.
 - **Multi-host support**: Configurations for five hosts — three laptops (laptop-hera, laptop-p16, laptop-xps), one desktop (desktop-leto), and one server (server-nike)
 - **Modular design**: Separates concerns into roles, apps, services, users, and hardware-specific modules
 

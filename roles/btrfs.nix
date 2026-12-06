@@ -27,10 +27,10 @@
 #
 #    26.05 has NO per-mount `fileSystems.<mp>.btrfs.autoScrub` option (the pinned
 #    tree declares only `services.btrfs.autoScrub`), and nixos-generate-config
-#    emits no autoScrub at all, measured in nixos-generate-config.pl: the only
-#    `push @attrs, "services…"` is `services.xserver.videoDrivers` at :354, and the
-#    other `services.*` text it can write is the `services.xserver.enable = true;`
-#    inside the X-server template (`generateXserverConfig`, :632-640). Nothing in
+#    emits no autoScrub at all, measured in nixos-generate-config.pl:354, the only
+#    `push @attrs, "services…"` in that file (`services.xserver.videoDrivers`), plus
+#    the `services.xserver.enable = true;` the X-server template writes
+#    (nixos-generate-config.pl:632-640). Nothing in
 #    either path emits an autoScrub setting. So the blocks in the two generated
 #    files are hand edits inside "Do not modify" files - and a re-run of
 #    generate-config writes a file without them, which is what makes a
