@@ -1,4 +1,9 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 with lib;
 
@@ -15,7 +20,9 @@ with lib;
     files = mkOption {
       type = types.attrsOf types.path;
       default = { };
-      example = { nicky = ../users/readmes/parents.md; };
+      example = {
+        nicky = ../users/readmes/parents.md;
+      };
       description = "Mapping of username -> markdown source installed as /home/<user>/README.md.";
     };
   };
@@ -27,11 +34,20 @@ with lib;
       # Run before any user session can replace the file, and only after /home
       # exists (it may be a separate mount or a network filesystem).
       before = [ "systemd-user-sessions.service" ];
-      path = [ pkgs.e2fsprogs pkgs.coreutils ];
+      path = [
+        pkgs.e2fsprogs
+        pkgs.coreutils
+      ];
+      # RequiresMountsFor is a [Unit] key. Written under serviceConfig it is
+      # rendered into [Service], where systemd does not know it: the installed
+      # unit carried `requiresMountsFor=/home` in [Service] and
+      # `systemd-analyze verify` reported "Unknown key 'requiresMountsFor' in
+      # section [Service], ignoring." - i.e. this ordering was silently doing
+      # nothing. unitConfig is the [Unit] section.
+      unitConfig.RequiresMountsFor = [ "/home" ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        requiresMountsFor = [ "/home" ];
       };
       # chattr -i first so updates flow on rebuild/boot, then re-immortalize.
       # The target lives in a directory the user controls, so only ever write
@@ -53,9 +69,11 @@ with lib;
           fi
         }
 
-        ${concatStringsSep "\n" (map (
-          t: ''install_readme "${t.target}" ${config.roles.homeReadme.files.${t.user}}''
-        ) ((import ../lib).readmeTargets config.users.users config.roles.homeReadme.files))}
+        ${concatStringsSep "\n" (
+          map (t: ''install_readme "${t.target}" ${config.roles.homeReadme.files.${t.user}}'') (
+            (import ../lib).readmeTargets config.users.users config.roles.homeReadme.files
+          )
+        )}
       '';
     };
   };

@@ -17,12 +17,18 @@
 #
 # That is a property of the mechanism, not of one host, which is why it lives
 # here. desktop-leto hit it first (ops/plans/2026-12-04-desktop-leto-data-volume.md);
-# laptop-hera (hosts/laptop-hera/hardware-configuration.nix) and server-nike
-# (hosts/server-nike/hardware-configuration.nix) declare `/data` the same way - in
-# the generated file, with no `nofail` - so they carry the same latent first-boot
-# failure. Their `/data` directories exist today, so nothing breaks until a fresh
-# install; the one-line import for each is a recorded follow-up (plan §7), not
-# something this change applies to two hosts unasked.
+# laptop-hera (hosts/laptop-hera/hardware-configuration.nix:81-85) and server-nike
+# (hosts/server-nike/server-nike.nix + its hardware-configuration.nix:111) declare
+# `/data` the same way, and neither has `nofail` - laptop-hera's options are
+# `[ "compress=zstd" "noatime" ]`, server-nike's `[ "compress=zstd" "noatime" ]` on
+# device `/dev/mapper/data` (both measured by eval), so a first boot without the
+# directory, or without the disk, takes each host to emergency mode. Their
+# directories exist today, so this is latent until a fresh install - and it is
+# applied, not deferred: both hosts import this module with
+# `roles.data-volume.mountPoints = [ "/data" ]` (hosts/laptop-hera/laptop-hera.nix:30
+# and :34, hosts/server-nike/server-nike.nix:31 and :186; evaluated -
+# `data-mountpoint` exists on desktop-leto, laptop-hera and server-nike, and on
+# neither of the two hosts without a `/data` mount).
 #
 # What this module does NOT do: it never declares the mount, its device, its
 # filesystem type, its options, a LUKS mapping, a subvolume layout, tmpfiles rules,
@@ -111,6 +117,15 @@ in
         mp:
         lib.nameValuePair "${utils.escapeSystemdPath mp}-mountpoint" {
           description = "Create the ${mp} mount point for the secondary volume";
+          # local-fs-pre.target is the ordering that matters: the unit must run
+          # after the fs tree exists and before its own mount unit. The explicit
+          # systemd-remount-fs.service is redundant by transitivity - that unit is
+          # `Before=local-fs-pre.target local-fs.target` with
+          # `DefaultDependencies=no` (measured on this host's
+          # /etc/systemd/system/systemd-remount-fs.service) - kept as a statement of
+          # intent. It is not an ordering hazard: this unit has no
+          # `After=local-fs.target`, and `systemd-analyze verify` reports no ordering
+          # problem for the generated unit with or without that line (exit 0).
           after = [
             "local-fs-pre.target"
             "systemd-remount-fs.service"

@@ -330,14 +330,19 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 ## 7. Follow-ups
 
-- **`roles/data-volume.nix` on laptop-hera and server-nike** (the fleet half of
-  this change, cited by `roles/data-volume.nix:10-12`): both declare `/data` in
-  their **generated** files (`hosts/laptop-hera/hardware-configuration.nix:80-85`,
-  `hosts/server-nike/hardware-configuration.nix:111`) with no `nofail`, so a fresh
-  install where `/data` does not exist yet fails the mount and takes the boot to
-  emergency mode. Their `/data` directories exist today, so this is latent. One
-  import plus `roles.data-volume.mountPoints = [ "/data" ];` per host; not applied
-  here, because it means rebuilding two hosts unasked.
+- **`roles/data-volume.nix` on laptop-hera and server-nike** — **applied in
+  `d75d21c`, not deferred** (the module header said "recorded follow-up, not
+  applied" until the round-15 audit caught that contradiction with the host files).
+  Both declare `/data` with no `nofail` - laptop-hera in
+  `hosts/laptop-hera/hardware-configuration.nix:81-85` (`compress=zstd`, `noatime`),
+  server-nike on device `/dev/mapper/data` (`compress=zstd`, `noatime`; both
+  measured by eval) - so a fresh install where the mount-point directory does not
+  exist yet fails the mount and takes the boot to emergency mode. Each host now
+  imports the module with `roles.data-volume.mountPoints = [ "/data" ];`; evaluated:
+  `data-mountpoint` exists on desktop-leto, laptop-hera and server-nike and on
+  neither laptop-p16 nor laptop-xps, scrub lists unchanged, `warnings []` on all
+  five. **What is left is the rebuild, not the config**: the two hosts apply this at
+  their next `nixos-rebuild`, and a rebuild of a laptop is the operator's call.
 
 - **`users/flake.nix` cannot be evaluated from outside its own root.** It imports
   `../packages/hermes-agent` and `../overlays/ai-unstable.nix` (lines 54-58), i.e.
