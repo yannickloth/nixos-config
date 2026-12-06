@@ -23,6 +23,19 @@
 #           PIN_STC=/nix/store/<hash>-switch-to-configuration-ng \
 #           sh scripts/citation-check.sh
 # Exit 0 = all citations land inside their files; 1 = offenders printed.
+#
+# Known limits, stated so a green run is never read as "the citations are right":
+#   - It checks LENGTH, not meaning. `file.nix:120` pointing at an unrelated line passes;
+#     only a human (or an audit round) settles whether the cited text says what is claimed.
+#   - It only sees the shape `name.ext:number[-number]` as one token. "line 160 of
+#     some.nix", "some.nix:120 - 135" (with spaces), and ranges written as ":120, :135"
+#     are invisible to it, which is why prose history is written as prose in this repo.
+#   - A bare basename is satisfied by ANY file of that name (repo file, pinned nixpkgs
+#     module, activation main.rs). That is what stops a correct pinned-source citation from
+#     being judged against a same-named repo module, and it also lets a citation pass by
+#     naming the wrong file. Write repo citations as a repo-relative path.
+#   - Citations inside Nix strings and heredocs are scanned like any other line; a
+#     citation that is only generated text (a message shown to a user) is checked too.
 set -eu
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
