@@ -62,13 +62,13 @@ buildNpmPackage {
     hash = "sha256-Z9paPEWPRs0njg7satDjpE6Z/RMIfG8RobNiJokApSw==";
   };
 
+  # The lockfile was generated from rc.5 with `npm install --package-lock-only`
+  # in a sandboxed npm 12 environment. It resolves ~650 peer dependencies.
   postPatch = ''
     cp ${./package-lock.json} package-lock.json
   '';
 
   npmDepsFetcherVersion = 2;
-  npmFlags = [ "--legacy-peer-deps" ];
-  makeCacheWritable = true;
 
   dontNpmBuild = true;
 
