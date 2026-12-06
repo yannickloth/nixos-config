@@ -62,16 +62,12 @@ buildNpmPackage {
     hash = "sha256-Z9paPEWPRs0njg7satDjpE6Z/RMIfG8RobNiJokApSw==";
   };
 
-  # The lockfile was generated from rc.5 with `npm install --package-lock-only`
-  # in a sandboxed npm 12 environment. It resolves ~650 peer dependencies.
   postPatch = ''
     cp ${./package-lock.json} package-lock.json
   '';
 
-  # The npmDepsHash must be computed from the actual resolved node_modules.
-  # Using `npmDepsFetcherVersion = 2` so nixpkgs resolves deps at build time
-  # and computes the hash automatically (no need to pre-compute it).
   npmDepsFetcherVersion = 2;
+  npmDepsHash = "sha256-Dav6b1SZD5P2RfFzM/jCQ+Lx9vHX9g43eQvFuz6POgc=";
 
   dontNpmBuild = true;
 
