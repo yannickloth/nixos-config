@@ -88,8 +88,8 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    host file only enables it, with `roles.data-volume.mountPoints = [ "/data" ]`):
    oneshot, `After=local-fs-pre.target`, `Before=local-fs.target data.mount`,
    `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart = mkdir -p /data`
-   **and** `chmod 0755 /data` (`roles/data-volume.nix:199-202`, the unit's `script`; the
-   `chmod` is line 201). That range moved twice under this change - it was 112-115 (a comment),
+   **and** `chmod 0755 /data` (`roles/data-volume.nix:234-237`, the unit's `script`; the
+   `chmod` is line 236). That range moved twice under this change - it was 112-115 (a comment),
    then 142-145 (the script), then a five-line comment insertion pushed it to 147-150, and the
    round-18 assertions pushed it here. **Re-measure every citation of a file you insert lines
    into**: a length check passes a range that shifted by five inside a 200-line file.
@@ -181,6 +181,15 @@ Run the `validate-command` gate before any of the privileged commands.
    `ls -l /run/booted-system /run/current-system` must name the **same** generation.
 8. Gate: `sh scripts/data-volume-verify.sh` as nicky, after `sudo -v`. With no cached
    ticket the decisive checks are counted SKIPs and the gate exits 1 by design.
+9. **Unit-edges check (round 19, added because no built generation has these edges
+   yet).** After the reboot: `systemctl cat data-mountpoint` must show
+   `After=local-fs-pre.target systemd-remount-fs.service` and
+   `Before=local-fs.target data.mount` - the installed generation predates both
+   (measured: `/etc/systemd/system/data-mountpoint.service` has neither line, and
+   `/run/current-system` ≠ `/run/booted-system`). On laptop-p16 the same command
+   must additionally show `Before=… data.automount` (the round-18/19 ordering that
+   eval proves and no boot has exercised). Record the raw `systemctl show -p
+   After,Before data-mountpoint` output in §6.
 
 **Why not `switch` first.** The switch re-runs tmpfiles on the live system
 (`systemd-tmpfiles-resetup.service`, `After=local-fs.target`, pinned
@@ -488,3 +497,29 @@ text; it was 22-27 before this round's preparer block was inserted above it).
   the unit orders before `data.automount` as well as `data.mount`. Rebuilding this host is
   what applies it; the state it prevents is a missing `/data` at boot (automount fails,
   `nofail` continues, tmpfiles then creates `/data` and the Studio dirs on the SSD).
+
+- **Studio-rule gating on the mount (round 19, opened by the preparer-scope audit).**
+  The preparer guarantees the **directory** exists before `data.mount`/`data.automount`;
+  it cannot prevent the contamination case (no keyfile on a fresh p16 install, absent
+  disk, cryptsetup past `device-timeout`): tmpfiles `d` rules create parents as needed,
+  so `/data/unsloth` + `/data/containers/nicky` land on the root FS with or without the
+  preparer. The declarative close is gating those rules on the volume (e.g. a
+  `fileSystems."/data"`-presence + cryptsetup-source condition in
+  `environments/family-host.nix`), not a mkdir.
+- **Boot-prompt count is claimed two ways (round 19, unsettled).**
+  `hosts/desktop-leto/data-volume.nix` (comment, lines 44-50) expects **three**
+  passphrase prompts and calls `reusePassphrases` inert in the systemd stage-1 path;
+  `hosts/server-nike/hardware-configuration.nix` (generated comment, lines 57-65)
+  claims **one** prompt unlocks all three containers via the crypttab
+  `password-cache` default. Same tree, same pins; settle per host with `crypttab(5)`
+  / `systemd-cryptsetup(8)` lines and a measured boot before quoting either in an
+  operator briefing.
+- **Fleet-wide preparer coverage (round 19, partially applied).** The module asserts
+  `mountPoints ⊆ fileSystems` but nothing in reverse: a `fileSystems` mount with no
+  preparer entry is silent. `/sync` (bind, no `nofail`, mount point created only by
+  post-mount tmpfiles) was the live instance on laptop-hera and server-nike - fixed
+  by adding `/sync` to both hosts' `mountPoints` (measured: `sync-mountpoint` with
+  `before = [local-fs.target sync.mount sync.automount]`). The general shape - an
+  opt-in assertion "every `fileSystems` key outside an exclusion has a preparer" -
+  is open; cifs mounts in `services/cifs-nestor.nix` (not imported) are the next
+  candidates.

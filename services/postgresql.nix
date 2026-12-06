@@ -186,7 +186,8 @@ in
   };
 
   # Gated on the cluster as well as on the proxy: the secret this unit reads is
-  # mounted only while the cluster is on (services/secrets.nix:110-113), so a
+  # mounted only while the cluster is on (services/secrets.nix:113-121, the `mkIf` is
+  # line 114), so a
   # host with the proxy on and the cluster off must not start a unit whose
   # secret is never decrypted.
   systemd.services.postgresql-set-litellm-password = lib.mkIf (cfg.enable && litellmEnabled) {

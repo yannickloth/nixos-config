@@ -24,11 +24,12 @@
 # device `/dev/mapper/data` (both measured by eval), so a first boot without the
 # directory, or without the disk, takes each host to emergency mode. Their
 # directories exist today, so this is latent until a fresh install - and it is
-# applied, not deferred: both hosts import this module with
-# `roles.data-volume.mountPoints = [ "/data" ]`
-# (`hosts/laptop-hera/laptop-hera.nix:133`, `hosts/server-nike/server-nike.nix:186`,
-# `hosts/laptop-p16/data-volume.nix`, and desktop-leto's
-# `hosts/desktop-leto/data-volume.nix`; measured by eval at this revision:
+# applied, not deferred: the hosts that mount `/data` all import this module and set
+# `roles.data-volume.mountPoints`
+# (`hosts/laptop-hera/laptop-hera.nix:139` - `/data` and `/sync` from round 19,
+# `hosts/server-nike/server-nike.nix:188` - likewise,
+# `hosts/laptop-p16/data-volume.nix:37`, and desktop-leto's
+# `hosts/desktop-leto/data-volume.nix:113`; measured by eval at this revision:
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
 # host that does not - laptop-xps is the only host with no `/data` mount and no
 # preparer). laptop-p16's entry is round 18: it mounts `/data` with
@@ -59,8 +60,12 @@ let
   # trailing and duplicate slashes and "." components are NORMALIZED); "/", "//"
   # and "///" -> "-" (the root filesystem); /data-x -> data\x2dx and /.hidden ->
   # \x2ehidden (dash and leading dot are hex-escaped, which is systemd's own
-  # spelling, so those paths are legal here); "/data/.." and "/.." -> throw
-  # (utils.nix:141, the only throw).
+  # spelling, so those paths are legal here); "/data/.." -> throw
+  # (utils.nix:141, the only throw site); "/.." -> "-", **not** a throw - the fold
+  # drops a leading ".." while the component list is still empty, so the result is
+  # the root spelling (pinned algorithm: lines 121, 130-132, 148-149). Round 19
+  # caught this header claiming a measured throw for "/.." that the pinned source
+  # does not produce: a measurement stated as done that was not.
   mountUnit = mp: "${utils.escapeSystemdPath mp}.mount";
   # The autofs unit `x-systemd.automount` generates. Ordering the preparer before that
   # unit too is what keeps an automounted volume honest: the autofs entry is created at
@@ -80,6 +85,10 @@ let
     "/boot"
     "/dev"
     "/etc"
+    "/root"
+    "/mnt"
+    "/media"
+    "/srv"
     "/home"
     "/nix"
     "/proc"
@@ -96,7 +105,11 @@ let
   # rule them out on the input, not on the escaped name:
   #   - the all-slash spellings escape to "-", so `/` in any spelling would make
   #     this module build `-mountpoint` and order it before `-.mount`, chmod 0755
-  #     on the root filesystem;
+  #     on the root filesystem. Attribution measured in round 19: this canonical
+  #     test **accepts** "/" - after the prefix check its component list is empty,
+  #     so the filter passes; what blocks "/" is `reservedMountPoints` below. Name
+  #     the guard that blocks each spelling: a defence credited to the wrong
+  #     assertion vanishes the moment someone edits the right one.
   #   - /data/ and /data/. both escape to "data", so two entries can name one
   #     mount point, and listToAttrs keeps only the last - a preparer silently
   #     lost. Canonical paths are unique, so uniqueness follows from it.
@@ -152,6 +165,25 @@ in
         message = "roles.data-volume.mountPoints: every entry must be a mount point of this config (`config.fileSystems`), so the directory this unit prepares is the one something mounts.";
       }
       {
+        # The preparer is a stage-2 unit (`wantedBy = [ local-fs.target ]`). A mount
+        # flagged for boot - `neededForBoot = true`, or the `x-initrd.mount` option
+        # nixpkgs appends via `utils.fsNeededForBoot` (pinned tasks/filesystems.nix
+        # :231-238, utils.nix:57-68) - is mounted in the initrd, by the initrd's own
+        # fstab generator, where this unit has not run and the `local-fs.target` it
+        # orders against is the initrd's, a different target. Every assertion above
+        # passes on such an entry. Grep-verified at this commit: no `neededForBoot`,
+        # no `x-initrd.mount`, no tmpfs `/data` in the repo - so this is the
+        # reachable shape of a latent attack, asserted rather than promised.
+        assertion = lib.all (
+          mp:
+          let
+            fs = config.fileSystems.${mp} or { };
+          in
+          !(fs.neededForBoot or false) && !lib.any (o: o == "x-initrd.mount") (fs.options or [ ])
+        ) cfg.mountPoints;
+        message = "roles.data-volume.mountPoints: no entry may be a boot-critical mount (`neededForBoot` / `x-initrd.mount`): a stage-1 mount is mounted in the initrd, where the mount-point preparer cannot have run.";
+      }
+      {
         # The unit-name shape the canonical test allows is not a *shell-safe* shape:
         # systemd runs a Type=oneshot script through /bin/sh, and a "mount point"
         # like `/data;reboot` passes a path-shape test and reaches the script
@@ -192,10 +224,14 @@ in
           serviceConfig.Type = "oneshot";
           # escapeShellArg, not bare interpolation: see the charset assertion.
           # This runs at every boot and every activation, not only when the
-          # directory is missing: `chmod 0755` is unconditional, so the mount
-          # point's mode is a declared value - chmodding /data by hand is undone
-          # at the next boot, and a mode that should stick belongs in this module
-          # (the per-directory modes follow the same rule as tmpfiles rules).
+          # directory is missing. Scope, measured in round 19: the `chmod 0755`
+          # lands on the **mount-point directory before the mount covers it** (the
+          # unit is `Before=` the mount unit), so it fixes the mode that the
+          # pre-mount machinery (tmpfiles, bind and automount setup) sees - it does
+          # NOT own the mode of a *mounted* volume: that root directory belongs to
+          # the filesystem itself. On this fleet the last writer of the mounted
+          # `/data`'s mode is `environments/family-host.nix`'s tmpfiles rule; a
+          # host mounting `/data` without that module gets no such rule.
           script = ''
             ${pkgs.coreutils}/bin/mkdir -p ${lib.strings.escapeShellArg mp}
             ${pkgs.coreutils}/bin/chmod 0755 ${lib.strings.escapeShellArg mp}

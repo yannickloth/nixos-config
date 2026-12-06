@@ -2,8 +2,9 @@
 
 with lib;
 {
-  # Scrub coverage is NOT declared here: roles/btrfs.nix:14-40 computes
-  # services.btrfs.autoScrub.fileSystems from config.fileSystems with mkForce,
+  # Scrub coverage is NOT declared here: roles/btrfs.nix:132-154 computes
+  # services.btrfs.autoScrub.fileSystems from config.fileSystems with mkForce
+  # (`fileSystems = mkForce (` at :132); lines 14-40 are the comment about it,
   # which beats the plain `services.btrfs.autoScrub.fileSystems = [ "/" ]` this
   # host's generated hardware-configuration.nix carries at :101. The computed list
   # contains NO /data for this host on purpose: /data here is mounted with

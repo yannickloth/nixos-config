@@ -98,7 +98,7 @@ fi
 
 # The file set both modes scan. Kept identical on host and CI: a citation in a tracked
 # file must be judged in both places, and binaries are not read in either.
-TEXT_EXT='nix md sh json toml yaml yml conf txt pl rs c h'
+TEXT_EXT='nix md sh json toml yaml yml conf txt pl rs c h py'
 
 if git rev-parse --git-dir >/dev/null 2>&1; then
   ext_re=$(printf '%s|' $TEXT_EXT); ext_re=${ext_re%|}
@@ -128,11 +128,25 @@ if printf '%s\n' "${tracked:-}" | grep -q '^"'; then
   exit 2
 fi
 
-# The repo's own top-level directories. A citation whose first component is one of
-# these claims to be a file of this repo, so an unresolvable one is an offence; a name
-# outside them (an upstream project's own source tree) is reported as UNGUARDED, which
-# is the honest label for "the gate cannot read that".
-repo_top=$(printf '%s\n' "$tracked" | sed -n 's|^\([^/]*\)/.*$|\1|p' | sort -u)
+# A scan that found no files is not a check: both auditors' highest-value attack on
+# this gate was "make it report success over zero candidates", and the CI branch lived
+# that way for a round (measured: an `eval find` line that died on a shell syntax
+# error, stdout empty, `|| true` swallowing the failure, exit 0 with 0 citations).
+if [ -z "$(printf '%s\n' "${tracked:-}" | grep .)" ]; then
+  printf 'citation-check: the scan set is empty - nothing was checked, which is not a pass.\n' >&2
+  exit 2
+fi
+
+# The repo's own top-level directories, from the **whole tree**, not from the scanned
+# text subset: a citation naming `packages/…/foo.py` (a scannable-extension repo file)
+# used to resolve against the TEXT_EXT list only, so a repo directory whose .py files
+# are outside the scan made a tracked file look untracked - the offence branch firing
+# on a fact inverse to the truth.
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  repo_top=$(git ls-files | sed -n 's|^\([^/]*\)/.*$|\1|p' | sort -u)
+else
+  repo_top=$(find . -type f -print 2>/dev/null | sed -n 's|^\./\([^/]*\)/.*$|\1|p' | sort -u)
+fi
 
 # One index of the pins, built once: resolving citations is the whole job here, and a
 # `find` per citation over a nixpkgs source tree is the slow way to do it.

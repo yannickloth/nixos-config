@@ -130,7 +130,16 @@ with lib;
   };
 
   # The /data directory itself, before its mount unit (see the import comment).
-  roles.data-volume.mountPoints = [ "/data" ];
+  # `/sync` is a bind mount with no `nofail` (fileSystems."/sync" above, options
+  # `[bind]`), and its mount point was created only by a tmpfiles rule - which runs
+  # **after** local-fs.target. On a fresh install, sync.mount met a missing directory
+  # and, without nofail, took local-fs.target down with it. Round 19: the preparer
+  # covers it. tmpfiles sets the 2770 syncthing mode afterwards (it is the last
+  # writer at boot); the preparer owns the pre-mount existence only.
+  roles.data-volume.mountPoints = [
+    "/data"
+    "/sync"
+  ];
 
   # One-time migration: if the legacy /sync symlink is still there, swap it for
   # the mount point dir (the bind mount itself is handled by the unit above).

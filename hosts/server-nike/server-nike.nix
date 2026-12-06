@@ -183,7 +183,12 @@ with lib;
   ];
 
   # The /data directory itself, before its mount unit (see the import comment).
-  roles.data-volume.mountPoints = [ "/data" ];
+  # `/sync`: same round-19 case as laptop-hera - a bind mount with no `nofail` whose
+  # mount point existed only as a post-mount tmpfiles rule.
+  roles.data-volume.mountPoints = [
+    "/data"
+    "/sync"
+  ];
 
   # One-time migration: if the legacy /sync symlink is still there, swap it for
   # the mount point dir (the bind mount itself is handled by the unit above).
