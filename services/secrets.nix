@@ -26,7 +26,12 @@ with lib;
       # (home-manager-<user> service, User=<user>), and the secret is
       # root:secrets 0660. The kids use the same LLM stack as the adults
       # (users/ai-pkgs.nix, users/kid-hm.nix), so they need the group too.
-      members = [ "nicky" "aeiuno" "sven" "aaron" ];
+      members = [
+        "nicky"
+        "aeiuno"
+        "sven"
+        "aaron"
+      ];
     };
 
     systemd.tmpfiles.rules = [
@@ -97,8 +102,13 @@ with lib;
       # conditions are required: this secret is root:postgres too, and its
       # consumer is the proxy talking to the system cluster, so a host with the
       # proxy on and the cluster off would hit the same missing-group chown.
+      # No `or true` on the postgres test: nixpkgs declares
+      # services.postgresql.enable (services/databases/postgresql.nix, imported by
+      # every host), so an `or` default here could only ever fire as a silent
+      # open-gate - exactly the secret mounted on a host with no cluster, and a
+      # chown against a group that does not exist.
       litellm-db-password =
-        mkIf (config.services.litellm-proxy.enable or false && (config.services.postgresql.enable or true))
+        mkIf (config.services.litellm-proxy.enable or false && config.services.postgresql.enable)
           {
             file = ../secrets/litellm-db-password.age;
             path = "/run/agenix/litellm-db-password";

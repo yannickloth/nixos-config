@@ -238,8 +238,10 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
   and the family DNS filter apply instead.
 - Steam: each kid installs and plays games in their own library (own Wine
   prefix); the family `/sync` data is unreadable to them, and they can write in
-  three places only: `/sync/<their-name>`, `/sync/FileDrop` and `/filedrop`;
-  shared files pass through the drops
+  five places only: `/sync/<their-name>`, `/sync/FileDrop`, `/filedrop`, and their
+  own game libraries `/data/steam/<their-name>` and `/data/lutris/<their-name>` on
+  the desktop's second disk (0700, theirs alone; `/data/shared` there is root-owned
+  and read-only for accounts); shared files pass through the drops
 - Disk quotas: NOT configured. No `services/home-quota.nix` exists in the flake
   and no btrfs qgroup/`lvm` limit is set on `/home`, so a kid's disk use is
   bounded only by the free space on `/home`. (Add a quota module and update

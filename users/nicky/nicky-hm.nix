@@ -531,16 +531,16 @@ in
     # PostgreSQL 18 client (psql, pg_dump, pgcli's backend). Ungated on purpose:
     # nicky connects to the system cluster on the four hosts that run it
     # (`services/postgresql.nix`, whose psql is the server's own package and is
-    # absent where no cluster runs). desktop-leto is exactly that case since
+    # absent where no cluster runs), and on desktop-leto - cluster off since
     # 2026-12-05 (`roles.postgres.enable = false`,
-    # ops/plans/2026-12-04-desktop-leto-data-volume.md) - with the server
-    # package gone, this line is the only thing that keeps `psql -h ...` and
-    # `~/.pgpass` (the activation below) usable there. It is the single site for
-    # this package: packages/litellm-proxy/home.nix installs it too, inside that
-    # module's own enable gate (laptop-p16 under CachyOS) for the server binaries
-    # its user-level cluster needs. Under every other configuration that module
-    # never evaluates, so here is the client; on desktop-leto it is the only
-    # own gate (the system cluster ships its own psql, services/postgresql.nix).
+    # ops/plans/2026-12-04-desktop-leto-data-volume.md) - this line is the only
+    # thing that keeps `psql -h ...` and `~/.pgpass` (the activation below) usable
+    # at all. Two sites install this package: this one, ungated, and
+    # packages/litellm-proxy/home.nix:969 inside that module's own `cfg.enable`
+    # gate, where the proxy's backend is a *user*-level PostgreSQL and needs the
+    # server binaries (laptop-p16 under CachyOS; users/nicky/nicky-hm.nix gates its
+    # postgres user units on the same flag). Everywhere that module does not
+    # evaluate, this line is the client.
     postgresql_18
 
     charis # SIL Charis, a serif font recommended for readability

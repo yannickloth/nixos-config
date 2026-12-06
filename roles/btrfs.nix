@@ -14,15 +14,39 @@
 # 2. Scrub: weekly auto-scrub to detect and correct silent bit rot.
 #    NixOS' built-in default for services.btrfs.autoScrub.fileSystems covers every
 #    btrfs mount point, deduplicated per device (pinned
-#    tasks/filesystems/btrfs.nix:131-143) — **only when nothing pins it**: the
-#    generated hardware-configuration.nix on laptop-hera (:113-116) and
-#    laptop-p16 (:98-101) pins fileSystems."/".btrfs.autoScrub.fileSystems =
-#    [ "/" ], which pins the scrub list to [ "/" ] and leaves their LUKS /data
-#    unscrubbed until the host module overrides it (mkForce, in both host files).
-#    so a layout with several subvolumes on one disk (e.g. /, /home,
-#    /nix) is scrubbed exactly once. We only enable the service and
-#    pick the schedule; overriding fileSystems with all mount points
-#    would scrub each device once per subvolume.
+#    tasks/filesystems/btrfs.nix:130-146) - but it is a `mkDefault` (tier 1000), so
+#    a plain assignment anywhere overrides it. Both generated
+#    hardware-configuration.nix files carry one: laptop-hera
+#    `services.btrfs.autoScrub.fileSystems = [ "/" ]` (:111-117, the value at :116)
+#    and laptop-p16 (:96-102, at :101). Those hosts scrubbed their root filesystem
+#    only, and their LUKS /data btrfs was never scrubbed at all - exactly the class
+#    of gap a hand-maintained per-host list reproduces the day a host gains a
+#    volume. So the list is computed here with `mkForce` (tier 50, which beats the
+#    generated plain assignment) from `config.fileSystems` itself, and no host
+#    declares one.
+#
+#    26.05 has NO per-mount `fileSystems.<mp>.btrfs.autoScrub` option (the pinned
+#    tree declares only `services.btrfs.autoScrub`), and nixos-generate-config
+#    emits no autoScrub at all (grep of nixos-generate-config.pl: the only
+#    services.* line it pushes is `services.xserver.videoDrivers`, at :354). So
+#    the blocks in the two generated files are hand edits inside "Do not modify"
+#    files - and a re-run of generate-config writes a file without them, which is
+#    what makes a hand-maintained list over a generated file unsafe to depend on.
+#
+#    What the computed list skips: a mount declared with `x-systemd.automount`
+#    (laptop-p16's /data). Its scrub service carries RequiresMountsFor, so the
+#    weekly timer would force a LUKS unlock and a disk spin-up on a laptop, and
+#    nixpkgs gives every scrub service `conflicts = [ sleep.target ]` with an
+#    ExecStop that cancels the scrub (:184-187, :201-203) - so a 465 GiB scrub on
+#    a machine that suspends starts over every week and finishes never. On those
+#    hosts the early-warning pair is smartctl plus the volume's own health checks.
+#    roles.btrfs.autoScrub.extraFileSystems is the escape hatch for a host that
+#    wants the scrub anyway.
+#
+#    So a layout with several subvolumes on one disk (e.g. /, /home, /nix) is
+#    scrubbed exactly once. We only enable the service, pick the schedule and fix
+#    the coverage; overriding fileSystems with all mount points would scrub each
+#    device once per subvolume.
 {
   config,
   lib,
@@ -51,12 +75,59 @@ in
       default = "weekly";
       description = "Cron-style schedule for btrfs scrub.";
     };
+    autoScrub.extraFileSystems = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "/data" ];
+      description = ''
+        Scrub targets to add to the computed list: one mount point per btrfs
+        filesystem in <option>fileSystems</option>, skipping those mounted with
+        <literal>x-systemd.automount</literal>. Set this for a mount the rule
+        skips and whose disk you want scrubbed anyway, accepting the cost that
+        the weekly timer then pulls its mount (a LUKS unlock and a spin-up on a
+        laptop) and that a suspend cancels the scrub.
+
+        Name one mount point per filesystem: a scrub reads the whole device, so a
+        second entry for a filesystem that is already in the list (a subvolume
+        mount of it) reads that spindle twice a week.
+      '';
+    };
   };
 
   config = mkIf cfg.enable {
+    # Coverage is computed from the mount table (see header 2): nixpkgs' mkDefault
+    # loses to the plain assignment in a generated hardware-configuration.nix,
+    # mkForce beats it, and hosts declare nothing. One nested definition per
+    # attribute path - the module system rejects `services.btrfs.autoScrub`
+    # declared both as a set and as `services.btrfs.autoScrub.fileSystems`.
     services.btrfs.autoScrub = mkIf cfg.autoScrub.enable {
       enable = true;
       interval = cfg.autoScrub.interval;
+      # One target per *device*, not per mount point: /, /home and /nix on
+      # desktop-leto and server-nike are subvolumes of one filesystem, and a scrub
+      # reads the whole disk, so three entries would read the same spindle three
+      # times a week. This is nixpkgs' own rule (pinned
+      # tasks/filesystems/btrfs.nix:128-146, `uniqueDeviceList`), reproduced here
+      # because the mkForce below has to compute the list itself.
+      fileSystems = mkForce (
+        unique (
+          map (e: e.mountPoint) (
+            foldl' (acc: e: if any (x: x.device == e.device) acc then acc else acc ++ [ e ]) [ ] (
+              mapAttrsToList
+                (mp: fs: {
+                  mountPoint = mp;
+                  device = fs.device;
+                })
+                (
+                  filterAttrs (
+                    _: fs: fs.fsType == "btrfs" && !(any (o: o == "x-systemd.automount") fs.options)
+                  ) config.fileSystems
+                )
+            )
+          )
+          ++ cfg.autoScrub.extraFileSystems
+        )
+      );
     };
 
     # The generated btrfs-scrub-<fs> units carry no RequiresMountsFor (pinned

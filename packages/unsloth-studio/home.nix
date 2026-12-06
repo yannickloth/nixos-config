@@ -5,8 +5,12 @@
 # Studio is not in nixpkgs and upstream installs it imperatively (curl | sh
 # into ~/.unsloth), so this module is activation scripts + systemd user units
 # around that install. Extracted from users/nicky/nicky-hm.nix, where it ran
-# on laptop-p16 only; it is now enabled for nicky on every host so the local
-# System One endpoint exists everywhere.
+# on laptop-p16 only; it is now enabled for nicky on four of the five hosts -
+# evaluated at these pins: laptop-hera, laptop-p16, laptop-xps and server-nike
+# true, desktop-leto false (that host forces
+# `home-manager.users.nicky.unsloth-studio.enable = mkForce false`, see
+# hosts/desktop-leto/desktop-leto.nix) - so the local System One endpoint exists
+# there, and not on the family desktop.
 #
 # The Decision API (Studio → Settings → API → Decision API → "Serve
 # requests") serves open System One decision models (Laya, Clef, ...) behind
@@ -56,8 +60,9 @@
 # collide; a second instance needs its own $HOME prefix as well as its own
 # port. Other users on the host simply point their clients at
 # http://127.0.0.1:<port>. For the API to be up no matter who is logged in,
-# the host must set `users.users.nicky.linger = true` (every host that enables
-# this does: laptop-hera, laptop-p16, laptop-xps, desktop-leto).
+# the host must set `users.users.nicky.linger = true` - measured at these pins,
+# linger is true on all five hosts, including desktop-leto, which enables Studio
+# false.
 # Today it is enabled for nicky only; aeiuno's opencode reaches the same
 # endpoint (users/aeiuno/aeiuno-hm.nix records why, and how to give her her
 # own on a host she owns alone: the import plus `unsloth-studio.enable`).
@@ -67,7 +72,12 @@
 # the supported userland on CachyOS, where install.sh, the in-place llama.cpp
 # rebuilds and the self-update all behave as upstream expects. Everything below
 # is gated on backend = "native", so the two never share a port.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 with lib;
 let
   cfg = config.unsloth-studio;
@@ -95,7 +105,11 @@ in
 {
   # The `ai.slice` both inference stacks run in (see ../ai-slice.nix), imported
   # here so the budget follows the package instead of one user's config.
-  imports = [ ./container.nix ./handoff.nix ../ai-slice.nix ];
+  imports = [
+    ./container.nix
+    ./handoff.nix
+    ../ai-slice.nix
+  ];
 
   options.unsloth-studio = {
     enable = mkEnableOption "Unsloth Studio (local inference web UI + API; Decision API for System One models)";
@@ -172,27 +186,31 @@ in
         # It must be 24, not 22: node 22 ships npm 10, below the npm >= 11
         # floor, and the decision code rejects it.
         $DRY_RUN_CMD ${pkgs.bash}/bin/bash -o pipefail -c '
-          export PATH=${lib.makeBinPath [
-            pkgs.bash
-            pkgs.curl
-            pkgs.gawk
-            pkgs.gnutar
-            pkgs.gzip
-            pkgs.xz
-            pkgs.git
-            pkgs.python3
-            pkgs.nodejs_24
-          ]}:$PATH
+          export PATH=${
+            lib.makeBinPath [
+              pkgs.bash
+              pkgs.curl
+              pkgs.gawk
+              pkgs.gnutar
+              pkgs.gzip
+              pkgs.xz
+              pkgs.git
+              pkgs.python3
+              pkgs.nodejs_24
+            ]
+          }:$PATH
           # The PyPI wheels in the venv (numpy/torch) need the store C/C++
           # runtimes to import; without this the installer `import torch`
           # classification and any probe against the venv fail on NixOS.
           # (Bare $VAR on purpose: a dollar-brace form would be a Nix
           # interpolation inside this string.)
           export LD_LIBRARY_PATH=${unslothRuntimeLibs}:$LD_LIBRARY_PATH
-          env UNSLOTH_SKIP_AUTOSTART=1 NO_COLOR=1 ${pkgs.bash}/bin/sh ${pkgs.fetchurl {
-            url = "https://unsloth.ai/install.sh";
-            sha256 = "0rl07kr37b36ndpjdmnfc1vw16h8zv337alkfyxr3i17d2l269nh";
-          }}
+          env UNSLOTH_SKIP_AUTOSTART=1 NO_COLOR=1 ${pkgs.bash}/bin/sh ${
+            pkgs.fetchurl {
+              url = "https://unsloth.ai/install.sh";
+              sha256 = "0rl07kr37b36ndpjdmnfc1vw16h8zv337alkfyxr3i17d2l269nh";
+            }
+          }
         ' </dev/null || echo "unsloth-studio: installer failed (see output above); continuing" >&2
         # The line above swallows the installer's own failure, so verify the
         # install actually landed: a failed repair must be reported as such
@@ -223,10 +241,12 @@ in
         echo "Installing Unsloth Desktop..."
         # Pinned release (fetchurl verifies the hash): "releases/latest"
         # downloaded and installed whatever GitHub served at switch time.
-        UNSLOTH_DESKTOP_APPIMAGE=${pkgs.fetchurl {
-          url = "https://github.com/unslothai/unsloth/releases/download/v0.1.929-beta/Unsloth-Desktop-Linux.AppImage";
-          sha256 = "dtTeghB6ARrgWgTetiN17J/cA7mno57giHJw5GbJ/Bk==";
-        }}
+        UNSLOTH_DESKTOP_APPIMAGE=${
+          pkgs.fetchurl {
+            url = "https://github.com/unslothai/unsloth/releases/download/v0.1.929-beta/Unsloth-Desktop-Linux.AppImage";
+            sha256 = "dtTeghB6ARrgWgTetiN17J/cA7mno57giHJw5GbJ/Bk==";
+          }
+        }
         $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -Dm0755 "$UNSLOTH_DESKTOP_APPIMAGE" "$app"
       fi
       if [ ! -f "$icon" ] && [ -x "$app" ]; then
@@ -259,7 +279,7 @@ in
             echo "unsloth CLI not installed; skipping" >&2
             exit 0
           fi
-          export PATH=${lib.makeBinPath [pkgs.nodejs_24]}:$PATH
+          export PATH=${lib.makeBinPath [ pkgs.nodejs_24 ]}:$PATH
           exec "$HOME/.local/bin/unsloth" studio -p ${toString cfg.port}
         '';
       };
@@ -370,7 +390,7 @@ in
             echo "unsloth CLI not installed; skipping update" >&2
             exit 0
           fi
-          export PATH=${lib.makeBinPath [pkgs.nodejs_24]}:$PATH
+          export PATH=${lib.makeBinPath [ pkgs.nodejs_24 ]}:$PATH
           exec "$HOME/.local/bin/unsloth" studio update
         '';
       };
@@ -388,7 +408,10 @@ in
       icon = "unsloth-studio";
       terminal = false;
       type = "Application";
-      categories = [ "Utility" "Development" ];
+      categories = [
+        "Utility"
+        "Development"
+      ];
       mimeType = [ "x-scheme-handler/unsloth" ];
       settings.StartupWMClass = "unsloth-studio";
     };
@@ -429,12 +452,13 @@ in
           # pinned llama-server: the Strata handoff on the Strata host (the
           # engine is unloaded at the moment a model is chosen), the
           # interpreter shim on the NixOS hosts.
-          Environment =
-            [ "LD_LIBRARY_PATH=${unslothRuntimeLibs}" ]
-            ++ optional cfg.strataGpuHandoff
-              "LLAMA_SERVER_PATH=${config.home.homeDirectory}/.unsloth/llama.cpp/build/bin/llama-server-handoff"
-            ++ optional (!cfg.strataGpuHandoff)
-              "LLAMA_SERVER_PATH=${config.home.homeDirectory}/.unsloth/llama.cpp/build/bin/llama-server-nixos";
+          Environment = [
+            "LD_LIBRARY_PATH=${unslothRuntimeLibs}"
+          ]
+          ++ optional cfg.strataGpuHandoff "LLAMA_SERVER_PATH=${config.home.homeDirectory}/.unsloth/llama.cpp/build/bin/llama-server-handoff"
+          ++ optional (
+            !cfg.strataGpuHandoff
+          ) "LLAMA_SERVER_PATH=${config.home.homeDirectory}/.unsloth/llama.cpp/build/bin/llama-server-nixos";
           Restart = "on-failure";
           RestartSec = "15s";
           # ExecStartPre runs the GPU handoff (see ./container.nix): it waits

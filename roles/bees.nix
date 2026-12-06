@@ -151,9 +151,13 @@ in
   # The pool half is gated on roles.bees.enable (default true: every host keeps
   # its current behaviour, and a host can now turn it off with one option).
   # A host key named `btrfs` would merge with the system-pool instance (same key
-  # in services.beesd.filesystems, same tier) instead of adding to it. The
-  # message is a single-quoted Nix string: with escaped double quotes nixfmt
-  # rewrites the literal as `a / b`, which is path concatenation.
+  # in services.beesd.filesystems, same tier) instead of adding to it. The message
+  # is single-quoted so the embedded double quotes need no escaping. The thing not
+  # to do here is "embed" a slash by joining string literals with `/`:
+  # `string / string` is Nix PATH concatenation, so the message stops being a
+  # string - that is how this module's message became a path in the first place.
+  # nixfmt neither causes nor fixes it, measured with the pinned nixfmt 1.5.0: both
+  # spellings format byte-identically and `builtins.typeOf message` is `"string"`.
   config.assertions = [
     {
       assertion = !(config.roles.bees.instances ? "btrfs");

@@ -3,10 +3,10 @@
 # ops/plans/2026-12-04-desktop-leto-data-volume.md
 #
 # Read-only. Run as nicky: sh scripts/data-volume-verify.sh
-# The btrfs subvolume checks and the disk-health lines need root and call sudo
-# themselves - so `sudo -v` first, otherwise they report SKIP (as nicky the
-# subvolume ioctl is EPERM, and a check that cannot run must not report FAIL on
-# a healthy volume, nor PASS on a broken one). The Studio and user-postgres
+# The btrfs subvolume checks, the disk-health checks and the volume-space check need
+# root and call sudo themselves - so `sudo -v` first, otherwise they report SKIP (as
+# nicky the subvolume ioctl is EPERM, and a check that cannot run must not report
+# FAIL on a healthy volume, nor PASS on a broken one). The Studio and user-postgres
 # checks read $HOME and the invoking user's systemd user manager, so running
 # this under sudo would test root's (nonexistent) user manager and print a
 # misleading PASS "for nicky".
@@ -14,10 +14,36 @@
 # Each check prints PASS/FAIL. The tmpfiles `v` type falls back to a plain
 # directory silently, so the subvolume checks are gates, not wishes.
 res=0
+skips=0
+todos=0
 chk() { # name, command
   if eval "${2}" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1"; res=1; fi
 }
 show() { echo "--- $1"; eval "${2}" 2>&1 | sed 's/^/    /'; }
+
+# Root-gated helpers. `sudo -n true` succeeds only when a sudo ticket is cached.
+# A check that cannot execute must not push the gate to FAIL (the operator would
+# chase a phantom) and must not PASS, so it becomes a counted SKIP and the gate
+# stays closed. Note the shell semantics these two functions exist to avoid: in
+# `if ! f; then`, the `then` branch runs when f exits NON-zero - writing the
+# guard as a negated predicate is exactly how a gate ends up running its checks
+# in the state where it cannot, and skipping them where it can.
+has_sudo() { sudo -n true 2>/dev/null; }
+root_chk() { # name, command (the command is run with sudo)
+  if has_sudo; then
+    chk "$1" "sudo ${2}"
+  else
+    echo "SKIP  $1 (root: run sudo -v, then re-run)"
+    skips=$((skips + 1))
+  fi
+}
+root_show() { # name, command (a printout, never a check: it must not touch res)
+  if has_sudo; then
+    show "$1" "sudo ${2}"
+  else
+    echo "SKIP  $1 (root: run sudo -v to see it; this line is a printout, not a gate)"
+  fi
+}
 
 [ "$(hostname)" = "desktop-leto" ] || echo "WARNING: not on desktop-leto"
 
@@ -27,22 +53,11 @@ chk  "/data mounted at the fs-tree root" "findmnt -n -o OPTIONS /data | grep -q 
 chk  "/data is a real mount, not a directory" "findmnt -n -o SOURCE /data | grep -q luks-af4c506e"
 # btrfs-progs 6.19 prints `ID <n> gen <n> top level <n> path <name>` in lower
 # case, with no header line (verified against the binary's format string), so the
-# pattern is `path <name>`.
-# sudo-gated checks report SKIP when sudo needs a password and none was given:
-# a check that cannot execute must not push the gate to FAIL (the operator would
-# chase a phantom), and must not PASS.
-need_sudo() { if sudo -n true 2>/dev/null; then return 1; else echo "SKIP  $1 (root: run sudo -v, then re-run)"; return 0; fi; }
-skips=0
-subvol_gate() {
-  if ! need_sudo "$1 is a subvolume"; then
-    skips=$((skips + 1))
-  else
-    chk "$1 is a subvolume" "sudo btrfs subvolume list /data | grep -q 'path $1'"
-  fi
-}
-subvol_gate steam
-subvol_gate lutris
-if ! need_sudo "subvolume list"; then show "subvolume list" "sudo btrfs subvolume list /data"; fi
+# pattern is `path <name>`, anchored to the end of the line so `/data2`-style
+# names cannot match.
+root_chk "steam is a subvolume" "btrfs subvolume list /data | grep -qE 'path steam\$'"
+root_chk "lutris is a subvolume" "btrfs subvolume list /data | grep -qE 'path lutris\$'"
+root_show "subvolume list"   "btrfs subvolume list /data"
 show "directory ownership"  "ls -ld /data /data/shared /data/steam /data/steam/* /data/lutris /data/lutris/*"
 # Both negations are vacuous on an absent system: `! findmnt /data/postgres`
 # passes with no /data at all, and a missing 00-nixos.conf has no postgres rule.
@@ -67,8 +82,23 @@ chk  "data.mount active, unit-managed for this volume" "systemctl is-active -q d
 chk  "data-mountpoint ran"   "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ]"
 chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
-chk  "weekly scrub covers /data" "systemctl is-enabled -q btrfs-scrub-data.timer && systemctl cat btrfs-scrub-data.service | grep -q 'scrub start -B  */data'"
+# The timer alone proves nothing: assert the command it fires at, target included
+# (the trailing space class is why: nixpkgs builds `scrub start -B  <fs>` with two
+# spaces, and `*/data` would also match `/data2`).
+chk  "weekly scrub covers /data" "systemctl is-enabled -q btrfs-scrub-data.timer && systemctl cat btrfs-scrub-data.service | grep -qE 'scrub start -B[[:space:]]+/data[[:space:]]*\$'"
 chk  "weekly scrub ordered behind /data" "systemctl show -p RequiresMountsFor --value btrfs-scrub-data.service | grep -qw /data"
+# A scrub that is scheduled is not a scrub that has run. `btrfs scrub status` exits
+# non-zero when /data is not mounted; its state line is printed, and a volume whose
+# first weekly scrub has not finished says `cancelled` (the spelling is in the
+# btrfs-progs 6.19 binary's string table, beside `%s done`), so the note is a TODO.
+root_chk "scrub status readable on /data" "btrfs scrub status /data"
+if has_sudo; then
+  show "scrub status"        "sudo btrfs scrub status /data"
+  if sudo btrfs scrub status /data 2>/dev/null | grep -qi cancel; then
+    echo "TODO  no completed scrub on /data yet - check again after the first weekly timer run"
+    todos=$((todos + 1))
+  fi
+fi
 # list-unit-files exits 0 with an empty table, so the check is on its output.
 # list-unit-files prints an empty table and exits 0, so an unreadable systemd
 # (no /run/systemd/system) would PASS. Anchor on the positive state.
@@ -107,13 +137,38 @@ echo "    its own tmpfiles rules and runs initdb into them."
 show "bees index sizing"     "systemctl show -p MemoryMin -p LimitMEMLOCK beesd@hdd.service beesd@btrfs.service"
 # These are checks, not printouts: a `show` never touches $res, so a hard-failing
 # smartctl or usage report left "GATE: all checks passed" standing.
-if sudo -n true 2>/dev/null; then
-  show "disk health"        "sudo smartctl -H /dev/sda; sudo smartctl -A /dev/sda | grep -E 'Reallocated_Sector_Ct|Current_Pending_Sector|Spin_Retry_Count'"
-  chk  "disk health readable" "sudo smartctl -H /dev/sda | grep -qi 'verified to be OK'"
+# The disk is derived from the volume's own mapper, not spelled /dev/sda: the
+# health of the wrong disk must not be able to PASS this gate. The derivation runs
+# as root because it cannot be done otherwise - `lsblk -no PKNAME` on the mapper is
+# EMPTY for an unprivileged user (measured on this host), which would skip this
+# block even with a sudo ticket.
+disk=""
+if has_sudo; then disk=$(sudo lsblk -no PKNAME "$(findmnt -n -o SOURCE /data)" 2>/dev/null | head -1); fi
+if has_sudo && [ -n "$disk" ]; then
+  show "disk health ($disk)" "sudo smartctl -H /dev/${disk}; sudo smartctl -A /dev/${disk} | grep -E 'Reallocated_Sector_Ct|Current_Pending_Sector|Spin_Retry_Count'"
+  # smartctl's own exit status is the health verdict (2 = SMART failing), which is
+  # version-robust; the ATA/SCSI wording is not ("verified to be OK" is SCSI only).
+  chk  "disk SMART self-assessment passes" "sudo smartctl -H /dev/${disk}"
+  # Threshold chosen so the gate stays meaningful on a 17-year-old spindle: a
+  # non-zero Current_Pending_Sector means sectors the drive cannot read right now
+  # (the early warning this gate is for), so it must be 0. Reallocated sectors and
+  # Spin_Retry_Count are printed for the operator, not gated - a used disk can
+  # carry some and keep a perfectly healthy track record, and a permanently red
+  # gate is a gate the operator learns to ignore.
+  # The value is read OUTSIDE the checked string: `$( … )` inside a double-quoted
+  # argument restarts the quoting rules, so an awk program written there as
+  # '{ print \$NF }' reaches awk with a literal backslash (measured: "awk: backslash
+  # not last character on line"), which fails the gate on a healthy disk.
+  pending=$(sudo smartctl -A "/dev/${disk}" | awk '/Current_Pending_Sector/ { print $NF }' | head -1)
+  chk  "disk has no pending sectors (raw value: $pending)" "test \"$pending\" = 0"
   show "volume space"      "sudo btrfs filesystem usage -T /data"
-  chk  "volume space readable" "sudo btrfs filesystem usage -T /data | grep -q 'Device'"
+  chk  "volume space readable" "sudo btrfs filesystem usage -T /data | grep -qi 'Device size'"
 else
-  echo "SKIP  disk health + volume space (root: run sudo -v, then re-run)"
+  if has_sudo; then
+    echo "SKIP  disk health + volume space (the /data mount answered no holder device - check findmnt/lsblk)"
+  else
+    echo "SKIP  disk health + volume space (root: run sudo -v, then re-run)"
+  fi
   skips=$((skips + 2))
 fi
 
@@ -122,17 +177,29 @@ fi
 # EnvironmentFile override is gated as a whole attribute, so no empty unit file is
 # written either. The unit file the Studio-enabled generation left behind is not
 # wanted by any target, so it cannot start, but it should still be removed.
-unit="$HOME/.config/systemd/user/unsloth-studio.service"
-if systemctl --user is-enabled -q unsloth-studio.service 2>/dev/null; then
-  echo "TODO  unsloth-studio.service is still enabled: systemctl --user disable --now unsloth-studio.service; rm $unit"
-elif [ -e "$unit" ]; then
-  echo "TODO  stale $unit from the Studio-enabled generation: rm $unit; systemctl --user daemon-reload"
+# The user manager is unreachable from a non-graphical session: `systemctl --user`
+# then answers with an error, and 2>/dev/null turns it into an empty table - a PASS
+# with nothing measured. Anchor on the session's own D-Bus socket, and skip when it
+# is absent (a check that cannot run is a SKIP, not a FAIL of the config).
+bus="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus"
+if [ -S "$bus" ]; then
+  unit="$HOME/.config/systemd/user/unsloth-studio.service"
+  if systemctl --user is-enabled -q unsloth-studio.service 2>/dev/null; then
+    echo "TODO  unsloth-studio.service is still enabled: systemctl --user disable --now unsloth-studio.service; rm $unit"
+    todos=$((todos + 1))
+  elif [ -e "$unit" ]; then
+    echo "TODO  stale $unit from the Studio-enabled generation: rm $unit; systemctl --user daemon-reload"
+    todos=$((todos + 1))
+  else
+    echo "PASS  no Studio user unit for $(id -un)"
+  fi
+  # Positive anchor inside the anchor: a real user session lists units, so the
+  # negation below is measured against a populated table.
+  chk  "no user postgres unit for nicky" "systemctl --user list-unit-files --no-legend | grep -q . && ! systemctl --user list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
 else
-  echo "PASS  no Studio user unit for $(id -un)"
+  echo "SKIP  Studio + user postgres units: no user manager socket at $bus (run this in the desktop session)"
+  skips=$((skips + 2))
 fi
-# The user manager is unreachable from a non-graphical session, and 2>/dev/null
-# turns that into an empty table - a PASS with nothing measured. Anchor it.
-chk  "no user postgres unit for nicky" "systemctl --user is-system-running >/dev/null 2>&1 && ! systemctl --user list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
 
 # The games only live here once each account has registered its library. Steam
 # owns ~/.config/Steam/libraryfolders.vdf, so this is checked, not configured.
@@ -143,27 +210,37 @@ for u in nicky aeiuno sven aaron; do
   # otherwise the SKIP branch below is unreachable and all four accounts print
   # "has not started Steam yet".
   if [ ! -r "/home/$u" ]; then
-    echo "SKIP  $u: /home/$u is not readable by $(id -un) - run this check as $u (Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u)"
+    echo "TODO  $u: run this check as $u - Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u (/home/$u is 0700, $(id -un) cannot read it)"
+    todos=$((todos + 1))
   elif [ -r "$d" ]; then
     if grep -q "/data/steam/$u" "$d"; then echo "PASS  steam library registered for $u";
-    else echo "TODO  $u: Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u"; fi
+    else echo "TODO  $u: Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u"; todos=$((todos + 1)); fi
   elif [ -e "$d" ]; then
     # The account's home is 0700, so a non-root run gets EACCES, which is not
     # "Steam never started". Say which one it is, and how to check it.
-    echo "SKIP  $u: libraryfolders.vdf exists but is not readable by $(id -un) - run this check as $u (Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u)"
+    echo "TODO  $u: libraryfolders.vdf exists but is not readable by $(id -un) - run this check as $u (Steam -> Settings -> Storage -> Add Drive -> /data/steam/$u)"
+    todos=$((todos + 1))
   else
     echo "TODO  $u has not started Steam yet (no libraryfolders.vdf)"
+    todos=$((todos + 1))
   fi
 done
 
 echo
 # A gate that could not execute is not a pass: the subvolume gates are the whole
 # point of this script (tmpfiles `v` falls back to a plain directory silently), so
-# skipped root checks keep the gate closed until they run.
+# skipped root checks keep the gate closed until they run. Manual TODOs do not
+# close the gate - they are the per-account clicks the config cannot make - but
+# they are named in the verdict so a green line cannot hide an unregistered
+# library.
 if [ "$res" = 0 ] && [ "$skips" = 0 ]; then
-  echo "GATE: all checks passed"
+  if [ "$todos" = 0 ]; then
+    echo "GATE: all checks passed"
+  else
+    echo "GATE: all checks passed - $todos manual TODO(s) listed above still open"
+  fi
 elif [ "$res" = 0 ]; then
-  echo "GATE: INCOMPLETE - $skips root check(s) skipped; run sudo -v and re-run before loading games"
+  echo "GATE: INCOMPLETE - $skips check(s) skipped; run sudo -v and re-run before loading games"
   res=1
 else
   echo "GATE: failures above - fix before loading games"
@@ -177,3 +254,7 @@ echo "  Lutris: install to /data/lutris/<user>; runners and prefixes stay in ~/.
 echo
 echo "Then: launch one Proton title from two accounts. A 'pfx is not owned by you'"
 echo "error means a library is shared - the per-account layout is the point of this design."
+# The verdict must be the exit status: a `show`/`echo` chain would otherwise leave
+# the script's status at 0, so `sh scripts/data-volume-verify.sh && next-step`
+# proceeded straight through a failing gate.
+exit "$res"

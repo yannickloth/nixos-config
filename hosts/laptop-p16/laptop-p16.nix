@@ -2,18 +2,19 @@
 
 with lib;
 {
-  # Scrub coverage: hosts/laptop-p16/hardware-configuration.nix pins the generated
-  # per-mount option fileSystems."/".btrfs.autoScrub.fileSystems = [ "/" ], which
-  # fixes services.btrfs.autoScrub.fileSystems at [ "/" ] - so this host's LUKS
-  # /data btrfs got NO btrfs-scrub-data unit and was never scrubbed (the nixpkgs
-  # default would have covered every btrfs mount point, deduplicated per device:
-  # pinned tasks/filesystems/btrfs.nix:131-143; the pin is what defeats it, and
-  # roles/btrfs.nix says so). mkForce overrides the pinned list; keep it in sync
-  # with this host's btrfs mount points.
-  services.btrfs.autoScrub.fileSystems = lib.mkForce [
-    "/"
-    "/data"
-  ];
+  # Scrub coverage is NOT declared here: roles/btrfs.nix:14-40 computes
+  # services.btrfs.autoScrub.fileSystems from config.fileSystems with mkForce,
+  # which beats the plain `services.btrfs.autoScrub.fileSystems = [ "/" ]` this
+  # host's generated hardware-configuration.nix carries at :101. The computed list
+  # contains NO /data for this host on purpose: /data here is mounted with
+  # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix:33-43), so a weekly
+  # scrub service would pull its mount - a LUKS unlock and a disk spin-up - and
+  # nixpkgs cancels a scrub on every suspend
+  # (tasks/filesystems/btrfs.nix:184-187, 201-203): a 465 GiB scrub on a machine
+  # that suspends starts over every week and finishes never. Accept that, and
+  # watch this spindle with smartctl.
+  # roles.btrfs.autoScrub.extraFileSystems = [ "/data" ]; is the switch if you
+  # want the scrub anyway.
 
   imports = [
     # Include the results of the hardware scan.

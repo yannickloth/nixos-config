@@ -4,10 +4,16 @@
 # renders the fstab entry (filesystems.nix:498) and leaves the directory to the
 # initrd's fstab parser, which mounts a path it expects to exist. The
 # directory-creating mechanism this config does have - systemd.tmpfiles - runs
-# After=local-fs.target (tmpfiles.nix:253-261), i.e. after the mount unit has
-# already been attempted. So on a host whose secondary volume's mount point does
-# not exist yet, the mount fails on the first boot, and with no `nofail` on the
-# entry it takes the boot to emergency mode with it.
+# *after* the mount units: `systemd-tmpfiles-setup.service` is an upstream unit
+# (nixpkgs only lists it, pinned nixos/modules/system/boot/systemd/tmpfiles.nix:
+# 230-236), and its own unit file - measured on this host at
+# /etc/systemd/system/systemd-tmpfiles-setup.service, a symlink into the systemd
+# package - says `After=local-fs.target`, `Before=sysinit.target`,
+# `ExecStart=systemd-tmpfiles --create --remove --boot`. (The `tmpfiles.nix`
+# block at :252-261 is `systemd-tmpfiles-resetup`, the *switch-time* unit; it is
+# the same ordering, not the boot one.) So on a host whose secondary volume's
+# mount point does not exist yet, the mount fails on the first boot, and with no
+# `nofail` on the entry it takes the boot to emergency mode with it.
 #
 # That is a property of the mechanism, not of one host, which is why it lives
 # here. desktop-leto hit it first (ops/plans/2026-12-04-desktop-leto-data-volume.md);
@@ -37,14 +43,32 @@ let
   # from systemd's own path rule (unit(5)): "/" becomes "-" and leading/trailing/
   # duplicate "/" are dropped, so /data -> data.mount. nixpkgs implements exactly
   # that rule in nixos/lib/utils.nix:106-155 (escapeSystemdPath, used the same way
-  # by iso-image.nix:918). Its exact behaviour, measured: trailing, leading and
-  # duplicate slashes are NORMALIZED (so /data/ and /data//x are accepted and
-  # become data and data-x), and it throws only on `..` components and on a
-  # relative path that reduces to nothing (utils.nix:141). The guard this module
-  # needs is therefore its own assertion below - absolute paths, never "/" -
-  # because a unit named `-mountpoint` ordered before `-.mount` would chmod 0755
-  # the root filesystem.
+  # by iso-image.nix:918). Its exact behaviour, measured against the pinned source
+  # with these inputs: /data -> data; /data/, //data, /data/. -> data (leading,
+  # trailing and duplicate slashes and "." components are NORMALIZED); "/", "//"
+  # and "///" -> "-" (the root filesystem); /data-x -> data\x2dx and /.hidden ->
+  # \x2ehidden (dash and leading dot are hex-escaped, which is systemd's own
+  # spelling, so those paths are legal here); "/data/.." and "/.." -> throw
+  # (utils.nix:141, the only throw).
   mountUnit = mp: "${utils.escapeSystemdPath mp}.mount";
+
+  # Canonical spelling: absolute, with no empty component (no trailing or
+  # duplicate "/") and no "." or ".." component. Exactly the spellings
+  # escapeSystemdPath collapses are what this rules out, and the guard has to
+  # rule them out on the input, not on the escaped name:
+  #   - the all-slash spellings escape to "-", so `/` in any spelling would make
+  #     this module build `-mountpoint` and order it before `-.mount`, chmod 0755
+  #     on the root filesystem;
+  #   - /data/ and /data/. both escape to "data", so two entries can name one
+  #     mount point, and listToAttrs keeps only the last - a preparer silently
+  #     lost. Canonical paths are unique, so uniqueness follows from it.
+  # Measured against the round-trip test this replaces: "/" + unescape(escape mp)
+  # == mp accepts "//" (escapes to "-", rebuilds to "//") and rejects /data-x and
+  # /.hidden, i.e. it is wrong in both directions.
+  isCanonicalMountPoint =
+    mp:
+    lib.strings.hasPrefix "/" mp
+    && lib.filter (p: p == "" || p == "." || p == "..") (lib.tail (lib.splitString "/" mp)) == [ ];
 in
 {
   options.roles.data-volume.mountPoints = lib.mkOption {
@@ -53,26 +77,21 @@ in
     example = [ "/data" ];
     description = ''
       Mount points of secondary volumes declared in config.fileSystems whose
-      directory must exist before their mount unit runs. Absolute paths only.
+      directory must exist before their mount unit runs. Canonical absolute
+      paths: no trailing or duplicate "/", no "." or ".." component, never "/".
     '';
   };
 
   config = lib.mkIf (cfg.mountPoints != [ ]) {
     assertions = [
       {
-        # Canonical spelling, checked against the escaped form: mp must equal
-        # "/" + (escaped name with "-" back to "/"). escapeSystemdPath normalizes
-        # leading, trailing and duplicate slashes and "." components, so /data/,
-        # //data and /data/. all escape to "data" - a plain "is absolute" test
-        # accepts them, and the "/" spellings escape to "-", exactly the target
-        # this unit must never touch: `-mountpoint` ordered before `-.mount` would
-        # chmod 0755 the root filesystem. Canonicality also makes the names unique,
-        # which matters because listToAttrs keeps only the last entry of a duplicate
-        # name: a colliding entry silently loses its preparer.
-        assertion = lib.all (
-          mp: mp == "/" + lib.strings.replaceStrings [ "-" ] [ "/" ] (utils.escapeSystemdPath mp)
-        ) cfg.mountPoints;
-        message = ''roles.data-volume.mountPoints: entries must be absolute and canonically spelled - no trailing/duplicate slashes, no "." components, nothing escapeSystemdPath normalizes to a shorter path or to "-", and unique after escaping. Note: this message is a single-quoted Nix string on purpose - with escaped double quotes inside, nixfmt rewrites the literal as `a / b`, which is PATH concatenation, so the message stops being a string.'';
+        assertion = lib.all isCanonicalMountPoint cfg.mountPoints;
+        message = ''roles.data-volume.mountPoints: every entry must be a canonical absolute path - no trailing or duplicate "/", no "." or ".." component, and never "/" in any spelling (this unit chmods 0755 its target, and the root filesystem is mounted by the system units already).'';
+      }
+      {
+        assertion =
+          lib.length (lib.unique (map utils.escapeSystemdPath cfg.mountPoints)) == lib.length cfg.mountPoints;
+        message = "roles.data-volume.mountPoints: two entries produce the same unit name. With canonical paths this means the same mount point is listed twice, and systemd.services is built with listToAttrs - the last entry wins and the other preparer is silently lost.";
       }
     ];
 

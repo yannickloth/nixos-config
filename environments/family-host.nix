@@ -206,7 +206,20 @@
   # every host with directories nothing consumes.
   systemd.tmpfiles.rules =
     let
-      studioEnabled = config.home-manager.users.nicky.unsloth-studio.enable or false;
+      # The service directories follow the users who actually configured the
+      # service: the paths are per-user options in the home-manager module
+      # (users/nicky/nicky-hm.nix:343-344 sets unsloth-studio.dataDir and
+      # .podmanStorageRoot), so gating the rules on ONE user's flag is a coupling -
+      # a second account that enables Studio (users/aeiuno/aeiuno-hm.nix invites
+      # exactly that) would get a missing graphroot, and podman fails every command
+      # when its storage.conf path is absent. So every user's own settings produce
+      # their own directory, with their own ownership. Only /data paths are in
+      # scope here - the defaults of these options are inside $HOME, and the home
+      # tree is not this module's business.
+      studioUsers = lib.filterAttrs (_: uc: uc.enable or false) (
+        lib.mapAttrs (_: u: u.unsloth-studio or { }) config.home-manager.users
+      );
+      onData = p: p != null && lib.strings.hasPrefix "/data/" p;
     in
     [
       "d /data 0755 root root -" # root-FS dir on hosts with no second volume; mount point on the others
@@ -214,11 +227,17 @@
     ++ lib.optionals config.services.postgresql.enable [
       "d /data/postgres 0750 postgres postgres -" # PostgreSQL 18 cluster
     ]
-    ++ lib.optionals studioEnabled [
-      "d /data/unsloth 0700 nicky nicky -" # Unsloth Studio model data
-      # Studio's container backend: the graphroot its own storage.conf points at
-      # (unsloth-studio.podmanStorageRoot). This is not the system podman
-      # storage, which stays at the default /var/lib/containers/storage.
-      "d /data/containers 0755 nicky nicky -"
-    ];
+    ++ lib.concatMap (
+      u:
+      let
+        uc = config.home-manager.users.${u}.unsloth-studio;
+      in
+      lib.optionals (onData uc.dataDir) [ "d ${uc.dataDir} 0700 ${u} ${u} -" ] # Studio model data (HF cache, host drop)
+      ++ lib.optionals (onData uc.podmanStorageRoot) [
+        # Studio's container backend: the graphroot its own storage.conf points
+        # at (unsloth-studio.podmanStorageRoot). This is not the system podman
+        # storage, which stays at the default /var/lib/containers/storage.
+        "d ${uc.podmanStorageRoot} 0755 ${u} ${u} -"
+      ]
+    ) (lib.attrNames studioUsers);
 }

@@ -33,8 +33,12 @@ with lib;
   # plays - per-user libraries, standard Steam, duplicate installs accepted
   # (owner's decision 2026-12-05) - and btrfs block-level deduplication
   # (roles/bees.nix) collapses the duplicate game data back to one physical
-  # copy - which is what keeps a shared 465 GiB volume feasible. Bees is offline
-  # and collapses only byte-identical extents, so the budget is the unique bytes. The legacy /steamlib
+  # copy. That is a capacity saving, not what makes the volume fit: bees runs
+  # offline and collapses only byte-identical extents, so the budget is the
+  # UNIQUE bytes, and the libraries the family plans (130-150 GiB of library per
+  # account) do not fit on 465 GiB unless the accounts play largely the same
+  # games - see the capacity arithmetic in
+  # ops/plans/2026-12-04-desktop-leto-data-volume.md §7. The legacy /steamlib
   # subvolume is no longer a Steam library; it can be deleted once every
   # account has reinstalled the games it wants.
   programs.steam = {
@@ -58,7 +62,17 @@ with lib;
   ];
 
   networking.firewall.extraInputRules = (import ../lib).privateNetRules {
-    tcp = [ "27015" "27036" "27037" "27040" ];
-    udp = [ "10400" "10401" "27015" "27031-27036" ];
+    tcp = [
+      "27015"
+      "27036"
+      "27037"
+      "27040"
+    ];
+    udp = [
+      "10400"
+      "10401"
+      "27015"
+      "27031-27036"
+    ];
   };
 }

@@ -2,19 +2,6 @@
 
 with lib;
 {
-  # Scrub coverage: hosts/laptop-hera/hardware-configuration.nix pins the generated
-  # per-mount option fileSystems."/".btrfs.autoScrub.fileSystems = [ "/" ], which
-  # fixes services.btrfs.autoScrub.fileSystems at [ "/" ] - so this host's LUKS
-  # /data btrfs got NO btrfs-scrub-data unit and was never scrubbed (the nixpkgs
-  # default would have covered every btrfs mount point, deduplicated per device:
-  # pinned tasks/filesystems/btrfs.nix:131-143; the pin is what defeats it, and
-  # roles/btrfs.nix says so). mkForce overrides the pinned list; keep it in sync
-  # with this host's btrfs mount points.
-  services.btrfs.autoScrub.fileSystems = lib.mkForce [
-    "/"
-    "/data"
-  ];
-
   imports = [
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
