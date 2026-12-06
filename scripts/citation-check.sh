@@ -103,11 +103,29 @@ TEXT_EXT='nix md sh json toml yaml yml conf txt pl rs c h'
 if git rev-parse --git-dir >/dev/null 2>&1; then
   ext_re=$(printf '%s|' $TEXT_EXT); ext_re=${ext_re%|}
   tracked=$(git ls-files | grep -E "\.($ext_re)$" || true)
+elif [ -f .git/HEAD ] || git rev-parse --git-dir >/dev/null 2>&1; then
+  # A checkout whose .git is a file (a git worktree) still has the index.
+  ext_re=$(printf '%s|' $TEXT_EXT); ext_re=${ext_re%|}
+  tracked=$(git ls-files | grep -E "\.($ext_re)$" || true)
 else
-  name_args=""
-  for ext in $TEXT_EXT; do name_args="$name_args -o -name *.$ext"; done
-  # shellcheck disable=SC2086
-  tracked=$(eval find . -type f \( ${name_args#-o } \) -print 2>/dev/null | sed 's|^\./||' || true)
+  # Store-copy mode (`nix copy`'s source tree, no git). One `find -regex`, not a
+  # generated `-name *.ext` list: round 19 measured that the earlier
+  # `eval find ... -name *.$ext` form died in this mode - the globs expanded
+  # against the repo root first, so eval received `( -o -name flake.nix
+  # secrets.nix -o -name AGENTS.md infra.md … )`, a syntax error, and the scan
+  # covered **zero** files while the run reported success-shaped output.
+  # `-regex` needs no shell metacharacters, so nothing expands on the way.
+  ext_re=$(printf '%s|' $TEXT_EXT); ext_re=${ext_re%|}
+  tracked=$(find . -type f -regextype posix-extended \
+    -regex ".*\.(${ext_re})" -print 2>/dev/null | sed 's|^\./||' || true)
+fi
+
+# `git ls-files` quotes a path that contains a space (`"a b.md"`), and this scan
+# splits on whitespace, so such a name would be silently skipped in host mode.
+# The repo has none; if one appears, say so loudly rather than scan past it.
+if printf '%s\n' "${tracked:-}" | grep -q '^"'; then
+  printf 'citation-check: git ls-files reported a quoted path (a file name with a space); this scan splits on whitespace and cannot read it reliably.\n' >&2
+  exit 2
 fi
 
 # The repo's own top-level directories. A citation whose first component is one of
@@ -156,7 +174,7 @@ candidates=$(
           gsub(/ /, "", seg)
           line = substr(line, 1, RSTART - 1) seg substr(line, RSTART + RLENGTH)
         }
-        n = split(line, toks, /[ (`|,"]/)
+        n = split(line, toks, /[ (`|,";]/)
         last = ""
         for (i = 1; i <= n; i++) {
           t = toks[i]

@@ -71,9 +71,14 @@ let
   automountUnit = mp: "${utils.escapeSystemdPath mp}.automount";
   # Paths a preparer must never take over: this unit `chmod 0755`s its entry at every
   # activation, and these belong to the mount/closure that owns them.
+  # `/dev` is here because nixpkgs declares `/dev/shm` in
+  # `tasks/filesystems.nix:596`, so a `/dev/shm` entry passes the
+  # "is a mount point of this config" assertion on a standard config - the
+  # guard must catch it at the reserved-path test, not rely on the mount test.
   reservedMountPoints = [
     "/"
     "/boot"
+    "/dev"
     "/etc"
     "/home"
     "/nix"
