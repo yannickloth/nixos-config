@@ -4,11 +4,11 @@ with lib;
 {
   # Scrub coverage is NOT declared here: roles/btrfs.nix:132-154 computes
   # services.btrfs.autoScrub.fileSystems from config.fileSystems with mkForce
-  # (`fileSystems = mkForce (` at :132); lines 14-40 are the comment about it,
+  # (`fileSystems = mkForce (` at :132); lines 14-54 are the comment about it,
   # which beats the plain `services.btrfs.autoScrub.fileSystems = [ "/" ]` this
   # host's generated hardware-configuration.nix carries at :101. The computed list
   # contains NO /data for this host on purpose: /data here is mounted with
-  # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix:45-51, the `options` list), so a weekly
+  # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix:52-58, the `options` list), so a weekly
   # scrub service would pull its mount - a LUKS unlock and a disk spin-up - and
   # nixpkgs cancels a scrub on every suspend
   # (tasks/filesystems/btrfs.nix:183-186, 201-203): a 465 GiB scrub on a machine

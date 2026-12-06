@@ -139,7 +139,7 @@ in
 
   # Dedicated PostgreSQL role password for the LiteLLM proxy's own database
   # (services/litellm-proxy.nix). server-nike and laptop-p16 consume it (the
-  # proxy is enabled on both: hosts/laptop-p16/laptop-p16.nix:222), so a re-key
+  # proxy is enabled on both: hosts/laptop-p16/laptop-p16.nix:223), so a re-key
   # narrowed to one host's key would break the other's proxy DB. Keeping the
   # user key as a recovery recipient matches pg-nicky-password.
   "litellm-db-password.age".publicKeys = [ user-nicky ] ++ hosts;

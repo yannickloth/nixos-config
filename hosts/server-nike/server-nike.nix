@@ -173,10 +173,16 @@ with lib;
   # systemd-tmpfiles' `d` type adjusts mode and ownership of existing directories
   # (tmpfiles.d(5), "Create a directory. The mode and ownership will be adjusted if
   # specified") and systemd-tmpfiles-setup.service runs After=local-fs.target, so
-  # its rules are the last writer - without this opt-out they reset these dirs from
-  # 2770 setgid group-write to 0700/0755 nicky:nicky at every activation, which is
-  # Studio's group share and its podman storage. See environments/family-host.nix
-  # and roles/data-dir-ownership.nix.
+  # its rules are the last writer at boot; at switch the same is true of
+  # systemd-tmpfiles-resetup, which re-runs through sysinit-reactivation.target
+  # before the unit restarts (pinned
+  # switch-to-configuration-ng/src/main.rs:2439-2452 vs :2513-2568). Without this
+  # opt-out they reset these dirs from 2770 setgid group-write to 0700/0755
+  # nicky:nicky on every boot and every activation, which is Studio's group share
+  # and its podman storage. The other writer the fleet must not let run last on a
+  # covered mount point is the mount-point preparer's chmod - guarded by
+  # `mountpoint -q` since round 20. See environments/family-host.nix and
+  # roles/data-dir-ownership.nix.
   roles.family-host.hostManagedDataDirs = [
     "/data/containers/nicky"
     "/data/unsloth"

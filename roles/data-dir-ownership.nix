@@ -12,6 +12,12 @@
 # After=local-fs.target (measured from this host's
 # /etc/systemd/system/systemd-tmpfiles-setup.service), i.e. after the units that
 # sit inside the mount chain, so the last writer of the mode is the fleet rule.
+# The same holds at activation: tmpfiles re-runs via sysinit-reactivation.target
+# before the unit restarts (pinned switch-to-configuration-ng/src/main.rs:2439-2452
+# vs :2513-2568), and round 20 closed the one unit that broke this rule — the
+# mount-point preparer's unguarded `chmod 0755` used to land last on covered
+# mount points at switch (it is guarded by `mountpoint -q` now,
+# roles/data-volume.nix).
 # On server-nike that reset /data/unsloth and /data/containers/nicky from 2770
 # (setgid, group-writable: the Studio-external share, Studio's group access, and
 # Studio's podman storage) to the fleet's 0700/0755 nicky:nicky, on every boot.

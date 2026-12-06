@@ -89,10 +89,13 @@ pin=${PIN_NIXPKGS:-}
 stc=${PIN_STC:-}
 agenix=${PIN_AGENIX:-}
 
-if [ -z "$pin" ] || [ -z "$stc" ] || [ -z "$agenix" ]; then
+if [ -z "$pin" ] || [ -z "$stc" ] || [ -z "$agenix" ] \
+   || [ ! -d "$pin" ] || [ ! -d "$stc" ] || [ ! -d "$agenix" ]; then
   printf 'citation-check: PIN_NIXPKGS, PIN_STC and PIN_AGENIX are required (a run without them cannot judge citations that name pinned sources).\n' >&2
   printf '  PIN_NIXPKGS=<nixpkgs source> PIN_STC=<switch-to-configuration-ng source> PIN_AGENIX=<agenix source> sh scripts/citation-check.sh\n' >&2
   printf '  CI supplies all three from the flake (flake.nix, checks.citations).\n' >&2
+  printf '  Each must be a non-empty, existing directory; a pin pointing at nothing\n' >&2
+  printf '  silently removes every pinned citation - its only reading.\n' >&2
   exit 2
 fi
 
@@ -101,10 +104,6 @@ fi
 TEXT_EXT='nix md sh json toml yaml yml conf txt pl rs c h py'
 
 if git rev-parse --git-dir >/dev/null 2>&1; then
-  ext_re=$(printf '%s|' $TEXT_EXT); ext_re=${ext_re%|}
-  tracked=$(git ls-files | grep -E "\.($ext_re)$" || true)
-elif [ -f .git/HEAD ] || git rev-parse --git-dir >/dev/null 2>&1; then
-  # A checkout whose .git is a file (a git worktree) still has the index.
   ext_re=$(printf '%s|' $TEXT_EXT); ext_re=${ext_re%|}
   tracked=$(git ls-files | grep -E "\.($ext_re)$" || true)
 else
@@ -174,6 +173,11 @@ candidates=$(
         # Nix option path (`networking.firewall:8080`, `…fstab.text:91`) is not a
         # citation at all - write `file.nix:NNN` for those.
         if (e ~ /^(nix|md|sh|pl|rs|json|py|c|txt)$/) return 1
+        # Scanned extensions this check reads like citations; unit and archive
+        # names it cannot read. Both routes report UNGUARDED and neither is silent,
+        # so the "never silent" promise in the script header covers exactly the
+        # extensions the scan set has.
+        if (e ~ /^(toml|yaml|yml|conf|h)$/) return 1
         if (e ~ /^(mount|service|socket|target|timer|automount|gz|log)$/) return 1
         return 0
       }
@@ -245,7 +249,8 @@ candidates_for() {
       # a path inside a pin. Matching it by basename too would let a citation of a repo
       # path pass because some unrelated file of the same basename, elsewhere in the
       # tree, is long enough - the exact defect this check exists to catch.
-      printf '%s\n' "$tracked" | grep -x -e "$name" -e "./$name" 2>/dev/null || true
+      esc_name=$(printf '%s' "$name" | sed 's/[.[\*^$]/\\&/g')
+      printf '%s\n' "$tracked" | grep -x -e "$esc_name" -e "./$esc_name" 2>/dev/null || true
       # Pinned sources are addressed by their path inside the source tree, so the name
       # has to match a path's tail exactly (`services/databases/postgresql.nix` is
       # <nixpkgs>/nixos/modules/services/databases/postgresql.nix). Tail-exact, not
@@ -259,7 +264,9 @@ candidates_for() {
       # A bare basename legitimately denotes several files (the repo's `btrfs.nix` and
       # the pinned nixpkgs `tasks/filesystems/btrfs.nix`); the caller accepts a pass if
       # any reading has the lines.
-      printf '%s\n' "$tracked" | grep -x -e "$name" -e "./$name" -e ".*/$base" 2>/dev/null || true
+      esc_name=$(printf '%s' "$name" | sed 's/[.[\*^$]/\\&/g')
+      esc_base=$(printf '%s' "$base" | sed 's/[.[\*^$]/\\&/g')
+      printf '%s\n' "$tracked" | grep -x -e "$esc_name" -e "./$esc_name" -e ".*/$esc_base" 2>/dev/null || true
       [ -n "$pin_index" ] && printf '%s\n' "$pin_index" | grep -F "/$base" 2>/dev/null || true
       ;;
   esac
@@ -318,12 +325,16 @@ EOF
 done
 
 n_tot=$(printf '%s\n' "$candidates" | grep -c . || true)
+if [ "$n_tot" = 0 ]; then
+  printf 'citation-check: the scan set is non-empty but produced no citations - with a sparse checkout every file read is skipped, and a check that judges nothing is not a pass.\n' >&2
+  exit 2
+fi
 [ -s "$off_file" ] && cat "$off_file"
 [ -s "$ungr_file" ] && cat "$ungr_file"
 n_off=$( [ -s "$off_file" ] && grep -c . "$off_file" || echo 0)
 n_ungr=$( [ -s "$ungr_file" ] && grep -c . "$ungr_file" || echo 0)
 
-printf 'citation-check: %s citations checked, %s offenders, %s unguarded (names no readable file backs)\n' \
-  "$n_tot" "$n_off" "$n_ungr"
+printf 'citation-check: %s citations checked, %s offenders, %s unguarded (names no readable file backs); pins: nixpkgs=%s stc=%s agenix=%s\n' \
+  "$n_tot" "$n_off" "$n_ungr" "$pin" "$stc" "$agenix"
 [ "$n_off" = 0 ] || exit 1
 exit 0

@@ -88,8 +88,8 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    host file only enables it, with `roles.data-volume.mountPoints = [ "/data" ]`):
    oneshot, `After=local-fs-pre.target`, `Before=local-fs.target data.mount`,
    `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart = mkdir -p /data`
-   **and** `chmod 0755 /data` (`roles/data-volume.nix:234-237`, the unit's `script`; the
-   `chmod` is line 236). That range moved twice under this change - it was 112-115 (a comment),
+   **and** `chmod 0755 /data` - guarded by `mountpoint -q` since round 20
+   (`roles/data-volume.nix:330-335`, the unit's `script`; the `chmod` is line 333). That range moved twice under this change - it was 112-115 (a comment),
    then 142-145 (the script), then a five-line comment insertion pushed it to 147-150, and the
    round-18 assertions pushed it here. **Re-measure every citation of a file you insert lines
    into**: a length check passes a range that shifted by five inside a 200-line file.
@@ -186,10 +186,17 @@ Run the `validate-command` gate before any of the privileged commands.
    `After=local-fs-pre.target systemd-remount-fs.service` and
    `Before=local-fs.target data.mount` - the installed generation predates both
    (measured: `/etc/systemd/system/data-mountpoint.service` has neither line, and
-   `/run/current-system` ≠ `/run/booted-system`). On laptop-p16 the same command
-   must additionally show `Before=… data.automount` (the round-18/19 ordering that
-   eval proves and no boot has exercised). Record the raw `systemctl show -p
-   After,Before data-mountpoint` output in §6.
+   `/run/current-system` ≠ `/run/booted-system`). On laptop-p16 (when it next boots
+   this NixOS config) the same command must additionally show
+   `Before=… data.automount`. Round 20 widens the evidence, because `systemctl cat`
+   shows only the fragment: also record
+   `ls -l /etc/systemd/system/local-fs.target.wants/` (the pull-in that puts the
+   unit in the boot at all - measured present today, invisible to `cat`),
+   `ls /run/systemd/generator/ | grep -E 'data\.(mount|automount)'` (the edge's
+   **target** must exist: this host's generator has `data.mount` and no automount,
+   because desktop-leto's fstab carries no `x-systemd.automount`), and
+   `ls /etc/systemd/system | grep -x 'data\.[a-z]*'` (a shadowing override).
+   Record the raw `systemctl show -p After,Before data-mountpoint` output in §6.
 
 **Why not `switch` first.** The switch re-runs tmpfiles on the live system
 (`systemd-tmpfiles-resetup.service`, `After=local-fs.target`, pinned
@@ -411,8 +418,9 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 - **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
   would collapse the three boot prompts to one. laptop-p16 already runs the keyfile
-  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:31-36`, the `environment.etc."crypttab"`
-text; it was 22-27 before this round's preparer block was inserted above it).
+  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:41-43`, the `environment.etc."crypttab"`
+text; 22-27 at round 18, 31-36 after the preparer block, 41-43 after the round-20
+scope comment - each insertion re-measured).
 
 - **`/data` is deliberately unscrubbed on laptop-p16.** The computed scrub rule in
   `roles/btrfs.nix` skips `x-systemd.automount` mounts. There the weekly timer would
@@ -462,10 +470,10 @@ text; it was 22-27 before this round's preparer block was inserted above it).
 
 - **`litellm-db-password` is decryptable by every host.** `secrets.nix:145` gives the (line 137 at `5652d1a`; the round-18 comment grew the file to 160 lines)
   key to `user-nicky ++ hosts`, while **server-nike and laptop-p16** consume it (measured at
-  `5652d1a`: `hosts/laptop-p16/laptop-p16.nix:222` is `services.litellm-proxy.enable = true;`,
-  the module import is `:49`, and laptop-p16's eval mounts `/run/agenix/litellm-db-password`);
+  `hosts/laptop-p16/laptop-p16.nix:223` is `services.litellm-proxy.enable = true;`
+  (222 at `5652d1a`; the round-19 comment above it shifted the line), the module import is `:49`, and laptop-p16's eval mounts `/run/agenix/litellm-db-password`);
   the mount gate in
-  `services/secrets.nix:110-113` is now strict (`litellm-proxy.enable &&
+  `services/secrets.nix:113-121` is now strict (`litellm-proxy.enable &&
   services.postgresql.enable`, no `or true` default, which could only fire as a
   silent open-gate against a missing `postgres` group). Narrowing the **recipients**
   is a re-key, not a comment edit: agenix recipients are a build-time set, so it
