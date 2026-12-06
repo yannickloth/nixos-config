@@ -97,8 +97,11 @@ with lib;
         group = "postgres";
       };
 
-      # LiteLLM proxy database role password. Only server-nike runs the proxy;
-      # the conditional keeps other hosts from mounting an unused secret. Both
+      # LiteLLM proxy database role password. server-nike and laptop-p16 run the
+      # proxy (hosts/laptop-p16/laptop-p16.nix:222 sets
+      # `services.litellm-proxy.enable = true;`, import at :49; both hosts' evals
+      # mount the secret); the conditional keeps the other hosts from mounting an
+      # unused secret. Both
       # conditions are required: this secret is root:postgres too, and its
       # consumer is the proxy talking to the system cluster, so a host with the
       # proxy on and the cluster off would hit the same missing-group chown.

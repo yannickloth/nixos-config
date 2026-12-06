@@ -25,11 +25,15 @@
 # directory, or without the disk, takes each host to emergency mode. Their
 # directories exist today, so this is latent until a fresh install - and it is
 # applied, not deferred: both hosts import this module with
-# `roles.data-volume.mountPoints = [ "/data" ]` (hosts/laptop-hera/laptop-hera.nix:30
-# `roles.data-volume.mountPoints` at :133, hosts/server-nike/server-nike.nix:29 and
-# :186; evaluated -
-# `data-mountpoint` exists on desktop-leto, laptop-hera and server-nike, and on
-# neither of the two hosts without a `/data` mount).
+# `roles.data-volume.mountPoints = [ "/data" ]`
+# (`hosts/laptop-hera/laptop-hera.nix:133`, `hosts/server-nike/server-nike.nix:186`,
+# `hosts/laptop-p16/data-volume.nix`, and desktop-leto's
+# `hosts/desktop-leto/data-volume.nix`; measured by eval at this revision:
+# `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
+# host that does not - laptop-xps is the only host with no `/data` mount and no
+# preparer). laptop-p16's entry is round 18: it mounts `/data` with
+# `x-systemd.automount` (hosts/laptop-p16/data-volume.nix), and an automount needs
+# the directory exactly as a plain mount does.
 #
 # What this module does NOT do: it never declares the mount, its device, its
 # filesystem type, its options, a LUKS mapping, a subvolume layout, tmpfiles rules,
@@ -58,6 +62,28 @@ let
   # spelling, so those paths are legal here); "/data/.." and "/.." -> throw
   # (utils.nix:141, the only throw).
   mountUnit = mp: "${utils.escapeSystemdPath mp}.mount";
+  # The autofs unit `x-systemd.automount` generates. Ordering the preparer before that
+  # unit too is what keeps an automounted volume honest: the autofs entry is created at
+  # the mount point, so with the directory missing the automount fails, `nofail` lets
+  # the boot continue, and tmpfiles then creates the mount point - and every rule under
+  # it - on the root filesystem. An ordering edge to a unit a host does not generate is
+  # inert (measured: `systemd-analyze verify` on the generated shape, exit 0).
+  automountUnit = mp: "${utils.escapeSystemdPath mp}.automount";
+  # Paths a preparer must never take over: this unit `chmod 0755`s its entry at every
+  # activation, and these belong to the mount/closure that owns them.
+  reservedMountPoints = [
+    "/"
+    "/boot"
+    "/etc"
+    "/home"
+    "/nix"
+    "/proc"
+    "/run"
+    "/sys"
+    "/tmp"
+    "/usr"
+    "/var"
+  ];
 
   # Canonical spelling: absolute, with no empty component (no trailing or
   # duplicate "/") and no "." or ".." component. Exactly the spellings
@@ -101,6 +127,26 @@ in
         message = "roles.data-volume.mountPoints: two entries produce the same unit name. With canonical paths this means the same mount point is listed twice, and systemd.services is built with listToAttrs - the last entry wins and the other preparer is silently lost.";
       }
       {
+        # A preparer `mkdir -p`s its entry and `chmod 0755`s it at every activation, so
+        # an entry is a directory this module takes over. System-critical paths are not
+        # that: their mode belongs to the mount/closure that owns them, and a
+        # `chmod 0755 /nix/store` on every boot is a bug with a unit name on it.
+        assertion = lib.all (
+          mp: !lib.any (r: mp == r || lib.strings.hasPrefix (r + "/") mp) reservedMountPoints
+        ) cfg.mountPoints;
+        message = "roles.data-volume.mountPoints: a system-critical path (or one under it) is not a preparer entry. This module creates and chmods 0755 every entry at every activation; declare those mounts through `fileSystems` and stage 1, not through a preparer.";
+      }
+      {
+        # The unit exists to prepare a directory this config mounts. An entry with no
+        # `fileSystems` entry creates a directory, chmods it, and mounts nothing - the
+        # quiet way a typo gets a root-filesystem directory that tmpfiles rules then
+        # fill. (Measured: laptop-p16 declares /data with `x-systemd.automount` in
+        # hosts/laptop-p16/data-volume.nix, so its mount point needs this preparer as
+        # much as a plain mount does.)
+        assertion = lib.all (mp: builtins.elem mp (builtins.attrNames config.fileSystems)) cfg.mountPoints;
+        message = "roles.data-volume.mountPoints: every entry must be a mount point of this config (`config.fileSystems`), so the directory this unit prepares is the one something mounts.";
+      }
+      {
         # The unit-name shape the canonical test allows is not a *shell-safe* shape:
         # systemd runs a Type=oneshot script through /bin/sh, and a "mount point"
         # like `/data;reboot` passes a path-shape test and reaches the script
@@ -134,6 +180,7 @@ in
           before = [
             "local-fs.target"
             (mountUnit mp)
+            (automountUnit mp)
           ];
           wantedBy = [ "local-fs.target" ];
           unitConfig.DefaultDependencies = false;

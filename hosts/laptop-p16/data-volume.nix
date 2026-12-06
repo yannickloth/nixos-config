@@ -17,8 +17,17 @@
 # That script is host-agnostic in this mode: it only generates the key and adds
 # it to a LUKS keyslot, which is exactly what NixOS cannot do declaratively.
 # The passphrase slot stays valid as the recovery path, and must stay.
-_:
-{
+_: {
+  imports = [ ../../roles/data-volume.nix ];
+
+  # The mount-point preparer (`data-mountpoint`) is on this host too, and the automount
+  # is exactly why: with /data absent, `data.automount` fails on the missing directory,
+  # `nofail` lets the boot continue, and `systemd-tmpfiles-setup` then creates /data on
+  # the root filesystem - so the Studio rules (`/data/unsloth`, `/data/containers/nicky`)
+  # land on the SSD, which is the case the header above says must not happen. The unit
+  # orders itself before /data.mount **and** /data.automount (roles/data-volume.nix),
+  # so the directory - mode 0755, declared - exists before either unit runs.
+  roles.data-volume.mountPoints = [ "/data" ];
   # systemd-cryptsetup-generator reads /etc/crypttab at boot; the identifier is
   # the mapper name CachyOS already uses, so both installs see the same device
   # name. `nofail` keeps a lost key from blocking the boot.

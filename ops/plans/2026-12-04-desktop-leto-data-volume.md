@@ -84,10 +84,15 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
 3. **One mount with `subvolid=5`**, not per-subvolume mounts: tmpfiles runs
    `After=local-fs.target`, so a `subvol=steam` mount would be attempted before
    the subvolume exists.
-4. **Mount-point preparer** (`data-mountpoint`, `hosts/desktop-leto/data-volume.nix`):
+4. **Mount-point preparer** (`data-mountpoint`, the unit `roles/data-volume.nix` generates; a
+   host file only enables it, with `roles.data-volume.mountPoints = [ "/data" ]`):
    oneshot, `After=local-fs-pre.target`, `Before=local-fs.target data.mount`,
    `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart = mkdir -p /data`
-   **and** `chmod 0755 /data` (`roles/data-volume.nix:142-145`, the unit's `script`).
+   **and** `chmod 0755 /data` (`roles/data-volume.nix:197-200`, the unit's `script`; the
+   `chmod` is line 199). That range moved twice under this change - it was 112-115 (a comment),
+   then 142-145 (the script), then a five-line comment insertion pushed it to 147-150, and the
+   round-18 assertions pushed it here. **Re-measure every citation of a file you insert lines
+   into**: a length check passes a range that shifted by five inside a 200-line file.
    That `chmod` runs at every boot and activation, so the volume root's mode is a
    declared value, not a local choice: an admin who chmods `/data` has it reset at the
    next boot (the per-directory modes are tmpfiles rules, same story).
@@ -191,7 +196,7 @@ removes the situation.
 **`nixos-rebuild test` is not a safer variant of this change.** `Test` is a real
 action (`main.rs:110-116`, `:125`), and in the pinned `switch-to-configuration-ng`
 it has exactly one distinction from `Switch`: it does **not** install the bootloader
-(`:1846-1850` installs for `Switch | Boot` only, and `Boot` exits at `:1862-1864`).
+(`:1846-1850` installs for `Switch | Boot` only, and `Boot` exits at `:1863-1865`).
 Everything else is the same activation, so with `/data` unmounted it hits the same
 exit 4 and writes the same `v`-fallback directories onto the SSD; and unlike `Boot`
 it leaves the boot entry pointing at the **older** generation while
@@ -335,9 +340,9 @@ blind auditor brief cannot leak its own previous findings into the next round.
 | Cross-host probe (hashed evals, baseline `46535e5` vs the change, run twice: 18 paths, then 15 paths including nicky's user-postgres units, `home.activation.pgpass`, strata and litellm-proxy) | Round 1: laptop-hera, laptop-p16, laptop-xps, server-nike byte-identical; desktop-leto only. Round 2 (after gating the user cluster): on the four other hosts **only** the three `postgresql*` user units disappear, which is the point of the fix; everything else on those hosts is byte-identical, including `pgpass`, strata, `litellm-proxy.enable`, tmpfiles, fstab, bees, linger |
 | statix / deadnix on every touched file | clean (the one statix finding the bees rewrite introduced is fixed with `inherit (i)`) |
 | nixfmt | canonical on the new files (`services/postgresql-enable.nix`, `hosts/desktop-leto/data-volume.nix`, `hosts/desktop-leto/desktop-leto.nix`, `environments/family-host.nix`, `roles/bees.nix`); the pre-existing files that were already non-canonical keep their house formatting, so the diffs stay semantic - CI does not enforce formatting (`flake.nix:110`) |
-| Gates on `b698caa` + `edb026a` (round 17 and its follow-up) | citation gate: `PIN_NIXPKGS`/`PIN_STC`/`PIN_AGENIX` run → **212 citations, 0 offenders, 3 unguarded** (all three the same upstream strata file, printed by design); `nix build .#checks.x86_64-linux.citations` exit 0 → `/nix/store/s8vhhq1iphld5ym7wcc7bkfqj5y7b1q3-citations`; `shellcheck -s bash -S error` exit 0 and `bash -n` clean on the gate script; `statix` clean on every touched file; formatter canonical on the files this round touches (`flake.nix`, `roles/btrfs.nix`, `roles/data-volume.nix` - `packages/hermes-agent/default.nix` and `packages/strata/default.nix` keep their house formatting, deliberately, see the string-text row); `nix-instantiate --parse flake.nix` clean; per-host eval for desktop-leto re-run at `edb026a`: identical to the `e7d5dee` sweep (`scrub ["/" "/data"]`, `data-mountpoint` on, 12 `/data` tmpfiles rules, 0 postgres units, `warnings []`) |
+| Gates on `b698caa` + `edb026a` (round 17 and its follow-up) | citation gate: `PIN_NIXPKGS`/`PIN_STC`/`PIN_AGENIX` run → **212 citations, 0 offenders, 3 unguarded** (all three the same upstream strata file, printed by design); `nix build .#checks.x86_64-linux.citations` exit 0 → `/nix/store/s8vhhq1iphld5ym7wcc7bkfqj5y7b1q3-citations`; `shellcheck -s bash -S error` exit 0 and `bash -n` clean on the gate script; `statix` clean on every touched file; formatter canonical on the files this round touches (`flake.nix`, `roles/btrfs.nix`, `roles/data-volume.nix` - `packages/hermes-agent/default.nix` and `packages/strata/default.nix` keep their house formatting, deliberately, see the string-text row); `nix-instantiate --parse flake.nix` clean; per-host eval for desktop-leto re-run at `edb026a`: identical to the `e7d5dee` sweep (`scrub ["/" "/data"]`, `data-mountpoint` on, 12 `/data` tmpfiles rules, 0 postgres units, `warnings []`) - **the postgres counts in these rows are `systemd.services` names ++ `systemd.units` names matching `postgresql`** (re-measured per host at this revision: services-only 0 / 3 / 3 / 4 / 4 for leto / hera / xps / p16 / nike; under the row's definition 0 / 7 / 7 / 9 / 9 - the 9-counts add `postgresql.target`, which lives in `systemd.units` and is named `postgresql` in `systemd.targets`) |
 | Closure identity `7c4ae04` → `edb026a` (the round-17 fix set must change no host) | **SAME on all five** (`/tmp/opencode/closure16.log`, `/tmp/opencode/closure17.log`, `/tmp/opencode/closure17b.log`): desktop-leto `p820akvzq55m41f1v55b2knb08v4q003`, laptop-hera `8lxx61zg1mqdzs79gkndspqsf5812m3s`, laptop-p16 `s76ksz5n1q0z5cp0b6k2xa5c0w36kqlc`, laptop-xps `2xwr959pl1k5g1a4qmy55i0rl4hdjicy`, server-nike `lhd4c6i1yycxybyvirq4cgqzs9pa50rx`. The first run came back **DIFF on laptop-p16 and server-nike** - the cause and the rule below |
-| Rule from the closure proof: a comment inside a script string is **code** | A wording fix for the `strata_cli/launch/runner.py:746` citation landed inside `strata-server`'s `text = env + ''…''` shell string in `packages/strata/default.nix`, so the unit script's text changed and the two hosts that install strata (`hosts/laptop-p16/laptop-p16.nix:122`, `hosts/server-nike/server-nike.nix:253`) changed closure. Text inside `'' … ''`, `writeShellApplication` `text`, a unit `script` or a `runCommand` body is part of the derivation: wording fixes belong in Nix comments. Restored byte-identically; the explanation is now a Nix comment above `strata-server`. Verified on a partial diff (`46535e5..b698caa`, the only window the round touched): no added line places a numeric citation inside a string |
+| Rule from the closure proof: a comment inside a script string is **code** | A wording fix for the `strata_cli/launch/runner.py:746` citation landed inside `strata-server`'s `text = env + ''…''` shell string in `packages/strata/default.nix`, so the unit script's text changed and the two hosts that install strata (its home-manager module is enabled at `users/nicky/nicky-hm.nix:403`, `strata = lib.mkIf (isP16 || isNike) {`, so `hosts/laptop-p16/laptop-p16.nix` and `hosts/server-nike/server-nike.nix` carry it) changed closure. Text inside `'' … ''`, `writeShellApplication` `text`, a unit `script` or a `runCommand` body is part of the derivation: wording fixes belong in Nix comments. Restored byte-identically; the explanation is now a Nix comment above `strata-server`. Verified on a partial diff (`46535e5..b698caa`, the only window the round touched): no added line places a numeric citation inside a string |
 | Citation-gate design (round 17, `scripts/citation-check.sh`) | Repo names resolve from **git's index** (`git ls-files`), never `find` over a working tree - gitignored checkouts (`.opencode/node_modules` carries same-named `.nix`/`.py` files) satisfied citations no repo file backs. An unresolvable name is an **offence when its first path component is a top-level directory of this repo** (the citations naming `roles/modem.nix`, line 75, and `apps/bittorrent.nix`, line 11, are exactly this: those files are not in git); anything else nothing can read is printed and counted as **UNGUARDED** (a bare basename with no match, an upstream project's own source), never silent. Bare `:NNN` ranges bind to the closest preceding filename on the line - coverage 178 → 212. CI passes `PIN_NIXPKGS`, `PIN_STC = "${pkgs.switch-to-configuration-ng.src}"`, `PIN_AGENIX = "${agenix.outPath}"` and declares `pkgs.gawk` (the script runs awk) |
 | Formatter check command, measured (`AGENTS.md:11`) | `nix fmt -- --check <files>` **checks nothing**: the `--` ends nix's option parsing, so `--check` reaches nixfmt 1.5.0 as a *file* argument - it prints "Passing directories or non-Nix files (such as '--check') is deprecated" and **exits 0**. The real check is `nixfmt -c <files>` (exit 0 canonical, exit 1 prints "not formatted"). AGENTS.md now says so, and carries the gate rule: `nix flake check` runs **alone** - measured on this box, `kernel: Out of memory: Killed process 437094 (nix) total-vm:21704756kB` with the gate log ending mid-`hosts-eval` when it shared the box with a five-host eval |
 
@@ -393,7 +398,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 - **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
   would collapse the three boot prompts to one. laptop-p16 already runs the keyfile
-  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:22-27`).
+  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:31-36`, the `environment.etc."crypttab"`
+text; it was 22-27 before this round's preparer block was inserted above it).
 
 - **`/data` is deliberately unscrubbed on laptop-p16.** The computed scrub rule in
   `roles/btrfs.nix` skips `x-systemd.automount` mounts. There the weekly timer would
@@ -441,8 +447,11 @@ blind auditor brief cannot leak its own previous findings into the next round.
   act from: which entry to pick, what to expect, when to call nicky. Worth its own
   change, in `users/readmes/`.
 
-- **`litellm-db-password` is decryptable by every host.** `secrets.nix:137` gives the
-  key to `user-nicky ++ hosts`, while only server-nike consumes it; the mount gate in
+- **`litellm-db-password` is decryptable by every host.** `secrets.nix:145` gives the (line 137 at `5652d1a`; the round-18 comment grew the file to 160 lines)
+  key to `user-nicky ++ hosts`, while **server-nike and laptop-p16** consume it (measured at
+  `5652d1a`: `hosts/laptop-p16/laptop-p16.nix:222` is `services.litellm-proxy.enable = true;`,
+  the module import is `:49`, and laptop-p16's eval mounts `/run/agenix/litellm-db-password`);
+  the mount gate in
   `services/secrets.nix:110-113` is now strict (`litellm-proxy.enable &&
   services.postgresql.enable`, no `or true` default, which could only fire as a
   silent open-gate against a missing `postgres` group). Narrowing the **recipients**
@@ -458,3 +467,20 @@ blind auditor brief cannot leak its own previous findings into the next round.
   (`age.nix:397-403`; `age.nix:162-164` is the `chownSecret` helper, not this claim).
   The `Wants` can never resolve. Worth its own change,
   with the ordering rewritten against agenix's real activation point.
+
+- **Older-generation boot resets server-nike's host-managed `/data` dirs (add to the
+  operator's rebuild briefing for the two hosts this change asks to rebuild).**
+  `roles/data-dir-ownership.nix` exists so the fleet tmpfiles rules are not the last
+  writer of `/data/unsloth` and `/data/containers/nicky` (2770 setgid group-writable:
+  Studio's group share and its podman storage). It was added in `d75d21c`; at
+  `46535e5` `environments/family-host.nix` carried unconditional
+  `d /data/unsloth 0700 nicky nicky -` and `d /data/containers 0755 nicky nicky -`
+  rules. So booting (or `switch`-ing) an **older** generation on server-nike resets
+  those two directories from 2770 to 0700/0755 nicky:nicky at every activation - the
+  Studio group share and podman storage break quietly, with no error. Measured in the
+  config, not on the host (no sudo). Same shape on laptop-p16 for its Studio dirs.
+- **laptop-p16 now runs the mount-point preparer** (round 18): it imports
+  `roles/data-volume.nix` and enables `roles.data-volume.mountPoints = [ "/data" ]`, and
+  the unit orders before `data.automount` as well as `data.mount`. Rebuilding this host is
+  what applies it; the state it prevents is a missing `/data` at boot (automount fails,
+  `nofail` continues, tmpfiles then creates `/data` and the Studio dirs on the SSD).

@@ -50,7 +50,8 @@ in
   # swap and this one.
   #
   # boot.initrd.luks.reusePassphrases is therefore deliberately left alone: it is
-  # true by default (luksroot.nix:679) and is inert in the systemd stage-1 path -
+  # true by default (`luksroot.nix:679-681`, the `reusePassphrases` option and its
+  # `default = true;`) and is inert in the systemd stage-1 path -
   # the module says so itself, "boot.initrd.luks.reusePassphrases has no effect
   # with systemd stage 1" (luksroot.nix:1111), and setting it explicitly is
   # exactly what that assertion rejects (luksroot.nix:1107-1112). If one prompt
@@ -59,7 +60,8 @@ in
   # token (systemd-cryptenroll + boot.initrd.systemd.tpm2.enable) - each its own
   # decision, not a line here.
   #
-  # allowDiscards stays at its default false (luksroot.nix:802): TRIM buys
+  # allowDiscards stays at its default false (`luksroot.nix:802-803`, the
+  # `allowDiscards` option and its `default = false;`): TRIM buys
   # nothing on a spinning disk and leaks which blocks are in use.
   boot.initrd.luks.devices."luks-${luksUuid}".device = "/dev/disk/by-uuid/${luksUuid}";
 

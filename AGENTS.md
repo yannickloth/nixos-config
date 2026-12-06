@@ -8,20 +8,30 @@ this repository.
 ### System Management
 - **Update packages**: `nix flake update` (updates flake.lock)
 - **Apply configuration**: `sudo nixos-rebuild switch --flake ./`
-- **Format Nix files**: `nix fmt <files>` to format; check canonicality with `nixfmt -c
-  <files>` (the repo formatter; exit 1 and it prints "not formatted"). **Do not use
-  `nix fmt -- --check <files>`** - measured on the pinned formatter: the `--` ends option
-  parsing, so `--check` reaches nixfmt as a *file* argument, it prints
-  "Passing directories or non-Nix files ... is deprecated" and exits 0
-  having checked nothing (repo formatter `pkgs.nixfmt`, `flake.nix:110`; full rule incl.
-  the "never pass `.`" rule and why:
+- **Format Nix files**: `nix fmt <files>` to format. Check canonicality with `nixfmt -c <files>`
+  (the repo formatter, `flake.nix:110`: exit 0 canonical, exit 1 prints "not formatted"), or
+  with `nix fmt -- --check <files>`, which measures the same on the pinned formatter -
+  exit 1 + "<file>: not formatted" on a non-canonical file, exit 0 silent on a canonical
+  one, file left unchanged. The `--` is what lets `--check` reach nixfmt as its option;
+  `nix fmt --check <file>` (no `--`) is `error: unrecognised flag '--check'`; `nix fmt --
+  --check` with no file arguments reads stdin with a deprecation warning; passing a
+  directory prints "Passing directories or non-Nix files ... is deprecated" and then checks
+  the `.nix` files inside it (exit 1 if any is non-canonical) - so **never pass `.`**.
+  Two measurement rules this bullet's first version cost: capture the exit status of the
+  *command*, never of the pipe that displays it; and prove the fixture is non-canonical
+  (`nixfmt - < in > out; cmp in out`) before concluding that a check does or does not work.
+  (Full rule incl. the "never pass `.`" rule and why:
   `~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nix-gotchas.md` item 6)
-- **Check citations**: `sh scripts/citation-check.sh` - every numeric citation must point at
-  lines that exist in a file its name denotes (a tracked repo file, or a file of the pinned
-  nixpkgs / activation-program / agenix sources); CI runs it as `checks.citations`. It checks
-  length, not meaning, and its Known-limits block says what it cannot see. Historical line
-  numbers are written as prose, never as `file.nix:NNN`.
-- **Check syntax / lint**: `statix check` (exit 1 on warnings), `deadnix .`
+- **Check citations**: the three pins are **required** (without them the citations naming
+  pinned sources cannot be judged, so the check exits 2 instead of reporting false
+  offences): `PIN_NIXPKGS=<nixpkgs source> PIN_STC=<switch-to-configuration-ng source>
+  PIN_AGENIX=<agenix source> sh scripts/citation-check.sh`. Every numeric citation must
+  point at lines that exist in a file its name denotes (a tracked repo file, or a file of
+  the pinned nixpkgs / activation-program / agenix sources); CI runs it as
+  `checks.citations` with all three pins from the flake. It checks **length, not meaning**
+  - its Known-limits block says what it cannot see, and `sh /tmp/opencode/citation-content-probe.sh`
+  prints the cited lines for review. Historical line numbers are prose, never `file.nix:NNN`.
+- **Check syntax / lint**: `statix check` (exit 1 on warnings - repo-wide it is clean only file-by-file; scope the claim to the files you touched), `deadnix .`
   (exits 0 even when it reports dead code);
   static eval: `nix flake check --no-build` (plain `check` also builds every
   `checks.*` — see the `configure-software` skill, 3.1). (`nil`/`nixd` are
@@ -41,7 +51,7 @@ this repository.
 This is a modular NixOS configuration using Nix flakes with the following structure:
 
 ### Core Architecture
-- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:745`). `users/flake.nix` is a second flake with its own pins.
+- **Flake-based**: Uses `flake.nix` as entry point with the three channels — `nixpkgs` (nixos-26.05), `nixpkgs-unstable`, and `home-manager` (release-26.05); the repo calls these the *pins* (`~/code/llm-harness-plugins/configure-software/skills/configure-software/references/nixpkgs-source.md`, "The three channels"). nixpkgs-unstable also supplies the laptop-p16 kernel (`linux_zen`, `flake.nix:748-752`). `users/flake.nix` is a second flake with its own pins.
 - **Multi-host support**: Configurations for five hosts — three laptops (laptop-hera, laptop-p16, laptop-xps), one desktop (desktop-leto), and one server (server-nike)
 - **Modular design**: Separates concerns into roles, apps, services, users, and hardware-specific modules
 
