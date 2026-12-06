@@ -66,8 +66,8 @@ buildNpmPackage {
     cp ${./package-lock.json} package-lock.json
   '';
 
-  npmDepsFetcherVersion = 2;
-  npmDepsHash = "sha256-Dav6b1SZD5P2RfFzM/jCQ+Lx9vHX9g43eQvFuz6POgc=";
+  makeCacheWritable = true;
+  npmFlags = [ "--legacy-peer-deps" ];
 
   dontNpmBuild = true;
 
