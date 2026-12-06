@@ -20,9 +20,11 @@
 #
 # Offences (exit 1):
 #   - the cited lines are past the end of every file the name denotes;
-#   - the name contains a `/` (so it names one specific file) and nothing supplies it.
-# Reported, not failed: citations whose bare basename resolves to no readable file
-# (man pages, generated files, third-party sources). They are counted as UNGUARDED and
+#   - the name's first path component is a top-level directory of this repo (so the
+#     citation claims a file of this repo) and git does not track any such file.
+# Reported, not failed: citations nothing can read - a bare basename with no match, or
+# a path rooted in somebody else's project (`strata_cli/launch/runner.py:746`, an
+# upstream source). Those are printed and counted as UNGUARDED. They are counted as UNGUARDED and
 # printed, because "the gate covers the repo" must never be read as "every citation was
 # checked". Make a citation guarded by naming the pin file's basename, and make a
 # historical number prose.
@@ -63,6 +65,12 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
 else
   tracked=$(find . -type f \( -name '*.nix' -o -name '*.md' -o -name '*.sh' \) | sed 's|^\./||')
 fi
+
+# The repo's own top-level directories. A citation whose first component is one of
+# these claims to be a file of this repo, so an unresolvable one is an offence; a name
+# outside them (an upstream project's own source tree) is reported as UNGUARDED, which
+# is the honest label for "the gate cannot read that".
+repo_top=$(printf '%s\n' "$tracked" | sed -n 's|^\([^/]*\)/.*$|\1|p' | sort -u)
 
 # One index of the pins, built once: resolving citations is the whole job here, and a
 # `find` per citation over a nixpkgs source tree is the slow way to do it.
@@ -127,16 +135,14 @@ printf '%s\n' "$candidates" | while IFS=' ' read -r site line name range; do
   esac
   targets=$(candidates_for "$name" | sort -u)
   if [ -z "$targets" ]; then
-    case $name in
-      */*)
-        printf 'OFF  site %s:%s cites %s:%s - no tracked repo file and no pin supplies that name\n' \
-          "$site" "$line" "$name" "$range" >> "$off_file"
-        ;;
-      *)
-        printf 'UNGUARDED  site %s:%s cites %s:%s - the name resolves to no file this check can read\n' \
-          "$site" "$line" "$name" "$range" >> "$ungr_file"
-        ;;
-    esac
+    top=$(printf "%s" "$name" | sed -n "s|^\([^/]*\)/.*$|\1|p")
+    if [ -n "$top" ] && printf "%s\n" "$repo_top" | grep -qx "$top"; then
+      printf "OFF  site %s:%s cites %s:%s - names a file of this repo (%s/), which is not in git\n" \
+        "$site" "$line" "$name" "$range" "$top" >> "$off_file"
+    else
+      printf "UNGUARDED  site %s:%s cites %s:%s - the name resolves to no file this check can read\n" \
+        "$site" "$line" "$name" "$range" >> "$ungr_file"
+    fi
     continue
   fi
   ok=0

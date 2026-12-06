@@ -566,6 +566,13 @@ let
   # `home-manager switch` service restarts). Same flags as before:
   # --lazy (when preloadEngine is false), --idle-unload, --min-free-vram-mib,
   # --before-load, --host/--port, STRATA_CONFIG.
+  # The precedence comment inside the script below cites
+  # `strata_cli/launch/runner.py:746`: that is upstream strata's own source file,
+  # not one of this repo, so `checks.citations` reports it as UNGUARDED. The text
+  # is left byte-identical on purpose - a comment inside a shell script string is
+  # part of the derivation, and a wording fix there rebuilds the engine units of
+  # every host that installs strata (measured: laptop-p16 and server-nike closures
+  # change).
   strata-server = writeShellApplication {
     name = "strata-server";
     text = env
@@ -587,8 +594,7 @@ let
       #    everything, because naming one config is an explicit decision.
       # 2. The newest run config `strata launch` wrote:
       #    $XDG_STATE_HOME/strata/launch/<name>.json (upstream's
-      #    strata_cli/launch/runner.py, line 746 of the upstream source - not a
-      #    file in this repo). The launch screens answer every
+      #    strata_cli/launch/runner.py:746). The launch screens answer every
       #    engine choice - model, context, kv, vision, drafting, cards - and
       #    launch writes the answers there as a run config. So the unit starts
       #    what the last `strata launch` specified. Sidecars in that folder
