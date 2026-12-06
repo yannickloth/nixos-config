@@ -33,7 +33,7 @@ buildGoModule rec {
 
   # SRI hash of the vendored dependencies (the recursive output of `go mod
   # vendor`, computed by buildGoModule) - not the hash of go.sum.
-  vendorHash = "sha256-9x4oBEHBN1gbREjzwLrPKjwlCq3847nLjP5QHBFEy4E=";
+  vendorHash = "sha256-RFTnIdshJAUbLBIgrjD2f6JPpz7V9MGLyNFlXnLH8D0=";
 
   # Terminal-only build: no cgo, no WebKit/GTK. Cross-compiles cleanly and
   # avoids the broken WebKit rendering path on NVIDIA/Plasma/Wayland.
