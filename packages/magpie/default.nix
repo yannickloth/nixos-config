@@ -39,6 +39,10 @@ buildGoModule rec {
   # avoids the broken WebKit rendering path on NVIDIA/Plasma/Wayland.
   env.CGO_ENABLED = "0";
   tags = [ "nogui" ];
+  # Upstream 0.1.5736 ships third_party/jsonschema as a vendored C library
+  # (not a Go package). buildGoModule scans all subdirectories and tries to
+  # build them; restrict to the main package to skip the third_party subtree.
+  subPackages = [ "." ];
 
   # Upstream's tests shell out to hardcoded /bin/cat, /bin/mkdir and fetch
   # release URLs, so they cannot run in the build sandbox. The build itself is
