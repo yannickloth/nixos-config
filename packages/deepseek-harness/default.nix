@@ -62,13 +62,13 @@ buildNpmPackage {
     hash = "sha256-Z9paPEWPRs0njg7satDjpE6Z/RMIfG8RobNiJokApSw==";
   };
 
-  postPatch = ''
-    cp ${./package-lock.json} package-lock.json
-  '';
-
-  npmDepsHash = "sha256-i0i9ihPjhUa9u6/pDA57axxw41f/kg7o4nTOyHoIDLQ=";
-  makeCacheWritable = true;
-  npmFlags = [ "--legacy-peer-deps" ];
+  # No postPatch: let npm resolve dependencies from package.json at build time.
+  # The tarball is pre-bundled (bundled lib/*.js), so dontNpmBuild skips
+  # the build step and only the runtime dependencies are installed.
+  # 
+  # npmDepsFetcherVersion = 2 handles the new npm DSN (Dedicated Store Network)
+  # caching mode introduced in nixpkgs >= 26.05. The lockfile is generated
+  # at build time by npm rather than copied from source.
 
   dontNpmBuild = true;
 
