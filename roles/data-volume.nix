@@ -43,7 +43,7 @@
 #
 # That is a property of the mechanism, not of one host, which is why it lives
 # here. laptop-hera (hosts/laptop-hera/hardware-configuration.nix:80-85) and
-# server-nike (hosts/server-nike/server-nike.nix + its hardware-configuration.nix:111)
+# server-nike (hosts/server-nike/server-nike.nix + its hardware-configuration.nix:113)
 # declare `/data` with no `nofail` - laptop-hera's options are
 # `[ "compress=zstd" "noatime" ]`, server-nike's `[ "compress=zstd" "noatime" ]` on
 # device `/dev/mapper/data` (both measured by eval) - so a missing disk takes each
@@ -55,7 +55,7 @@
 # `hosts/server-nike/server-nike.nix:195` - likewise (moved from 188 by the
 # round-20 last-writer comment above it),
 # `hosts/laptop-p16/data-volume.nix:48`, and desktop-leto's
-# `hosts/desktop-leto/data-volume.nix:119`; eval claim at this revision (the
+# `hosts/desktop-leto/data-volume.nix:121`; eval claim at this revision (the
 # writer's per-host sweep, one host per invocation):
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
 # host that does not - laptop-xps is the only host with no `/data` mount and no
@@ -259,10 +259,14 @@ in
       that is neither: an undeclared secondary mount is the declaration
       discipline this module exists to keep (round 26/27: the preparer is
       belt-and-discipline, NOT a missing-directory rescue - the module header
-      records why), and an option name must not re-open it. (Any mount -
-      automount or plain - is admissible because the generator auto-creates a
-      missing directory: pinned systemd.automount(5) and systemd.mount(5)
-      DirectoryMode=; round 27 measured both.)
+      records why), and an option name must not re-open it. (The criterion is
+      the OPTION test below: nofail, noauto, or x-systemd.automount. The
+      automount arm is grounded in the generator's auto-creation of the
+      directory - pinned systemd.automount(5) DirectoryMode=; a plain
+      boot-critical mount is STILL refused even though its leaf would
+      self-create (systemd.mount(5) DirectoryMode=) - the declaration
+      discipline is the belt, and "no preparer" for a plain mount is not
+      admissible.)
     '';
   };
 

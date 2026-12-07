@@ -50,8 +50,10 @@ in
   # in that path stage 1 writes one crypttab entry per LUKS device with the key
   # field "-" (luksroot.nix:590-611), which systemd-cryptsetup opens per
   # device; the password cache makes the identical passphrase (root, swap and
-  # this volume share it) a single prompt. The earlier three-prompt reading
-  # here was wrong.
+  # this volume share it - the /data mount records that fact; the SWAP
+  # container's passphrase is not recorded anywhere and was never measured, and
+  # a mismatch would fall through to a second prompt per systemd-cryptsetup(8))
+  # a single prompt. The earlier three-prompt reading here was wrong.
   #
   # boot.initrd.luks.reusePassphrases is therefore deliberately left alone: it is
   # true by default (`luksroot.nix:679-681`, the `reusePassphrases` option and its

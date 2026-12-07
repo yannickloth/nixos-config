@@ -17,7 +17,9 @@
 # - Storage:
 #   - sdb (1.8T): /boot (vfat), LUKS root (btrfs: /, /home, /nix subvolumes), LUKS swap
 #   - sda (1.8T): LUKS data disk (btrfs) at /data, unlocked in the initrd
-#     with the same passphrase as root (boot.initrd.luks.reusePassphrases)
+#     with the same passphrase as root (the crypttab password-cache default makes
+#     that one prompt; boot.initrd.luks.reusePassphrases is inert in systemd
+#     stage 1 - see the generated comment below)
 # - Network: DHCP
 { config, lib, modulesPath, ... }:
 
