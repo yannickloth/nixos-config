@@ -55,7 +55,7 @@
 # `hosts/server-nike/server-nike.nix:195` - likewise (moved from 188 by the
 # round-20 last-writer comment above it),
 # `hosts/laptop-p16/data-volume.nix:48`, and desktop-leto's
-# `hosts/desktop-leto/data-volume.nix:121`; eval claim at this revision (the
+# `hosts/desktop-leto/data-volume.nix:122`; eval claim at this revision (the
 # writer's per-host sweep, one host per invocation):
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
 # host that does not - laptop-xps is the only host with no `/data` mount and no

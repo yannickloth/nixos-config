@@ -53,7 +53,7 @@ part=$(sudo lsblk -no PKNAME "$mapper" | head -1)   # dm -> partition (e.g. sda1
 disk=$(sudo lsblk -no PKNAME "/dev/$part" | head -1)  # partition -> whole disk (e.g. sda)
 echo "-- volume partition: /dev/$part on /dev/$disk (derived from the mapper) --"
 run sudo blkid "/dev/$part"
-run sudo smartctl -H "/dev/$disk" || echo "  SMART self-assessment: see step notes"
+run sudo smartctl -H "/dev/$disk" || echo "  SMART self-assessment FAILED - read the SMART values (plan section 5, stage 3 item 13)"
 
 echo "== 3. postgres: stop it, copy the cluster, verify, move it out of the mount point =="
 if systemctl is-active postgresql.service >/dev/null 2>&1; then
@@ -116,16 +116,17 @@ ls -la /data
 echo "-- preserved trees --"
 ls -la "$dest"
 echo
-echo "Stage 1 done. Next, from the repo root (plan §5 items 5-7):"
-echo "  # 5-6. apply as a boot entry, then reboot. 'boot' builds the generation,"
+echo "Stage 1 done. Next, from the repo root (plan section 5, items 5-7):"
+echo "  # 5. apply as a boot entry; 6. CONFIRM THE BOOT DEFAULT; 7. reboot. 'boot' builds the generation,"
 echo "  #      installs it as the boot-loader default and does NOT activate"
 echo "  #      (switch-to-configuration-ng main.rs:110-116, :1847-1850, Boot exits"
 echo "  #      at :1863-1865), so the LUKS open, data-mountpoint, data.mount and the"
 echo "  #      tmpfiles subvolumes all run in the boot order they were written for."
 echo "  sudo nixos-rebuild boot --flake .#desktop-leto   # validate-command first"
-echo "  sudo reboot                                      # one passphrase prompt (crypttab password-cache default)"
-echo "  # 7. gate checks"
-echo "  sh scripts/data-volume-verify.sh                 # as nicky, without sudo"
+echo "  sudo cat /boot/loader/loader.conf                # 6: the DEFAULT lives here (not in entries/)"
+echo "  sudo reboot                                      # 7: one prompt IF root/swap/data share one (unmeasured - a mismatch prompts twice)"
+echo "  # 8. gate checks (after sudo -v: a cached ticket is required)"
+echo "  sh scripts/data-volume-verify.sh                 # as nicky, AFTER sudo -v (cached ticket required)"
 echo
 echo "  Switching instead of rebooting needs /data mounted first: the switch re-runs"
 echo "  tmpfiles after local-fs.target (tmpfiles.nix:253-261) and a failed job is"

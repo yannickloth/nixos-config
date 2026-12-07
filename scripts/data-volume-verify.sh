@@ -107,7 +107,6 @@ if has_sudo; then
     todos=$((todos + 1))
   fi
 fi
-# list-unit-files exits 0 with an empty table, so the check is on its output.
 # list-unit-files prints an empty table and exits 0, so an unreadable systemd
 # (no /run/systemd/system) would PASS. Anchor on the positive state.
 chk  "postgresql gone"       "test -d /run/systemd/system && ! systemctl list-unit-files --no-legend 'postgresql*' | grep -q '^postgresql'"
@@ -126,7 +125,8 @@ echo "    next switch (main.rs:1296-1322: compare_units returns Equal and the"
 echo "    match does nothing). Do NOT remount /data: the reverted generation has"
 echo "    no fstab entry for it, and a manual mount would put the spindle over"
 echo "    the restored cluster. Coming forward again is the boot+reboot path,"
-echo "    not a switch onto an unmounted mount point (scripts/data-volume-prepare.sh"
+echo "    not a switch onto an unmounted mount point (scripts/data-volume-prepare.sh,"
+echo "    plan section 5)."
 echo "      sudo systemctl stop postgresql.service 2>/dev/null || true"
 echo "      sudo systemctl stop beesd@hdd.service   # active+enabled: it keeps /data busy"
 echo "      # close any Steam/Lutris session with a cwd under /data first, then:"
