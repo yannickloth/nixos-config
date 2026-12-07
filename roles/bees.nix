@@ -40,16 +40,21 @@ in
   # hosts/laptop-xps/hardware-configuration.nix - and the /home snapshots) are
   # subvolumes of a
   # single filesystem, so one instance covers them all; pointing at "/" is
-  # enough: the daemon operates on the filesystem that contains the spec's
-  # mount point, and on this fleet that filesystem is mounted with / as its
-  # root - /proc/mounts shows subvolid=5,subvol=/ - so the one instance
-  # reaches every subvolume of the pool. (Round 23: this sentence used to
-  # claim the service wrapper "mounts subvolid=5 itself" - withdrawn: the
-  # installed wrapper contains no mount or subvol reference, and the
-  # installed out ships `beesd` and `bees-service-wrapper` but no `bees`
-  # binary, so the claim had no evidence either way. The one-instance-per-
-  # filesystem and spec facts stand on the pinned nixpkgs module above.) A
-  # host with a second, independent
+  # enough because the bees service wrapper works from the filesystem root
+  # (it mounts subvolid=5 itself): the installed bees 0.11 output ships `bees`
+  # (the daemon, in bin/ and lib/bees/) and `beesd`, and bin/bees-service-
+  # wrapper is a PATH wrapper whose last line execs the upstream
+  # bees-service-wrapper script, whose do_run mounts the spec's filesystem
+  # by subvolid when its mount point is not already a mountpoint
+  # ("mountpoint -q "$bees_mntDir" || mount -osubvolid=5 ...", measured at
+  # the pinned output, wrapper line 171; do_cleanup lazy-umounts, line 199) -
+  # and on this fleet / is mounted as that root anyway (/proc/mounts shows
+  # subvolid=5,subvol=/). Round 23 had withdrawn this sentence on a
+  # mis-measurement (it greped the Nix PATH-wrapper only, never followed the
+  # exec, and looked only in bin/); round 24 restored it with the evidence
+  # above. The one-instance-per-filesystem fact stands on the pinned nixpkgs
+  # module above (services/misc/bees.nix:27-30). A host with a second,
+  # independent
   # filesystem (desktop-leto's data HDD) adds one entry with its own spec.
   #
   # The tuning below is deliberately declared once, here: every instance uses

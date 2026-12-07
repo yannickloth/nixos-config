@@ -212,7 +212,12 @@ Run the `validate-command` gate before any of the privileged commands.
    no `data.automount`, no tmpfiles edges, and its script is the pre-round-21
    shape (0 matches for `is-active`), while `/run/current-system` (gen 24,
    activated 2026-12-05 11:41) and `/run/booted-system` (gen 23, 2026-12-04
-   11:57) are two different generations. On laptop-p16 (when it next boots
+   11:57) were two different generations at that morning's measurement - the
+   machine REBOOTED at 2026-12-07 08:55:55 into gen 24 (both symlinks now name
+   `zbzq9i5ysf…` with identical mtimes, `uptime -s` agrees), which is the
+   organic run of this step's boot path: the booted generation's own fstab
+   `data.mount` mounted `/data` (no out-of-band adoption involved), and the
+   old-shape unit ran fine. On laptop-p16 (when it next boots
    this NixOS config) the same command must additionally show
    `Before=… data.automount`. Round 20 widens the evidence, because `systemctl cat`
    shows only the fragment: also record
@@ -224,15 +229,19 @@ Run the `validate-command` gate before any of the privileged commands.
    `ls /etc/systemd/system | grep -x 'data\.[a-z]*'` (a shadowing override).
    Record the raw `systemctl show -p After,Before data-mountpoint` output in §6.
 
-   Current state, measured 2026-12-07: `/data` is already mounted out-of-band
-   (btrfs on the LUKS mapper, adopted by systemd - `findmnt /data` shows
-   subvolid=5), gen 24 is activated and gen 23 is booted - stage 1 is done,
-   and the mount-first switch variant below is what happened on Dec 5. The
-   remaining operator path: `sudo nixos-rebuild boot --flake .#desktop-leto`
-   (or `switch` - with `/data` mounted, the failure mode of "Why not switch
-   first" below does not apply), then step 6's boot-default check, the reboot,
-   and the gates below. A reboot WITHOUT a new build boots gen 24, whose
-   installed unit is the pre-round-20 shape measured above.
+   Current state, re-measured 2026-12-07 after the 08:55 reboot: `/data` is
+   mounted by the booted generation's own fstab entry (btrfs on the LUKS
+   mapper, `subvolid=5` - not out-of-band anymore), and booted == current ==
+   gen 24 (`zbzq9i5ysf…`): the reboot organically validated this change's boot
+   path with gen 24's units, including the pre-round-20-shape
+   `data-mountpoint` measured above - step 7's expected outcome has already
+   been observed once. Stage 1 is done, and the mount-first switch variant
+   below is what happened on Dec 5. The remaining operator path:
+   `sudo nixos-rebuild boot --flake .#desktop-leto` (or `switch` - with
+   `/data` mounted, the failure mode of "Why not switch first" below does not
+   apply), then step 6's boot-default check, a reboot onto the new
+   generation, and the gates below. A reboot WITHOUT a new build boots gen
+   24 again, whose installed unit is the pre-round-20 shape measured above.
 
 **Why not `switch` first.** The switch re-runs tmpfiles on the live system
 (`systemd-tmpfiles-resetup.service`, `After=local-fs.target`, pinned
@@ -410,6 +419,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
 | Round-22 gates, at the fix tree (this commit) | parse + nixfmt canonical on every touched `.nix`; `bash -n` on the generated scripts (both syncthing activation scripts, all five hosts, both guard literals; both preparer scripts); shellcheck: no new findings (the 4-item pre-existing set, measured identical at HEAD); statix clean per touched file; deadnix silent on the touched files; pinned citation gate **312 citations, 0 offenders, 13 unguarded, exit 0** (pins named in the summary line), plus the new nixpkgs-pin version identity check (26.11 pin → exit 2, 26.05 pin → pass, repo-as-pin → exit 2, all three measured) and the F8 candidate-flow fixture (`/tmp/opencode/f8test`: path-shaped exotic → UNGUARDED, bare exotic → dropped, tracked path-shaped → judged). 5-host eval sweep `warnings []` ×5 (one host per invocation; **the sweep does not force `config.assertions` — only a toplevel derivation does** — so this round's per-host assertions were first checked by the closure proof's B-side toplevel evals and the full gate's hosts-eval). Closure proof `d9c7d17` → fix tree: **DIFF on all five** (stated before measuring; `/tmp/opencode/closure22.log`), attribution by unit/activation-script diff (`/tmp/opencode/attr22.log`): laptop-xps = the two syncthing activation scripts alone (unit-name sets and the /etc tree identical — the new role import is eval-time only), desktop-leto/laptop-p16 + the `data-mountpoint` script, laptop-hera/server-nike + the `sync-mountpoint` script, and the four fleet-secrets hosts' /etc deltas (the unit bundle + the repo-source-hash README symlink). **The closure gate itself caught a defect of the fix set** (round-17 precedent): the duplicate-`mountPoint` assertion read `builtins.tryEval`'s result in the pre-2.20 shape (`? expr`); this host's Nix 2.34.9 returns `{ success, value }`, so every unit name collapsed to `null` and the assertion fired on any host with two mounts (measured standalone: five names → one unique). Fixed and re-measured (five distinct names; toplevel eval green); the plan's script range re-cited to 624-638 (chmod 635). Full gate `nix flake check --keep-going`: **all checks passed, exit 0, 992 s** (run alone; the 97-line exit-captured log shows every output checked, 13/13 namaka snapshots true). || Full gate + citations check on the round-19 fixes (HEAD `cc97bdd`, tree clean) | `nix flake check --keep-going` run **alone, detached** (the harness 3600 s SIGTERM killed both earlier attempts): **`all checks passed!`, exit 0, elapsed 860 s** (`/tmp/opencode/gate19.log` + `GATE-EXIT` marker); `nix build .#checks.x86_64-linux.citations` exit 0 -> `/nix/store/6jiykmibwz1lrshxwwdg19zxnwn8j1rk-citations`; citation gate pinned 277 citations / 0 offenders / 13 unguarded. The record rows themselves then needed the prose-numbers rule applied: quoting an attack shape with numbers **is** a citation to the gate, and the rows produced one offence (a name followed by a 9990-number, read through the gate's new bare-range binding rule) - examples of citation shapes are now written without numbers adjacent to names |
 
 | Round-23 fixes, at the fix tree (this commit) | parse + nixfmt canonical on every touched `.nix`; statix rc=0 per touched file (one target per invocation); deadnix silent on the touched files; `bash -n` on `scripts/citation-check.sh` exit 0. Pinned citation gate **335 citations, 0 offenders, 15 unguarded, exit 0** (pins named in the summary line; the +2 unguarded over round 22 are unit-name cites - `multi-user.target:742-747` at plan + roles/btrfs.nix - printed by design per the round-19 precedent). Assertion harness (`/tmp/opencode/eval24.nix`, one minimal nixosSystem per synthetic case importing the live module and forcing `toplevel.drvPath` - the gate's hosts-eval forcing): PRE-fix reproduced every finding exactly (bare `x-systemd.automount` passes the exemption at rc 0, passes the `unprepared` admissibility at rc 0, comma-joined `x-initrd.mount` passes the stage-1 assertion at rc 0; both controls - plain-unprepared, separate-element initrd - fire); POST-fix all eight verdicts as pre-stated (rc 1/0/1/1/1/1/0/1), and the H3 case's `data-x-y-mountpoint` unit edge is `data-x.mount` (deepest), with `data.automount` emitted only on entries that carry the option. Generated scripts: `bash -n` + `shellcheck -s bash -S error` rc 0 on both syncthing activation scripts and all preparer units on all five hosts (`/tmp/opencode/scripts24.log`). Fleet facts at HEAD (one host per invocation, `/tmp/opencode/eval25.nix`): `warnings []` x5; `/data` tmpfiles 12/5/5/5/3 identical to round 18; preparer before-lists carry no `.automount` edge except laptop-p16's `data.automount` (A-L1); `roles.data-volume.unprepared = []` on all five (A-L4); p16's `postgresql.service` carries `RequiresMountsFor=/data/postgres/18` with the boot pull on `postgresql.target` (wanted by multi-user.target; pinned services/databases/postgresql.nix:742-747 and :862 - the service's own wantedBy is `[]`, measured) and `litellm-proxy.service` `Requires=postgresql.service` (B-F-5). Closure proof `b517f6a` -> fix tree (`/tmp/opencode/closure23.log`): **DIFF on all five**, stated before measuring, attribution measured by activation-script/unit-text diff (`/tmp/opencode/attr23.log`): laptop-xps and laptop-p16 = the two syncthing activation scripts alone; desktop-leto = syncthing scripts + `data-mountpoint` (+ the `etc` script as the unit bundle's carrier); laptop-hera/server-nike = syncthing scripts + `data-mountpoint` + `sync-mountpoint`; service-name sets identical on all five. Full `nix flake check --keep-going`: **all checks passed, exit 0, 1181 s** (run alone, `/tmp/opencode/gate23.log`: every derivation check incl. the two new hera script checks, `citations`, `hosts-eval`, all five nixosConfigurations). |
+
+| Round-24 fixes, at the fix tree (this commit) | parse + nixfmt canonical + statix rc=0 + deadnix silent on the touched files (`roles/data-volume.nix`, `roles/bees.nix`, `hosts/laptop-p16/data-volume.nix`, `flake.nix`). Pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0** (pins named in the summary line; the unguarded set is man-page and unit-name cites, printed by design). Assertion harness re-run against the reverted semantics: all eight verdicts as pre-stated (rc 0/0/0/1/1/1/0/1 - bare automount and unprepared-bare are legal again per the pinned `systemd.automount(5)` DirectoryMode= mechanism; both H2 controls, the plain-unprepared control and both H3 cases unchanged). Fleet eval (one host per invocation): `warnings []` x5, preparer before-lists unchanged (only p16 carries `data.automount`), `/data` tmpfiles 12/5/5/5/3 unchanged. `checks.scripts-syntax` now renders `xps-syncthing-data-dir.sh` (the false-literal gap closed). Closure proof `2a2298c` -> fix tree: **SAME on all five, as stated before measuring** (the round-24 edits are comments, assertion expressions/messages, flake checks and prose; no host derivation changes). Full `nix flake check --keep-going`: **all checks passed, exit 0, 1131 s** (run alone, `/tmp/opencode/gate24.log`). |
 
 ## 7. Follow-ups
 

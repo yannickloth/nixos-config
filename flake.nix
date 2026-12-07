@@ -123,18 +123,23 @@
               pkgs.writeText "syncthing-acl.sh"
                 self.nixosConfigurations.laptop-xps.config.system.activationScripts."syncthing-acl".text;
             hera-syncthing-data = pkgs.writeText "hera-syncthing-data.sh" self.nixosConfigurations.laptop-hera.config.systemd.services.syncthing-hera-data-dir.script;
-            # Round 23 (A-M3): both syncthing activation scripts embed the
-            # hasSyncMount literal (`true` on laptop-hera/server-nike, `false`
-            # on the rest), so each literal spelling is its own shell text.
-            # The entries above cover the false shape (laptop-xps) and the
-            # hera service script; these two add the true-literal activation
-            # scripts, so CI syntax-checks both shapes of both scripts.
+            # Round 23 (A-M3) / round 24 (A-LOW-1, B-F-D): both syncthing
+            # activation scripts embed the hasSyncMount literal (`true` on
+            # laptop-hera/server-nike, `false` on the rest), so each literal
+            # spelling is its own shell text. `syncthing-acl` above covers the
+            # false shape; these three add the true-literal acl and data-dir
+            # plus the false-literal data-dir, so CI syntax-checks both shapes
+            # of both scripts (round 24 closed the false-literal data-dir gap
+            # that the round-23 comment wrongly claimed was covered).
             hera-syncthing-acl =
               pkgs.writeText "hera-syncthing-acl.sh"
                 self.nixosConfigurations.laptop-hera.config.system.activationScripts."syncthing-acl".text;
             hera-syncthing-data-dir =
               pkgs.writeText "hera-syncthing-data-dir.sh"
                 self.nixosConfigurations.laptop-hera.config.system.activationScripts."syncthing-data-dir".text;
+            xps-syncthing-data-dir =
+              pkgs.writeText "xps-syncthing-data-dir.sh"
+                self.nixosConfigurations.laptop-xps.config.system.activationScripts."syncthing-data-dir".text;
             usb-scan = pkgs.writeText "usb-scan.sh" (builtins.readFile ./services/usb-scan.sh);
             # The /data rollout on desktop-leto (ops/plans/
             # 2026-12-04-desktop-leto-data-volume.md): these two move a live

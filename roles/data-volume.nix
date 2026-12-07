@@ -38,8 +38,12 @@
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
 # host that does not - laptop-xps is the only host with no `/data` mount and no
 # preparer). laptop-p16's entry is round 18: it mounts `/data` with
-# `x-systemd.automount` (hosts/laptop-p16/data-volume.nix), and an automount needs
-# the directory exactly as a plain mount does.
+# `x-systemd.automount` (hosts/laptop-p16/data-volume.nix); round 24 measured,
+# from the pinned systemd.automount(5), that the generator CREATES a missing
+# automount mount point itself (DirectoryMode=, default 0755), so the
+# automount cannot fail on a missing directory - p16's preparer is the
+# fleet's belt all the same (named-failure states, mode determinism, the
+# legacy-symlink removal), not a directory the generator cannot make.
 #
 # What this module does NOT do: it never declares the mount, its device, its
 # filesystem type, its options, a LUKS mapping, a subvolume layout, tmpfiles rules,
@@ -74,10 +78,15 @@ let
   # does not produce: a measurement stated as done that was not.
   mountUnit = mp: "${utils.escapeSystemdPath mp}.mount";
   # The autofs unit `x-systemd.automount` generates. Ordering the preparer before that
-  # unit too is what keeps an automounted volume honest: the autofs entry is created at
-  # the mount point, so with the directory missing the automount fails, `nofail` lets
-  # the boot continue, and tmpfiles then creates the mount point - and every rule under
-  # it - on the root filesystem. An ordering edge to a unit the host does not
+  # unit too is the fleet's belt for an automounted volume: while the automount
+  # is armed, autofs owns the path (the preparer's lookups would trigger the
+  # mount), and the generator auto-creates a missing mount point itself
+  # (pinned systemd.automount(5) DirectoryMode=, default 0755 - round 24
+  # corrected the round-18 premise that a missing directory fails the
+  # automount; it does not). What the edge still protects: the pre-arming
+  # states this script names - a legacy symlink at the path, a non-directory
+  # at the path - fail loudly here, before the automount unit meets them.
+  # An ordering edge to a unit the host does not
   # generate is a no-op (systemd ignores ordering dependencies on units that do
   # not exist) - the round-21 root-mount case was different, because `-.mount`
   # exists live with `Before=local-fs.target`, and that edge was removed, not
@@ -219,13 +228,16 @@ in
     example = [ "/nestor/DA" ];
     description = ''
       Mount points that deliberately have no mount-point preparer, declared
-      explicitly. On-demand mounts (noauto, or x-systemd.automount with
-      nofail) are exempted by their options and need no line; this option is
-      for the rest - a nofail mount whose directory is created elsewhere (a
-      host unit, tmpfiles). The admissibility assertion below refuses an
-      entry that is neither: a boot-critical mount without a preparer is the
+      explicitly. On-demand mounts (noauto / x-systemd.automount) are
+      exempted by their options and need no line; this option is for the
+      rest - a nofail mount whose directory is created elsewhere (a host
+      unit, tmpfiles). The admissibility assertion below refuses an entry
+      that is neither: a boot-critical mount without a preparer is the
       emergency-boot class this module exists to prevent, and an option name
-      must not re-open it.
+      must not re-open it. (An automount entry is admissible because the
+      generator auto-creates its missing directory - pinned
+      systemd.automount(5) DirectoryMode= - so "no preparer" is safe for the
+      directory; round 24 measured that mechanism.)
     '';
   };
 
@@ -281,34 +293,44 @@ in
           # test can see - a system path (the boot chain owns the directory),
           # a conventional prefix itself (the installer/useradd/tmpfiles own
           # it), stage-1 (mounted in the initrd, where this unit has not
-          # run), on-demand. Round 23 narrowed what on-demand means: noauto
-          # (nothing mounts at boot), or x-systemd.automount TOGETHER WITH
-          # nofail. A bare automount is not the safe kind of on-demand: the
-          # fstab generator pulls its .automount unit into the boot, the
-          # autofs entry is created AT the mount point (see automountUnit's
-          # comment above), so the directory must exist and a missing one
-          # fails the boot with nothing containing the failure - exactly the
-          # emergency-boot class this assertion exists to close, previously
-          # exempted through the round-22 wording ("nothing is mounted at
-          # boot", wrong for the automount half). A preparer is still
-          # AVAILABLE for any such mount if the host wants one - the
-          # per-entry assertions do not refuse it. The fleet grows by adding
-          # mounts, not by adding declarations, so the declaration cannot be
-          # the defence. (Round 22: the old test exempted everything UNDER a
-          # reserved prefix - /mnt/games, /home/extra-disk, /var/lib/docker-
-          # data - a secondary device of exactly the emergency-boot class this
-          # assertion exists to close, through the exemption its own header
-          # names. On-demand is judged by OPTION, comma-split: the old
-          # message promised that exemption and the old code did not
-          # implement it.)
+          # run), on-demand. Round 24 corrected what on-demand MEANS, from
+          # the pinned man pages (systemd.mount(5), systemd.automount(5), in
+          # the pinned systemd 260.5): noauto alone - the .mount unit is not
+          # a dependency of local-fs.target, so nothing mounts at boot unless
+          # another unit pulls it in. And x-systemd.automount, in ANY combo:
+          # the .automount unit IS a boot dependency (pinned systemd.mount(5):
+          # with x-systemd.automount "neither auto nor noauto have any
+          # effect. The matching automount unit will be added as a dependency
+          # to the appropriate target" - only nofail changes wanted-vs-
+          # required) - BUT the missing-directory emergency-boot class this
+          # module exists to close does not exist for it: "Directories of
+          # automount points (and any parent directories) are automatically
+          # created if needed ... Defaults to 0755" (pinned
+          # systemd.automount(5) DirectoryMode=) - the generator creates the
+          # very 0755 directory the preparer would have created. Round 23's
+          # narrowing (exempt automount only together with nofail) was
+          # pinned-refuted in round 24 and is reverted; the round-22 shape
+          # returns with this mechanism of record. What nofail still buys an
+          # automount entry: the unit's own non-directory failure modes (a
+          # file at the path, autofs unavailable) are contained instead of
+          # boot-critical - and a preparer remains AVAILABLE for any
+          # automount entry as the fleet's belt (named failures, mode
+          # determinism, the legacy-symlink removal), as laptop-p16's is.
+          # The fleet grows by adding mounts, not by adding declarations, so
+          # the declaration cannot be the defence. (Round 22: the old test
+          # exempted everything UNDER a reserved prefix - /mnt/games,
+          # /home/extra-disk, /var/lib/docker-data - a secondary device of
+          # exactly the emergency-boot class this assertion exists to close,
+          # through the exemption its own header names. On-demand is judged
+          # by OPTION, comma-split: the old message promised that exemption
+          # and the old code did not implement it.)
           assertion = lib.all (
             fs:
             let
               mp = fs.mountPoint or "";
               opts = fs.options or [ ];
               stage1 = (fs.neededForBoot or false) || hasOption "x-initrd.mount" opts;
-              onDemand =
-                hasOption "noauto" opts || (hasOption "x-systemd.automount" opts && hasOption "nofail" opts);
+              onDemand = hasOption "noauto" opts || hasOption "x-systemd.automount" opts;
             in
             mp == ""
             || builtins.any (r: mp == r || lib.strings.hasPrefix (r + "/") mp) systemMountPoints
@@ -318,21 +340,28 @@ in
             || builtins.elem mp cfg.unprepared
             || builtins.elem mp cfg.mountPoints
           ) (builtins.attrValues config.fileSystems);
-          message = "roles.data-volume: a config.fileSystems mount has no preparer entry and no exemption. A missing directory takes the boot down at local-fs unless nothing mounts at boot (noauto) or the failure is contained (an x-systemd.automount WITH nofail - the .automount unit itself runs at boot and needs the directory; a bare automount is boot-critical exactly like a plain mount). A plain nofail mount is not exempt by options alone: add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared (admissible for nofail and noauto mounts) if the directory is created elsewhere - with nofail, the tmpfiles rules fill the root-FS placeholder instead.";
+          message = "roles.data-volume: a config.fileSystems mount has no preparer entry and no exemption. A missing directory takes the boot down at local-fs unless nothing mounts at boot (noauto) or the directory question does not arise because the generator creates it (x-systemd.automount: systemd.automount(5) DirectoryMode= auto-creates the mount point and its parents, default 0755 - the same directory the preparer would create). A plain nofail mount is not exempt by options alone: add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared (admissible for nofail, noauto and automount mounts) if the directory is created elsewhere - with nofail, the tmpfiles rules fill the root-FS placeholder instead.";
         }
         {
           # unprepared is the explicit exemption - it must name a mount of
           # this config (not a typo, not a path nothing mounts), and that
           # mount must be one whose missing directory cannot take the boot
           # down or fill the root-FS placeholder silently: on demand
-          # (noauto), or nofail. (Round 22: the option had no admissibility
-          # test - listing /data, a no-nofail boot-critical mount, was a
-          # legal spelling that re-opened the emergency-boot class with an
-          # option name on it. Round 23: the bare automount that round-22
-          # admitted is dropped - the .automount unit still runs at boot and
-          # needs the directory, so without nofail it is the emergency-boot
-          # class; an automount WITH nofail is already covered by the nofail
-          # test.)
+          # (noauto), nofail, or automount - the generator auto-creates an
+          # automount entry's missing directory at unit start (pinned
+          # systemd.automount(5) DirectoryMode=, default 0755), so for an
+          # automount mount "no preparer" is safe for the directory; the
+          # residual non-directory failure modes (a file at the path) are
+          # the same class the preparer itself turns into a named boot
+          # failure, and nofail is what contains them wanted-vs-required
+          # (pinned systemd.mount(5): with x-systemd.automount, noauto is
+          # inert and only nofail softens the .automount unit's boot
+          # dependency). (Round 22: the option had no admissibility test -
+          # listing /data, a no-nofail boot-critical mount, was a legal
+          # spelling that re-opened the emergency-boot class with an option
+          # name on it. Round 23 dropped the bare automount from here on a
+          # premise round 24 pinned-refuted - "the .automount unit needs the
+          # directory" - and reverted it with the measured mechanism.)
           assertion = lib.all (
             mp:
             let
@@ -344,10 +373,10 @@ in
               let
                 opts = fs.options or [ ];
               in
-              hasOption "nofail" opts || hasOption "noauto" opts
+              hasOption "nofail" opts || hasOption "noauto" opts || hasOption "x-systemd.automount" opts
             ) records
           ) cfg.unprepared;
-          message = "roles.data-volume.unprepared: every entry must be the mountPoint of a config.fileSystems record whose options carry nofail or noauto - the cases where a missing directory cannot take local-fs.target down (noauto: nothing mounts at boot; nofail: the failure is contained) or fill the root-FS placeholder silently. A mount that is none of those needs a preparer (roles.data-volume.mountPoints), not an exemption: an x-systemd.automount without nofail still runs its .automount unit at boot and needs the directory.";
+          message = "roles.data-volume.unprepared: every entry must be the mountPoint of a config.fileSystems record whose options carry nofail, noauto or x-systemd.automount - the cases where a missing directory cannot take local-fs.target down (noauto: nothing mounts at boot; nofail: the failure is contained) or does not arise at all (x-systemd.automount: systemd.automount(5) DirectoryMode= auto-creates the mount point and its parents, default 0755 - the generator owns the directory). A mount that is none of those needs a preparer (roles.data-volume.mountPoints), not an exemption.";
         }
       ];
       # Any mount whose `depends` names an automount mount point above it:
