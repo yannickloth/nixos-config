@@ -637,7 +637,6 @@ in
     hunspellDicts.en_GB-large
     hunspellDicts.de_DE
     inkscape-with-extensions
-    jetbrains-toolbox
     kdePackages.dolphin
     kdePackages.elisa
     kdePackages.filelight

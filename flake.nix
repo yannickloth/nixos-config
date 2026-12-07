@@ -4,8 +4,9 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
     # Fast-moving AI tooling (opencode, opencode-desktop, pi-coding-agent,
-    # herdr, jetbrains-toolbox, vscode) for nicky/aeiuno is overlaid from
-    # unstable on top of the stable base; see overlays/ai-unstable.nix.
+    # herdr, jetbrains-toolbox, vscode) for all four family accounts
+    # (users/ai-pkgs.nix) is overlaid from unstable on top of the stable
+    # base; see overlays/ai-unstable.nix.
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
     home-manager.url = "github:nix-community/home-manager/release-26.05";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
@@ -620,10 +621,12 @@
           # BrowserOS neo (packages/browseros): agent-driven browser for AI
           # assistants, packaged from the upstream AppImage.
           browseros = pkgs.callPackage ./packages/browseros { };
-          # opencode CLI + Desktop are in-tree pins (nixpkgs ships the 1.x
-          # line, upstream's v2 is npm/AppImage only) and carry an
-          # `updateScript`, so `nix-update opencode --flake --use-update-script`
-          # (likewise `opencode-desktop`) bumps their version and hashes.
+          # opencode CLI + Desktop are in-tree pins that lead nixpkgs
+          # (nixos-unstable carries the 2.x line at 2.4.1, built from the
+          # monorepo source; the in-tree pins are 2.4.5, from the npm
+          # registry / the released AppImage) and carry an `updateScript`,
+          # so `nix-update opencode --flake --use-update-script` (likewise
+          # `opencode-desktop`) bumps their version and hashes.
           opencode = unstablePkgs.callPackage ./packages/opencode2 { };
           opencode-desktop = unstablePkgs.callPackage ./packages/opencode-desktop { };
           # REA (packages/rea): npm-only MCP+CLI reverse-engineering toolkit,
@@ -631,9 +634,10 @@
           # overlay, so the installed users share this store path).
           rea = unstablePkgs.callPackage ./packages/rea { };
           # Freehand (microsoft/FreeHand): agent harness, CLI only — PyPI
-          # sdist built with buildPythonPackage (python3 from stable; deps are
-          # prompt_toolkit, rich, anthropic, all in nixpkgs). Exposed here for
-          # `nix build .#freehand` / `nix-update` and via the overlay.
+          # sdist built with buildPythonPackage on unstable's python3
+          # (stable's python3.pkgs.anthropic predates the >=1.13 floor).
+          # Exposed here for `nix build .#freehand` / `nix-update` and via
+          # the overlay.
           freehand = unstablePkgs.callPackage ./packages/freehand { };
           # Microsoft Aptos font family; consumed via roles/fonts.nix and also
           # exposed here so `nix build .#aptos` works.
