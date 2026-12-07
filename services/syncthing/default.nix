@@ -34,6 +34,19 @@ let
   pool = import ./pool.nix;
   cfg = config.services.syncthing;
 
+  # /sync is a declared mount of THIS config on some hosts only (laptop-hera
+  # and server-nike, binds under /data); on the rest it is the plain root-FS
+  # data directory (cfg.dataDir). The activation guards below need exactly
+  # this fact: "skip the /sync writes" is correct only in the state where a
+  # declared /sync mount is currently unmounted (the root-FS placeholder, not
+  # the volume) - and never on the hosts where /sync has no mount at all,
+  # because there the body IS the permission design (round 22: the round-21
+  # bare `mountpoint -q` test was never true on those hosts and skipped the
+  # body permanently).
+  hasSyncMount = builtins.any (fs: (fs.mountPoint or "") == "/sync") (
+    builtins.attrValues config.fileSystems
+  );
+
   selfName = cfg.self;
 
   # The full device list for this host. The local node stays in the map: the
@@ -250,12 +263,24 @@ in
     # for the kids on their own folders. Idempotent.
     system.activationScripts.syncthing-acl = stringAfter [ "users" "groups" "syncthing-data-dir" ] ''
       ACL_STAMP="${aclStamp}"
-      # Round 21: a mount test, not a directory test. In the exit-4 state (a
-      # switch with the volume unmounted) /sync exists as the root-FS placeholder,
-      # and a directory test would build the whole 2770 + ACL tree on the root
-      # filesystem - a contamination writer the preparer-scope text never named.
-      # The idiom is packages/strata/home.nix:404's.
-      if ${pkgs.util-linux}/bin/mountpoint -q /sync; then
+      # Round 22: the state this guard names, exactly. The skip condition is a
+      # conjunction: /sync is a declared mount of this config (eval time -
+      # hasSyncMount: true on laptop-hera and server-nike only) AND it is not
+      # mounted right now (the mount test, packages/strata/home.nix:404's
+      # idiom) - i.e. the root-FS placeholder, not the volume. In that state
+      # the body would build the 2770 + ACL tree on the root filesystem, the
+      # contamination writer the round-20 audit named. The round-21 bare
+      # `mountpoint -q` test was the wrong shape: it is never true on the
+      # hosts without a /sync mount (desktop-leto, laptop-xps, laptop-p16),
+      # where /sync is the plain root-FS data directory and this body - XDG
+      # subdirs, roms, FileDrop, the kids' named-entry strip - is the whole
+      # permission design, so the round-21 fix skipped it permanently there.
+      # The conjunction makes the same script correct on all five hosts:
+      # always runs without a /sync mount, runs when the mount is up, skips
+      # only the placeholder window.
+      if ! { ${
+        if hasSyncMount then "true" else "false"
+      } && ! ${pkgs.util-linux}/bin/mountpoint -q /sync; }; then
         # The root's full ACL (access + default, see syncRootAcl) on every
         # switch: self-heals if anything clobbers it between switches.
         ${pkgs.acl}/bin/setfacl -m ${syncRootAcl} /sync 2>/dev/null || true
@@ -394,8 +419,23 @@ in
       ];
       text = ''
         mkdir -p /sync
-        chmod 2770 /sync
-        chown syncthing:syncthing /sync
+        # Round 22: the same state guard as syncthing-acl. In the unmounted
+        # state (a declared /sync mount, not mounted right now) the chmod 2770
+        # and chown would land on the root-FS placeholder - the 2770 tree root
+        # the round-20 audit named, at the sibling of the guarded script.
+        # mkdir -p stays unguarded: a no-op when the directory exists, and on
+        # the hosts without a /sync mount the unmounted state does not exist
+        # at all - the directory is this script's (the tmpfiles rule below is
+        # the boot-time creator; this is the switch-time one, ahead of the
+        # ~/sync symlinks). The mode/ownership writes are the tmpfiles rule's
+        # standing job at boot and this script's at switch - but only where
+        # /sync is where they mean it.
+        if ! { ${
+          if hasSyncMount then "true" else "false"
+        } && ! ${pkgs.util-linux}/bin/mountpoint -q /sync; }; then
+          chmod 2770 /sync
+          chown syncthing:syncthing /sync
+        fi
         # Link each syncthing group member's ~/sync right after /sync exists.
         # Mirrors users/common-hm.nix linkSyncDir (needed for standalone
         # home-manager, e.g. CachyOS laptop-p16).

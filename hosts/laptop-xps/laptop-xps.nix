@@ -9,6 +9,13 @@ with lib;
     # Shared family-laptop module set (IVP; see the file header for the deltas).
     ../../environments/family-laptop.nix
 
+    # The mount-point preparer module (roles/data-volume.nix): laptop-xps
+    # declares no secondary volume, so mountPoints stays empty and no unit is
+    # generated - but the module's always-evaluated assertions (the
+    # reverse-inclusion one in particular) must exist on every host, or a host
+    # could add a mount with no declaration and no warning (round 22).
+    ../../roles/data-volume.nix
+
     # Pinned age host identity (services/host-age.nix): the keypair in
     # ssh-keys/hosts/laptop-xps is pinned as the /etc/ssh host key (private key installed per
     # secrets-structure/README.md) and audited against secrets.nix at build time.
@@ -93,7 +100,12 @@ with lib;
   boot.loader.systemd-boot.configurationLimit = 5;
 
   # Btrfs swapfile on the root filesystem (in addition to zram) as disk-swap overflow.
-  swapDevices = [{ device = "/swapfile"; size = 16384; }]; # 16 GiB; adjust to match RAM/disk
+  swapDevices = [
+    {
+      device = "/swapfile";
+      size = 16384;
+    }
+  ]; # 16 GiB; adjust to match RAM/disk
 
   # 16 GiB RAM -> 25% zram (shared default is 50%, sized for >=64 GiB hosts).
   # Keeps page cache RAM free while still giving compressed overflow on top of the swapfile.
@@ -111,7 +123,11 @@ with lib;
   # resolver; to keep family-safe filtering on those too, set the tailnet's
   # custom resolver to 1.1.1.3/1.0.0.3 in the Tailscale admin console.
   # Note: DNS applies machine-wide, not per-user.
-  networking.networkmanager.insertNameservers = [ "100.100.100.100" "1.1.1.3" "1.0.0.3" ];
+  networking.networkmanager.insertNameservers = [
+    "100.100.100.100"
+    "1.1.1.3"
+    "1.0.0.3"
+  ];
 
   # Suspend on lid close. suspend-then-hibernate is NOT enabled because NixOS
   # cannot resume a hibernation image from a btrfs swapfile (no resume_offset

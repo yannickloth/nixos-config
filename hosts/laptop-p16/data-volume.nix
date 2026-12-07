@@ -27,10 +27,11 @@ in
   # The mount-point preparer (`data-mountpoint`) is on this host too, and the automount
   # is exactly why: with /data absent, `data.automount` fails at the missing directory
   # and `nofail` lets the boot continue. What the preparer guarantees (the honest
-  # scope, measured in round 19): the directory - mode 0755, declared - exists before
-  # `data.mount` **and** `data.automount` run, so a present, unlockable volume always
-  # gets its mount and an automount is never defeated by a missing directory. What it
-  # cannot guarantee: the case where the volume never mounts at all - no
+  # scope, round 21/22 creation-scoped): the directory exists before `data.mount`
+  # **and** `data.automount` run - mode 0755 when this unit created it, untouched
+  # afterwards - so a present, unlockable volume always gets its mount and an
+  # automount is never defeated by a missing directory. What it cannot guarantee:
+  # the case where the volume never mounts at all - no
   # `/etc/luks/data.key` on a fresh install (the `--key-only` enrollment is
   # out-of-band), an absent disk, a cryptsetup finishing after
   # `x-systemd.device-timeout=10s`. tmpfiles `d` rules create parent directories as

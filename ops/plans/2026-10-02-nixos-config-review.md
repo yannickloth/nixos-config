@@ -45,7 +45,7 @@
 | B12 | `games/games.nix:49` vs `users/{sven,aaron}/*-hm.nix` | `gcompris` installed both system-wide and per-kid → duplicate. Same file installs adult games for the kids; `services/malcontent.nix:20-24` claims AppArmor defines no kid profiles, but `security/apparmor.nix:11-53` does. | Remove the duplicate; reconcile the malcontent comment. |
 | B13 | `docs/ivp-analysis.md` | Analyzes a `modules/` dir and files (`modules/llama-server.nix`, `users/nicky/home.nix`, `localai.nix`, `packages/development/ffmpeg`, …) that no longer exist. | Replace with this doc's IVP section, or delete. |
 | B14 | `.github/workflows/ci.yml` | Cannot pass: private `git+ssh://…forksStrata` input has no runner key; `nix flake check` would also try to build the CUDA `strata` package. | Add a deploy-key secret, and/or eval with a dummy `--override-input` + `--no-build`. |
-| B15 | `hosts/laptop-xps/laptop-xps.nix:77-80` | HM modules are `import`ed without `commonHm.hostName` (defaults `""`), unlike hera/p16. Functionally OK today but a latent trap. | Use the same hostName-passing form, or document the default. |
+| B15 | `hosts/laptop-xps/laptop-xps.nix:84-87` | HM modules are `import`ed without `commonHm.hostName` (defaults `""`), unlike hera/p16. Functionally OK today but a latent trap. | Use the same hostName-passing form, or document the default. |
 
 ---
 

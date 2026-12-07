@@ -87,7 +87,7 @@ chk  "data.mount active, unit-managed for this volume" "systemctl is-active -q d
 # here would fail a legitimate state. What the unit still owns: the placeholder
 # directory is 0755 in the unmounted state.
 chk  "data-mountpoint ran" "[ \"$(systemctl show -p ExecMainStatus --value data-mountpoint.service)\" = 0 ] && [ \"$(systemctl show -p ExecMainPID --value data-mountpoint.service)\" != 0 ]"
-chk  "/data placeholder is 0755 when unmounted (skipped while mounted)" "mountpoint -q /data 2>/dev/null || [ \"$(stat -c %a /data)\" = 755 ]"
+chk  "/data placeholder is a real 0755 dir when unmounted (skipped while mounted)" "mountpoint -q /data 2>/dev/null || { [ ! -L /data ] && [ -d /data ] && [ \"$(stat -c %a /data)\" = 755 ]; }"
 chk  "beesd@hdd running"     "systemctl is-active -q beesd@hdd.service"
 chk  "beesd@btrfs running"   "systemctl is-active -q beesd@btrfs.service"
 # The timer alone proves nothing: assert the command it fires at, target included

@@ -40,9 +40,11 @@
 # Reported, not failed: citations nothing can read - a bare basename with no match, a
 # path rooted in somebody else's project (`strata_cli/launch/runner.py`, line 746, is
 # upstream strata's own source), a file name with a line number on an extension this
-# check does not read. They are printed and counted as UNGUARDED, because "the gate
-# covers the repo" must never be read as "every citation was checked". Make a citation
-# guarded by naming the pin file's path, and make a historical number prose.
+# check does not read - PATH-shaped names only: a bare `x.rst:12` is dropped, not
+# reported, because it is indistinguishable from an option-path tail (`fstab.text:91`);
+# write such a citation with a path. They are printed and counted as UNGUARDED, because
+# "the gate covers the repo" must never be read as "every citation was checked". Make a
+# citation guarded by naming the pin file's path, and make a historical number prose.
 #
 # Known limits, stated so a green run is never read as "the citations are right":
 #   - It checks LENGTH, not meaning. A citation pointing at an unrelated line passes.
@@ -106,8 +108,14 @@ fi
 # A pin directory that is not the source tree it names (a typo, a wrong store
 # path, the repo itself) passes the directory test and silently empties every
 # pinned citation's only reading - the same success-over-nothing class, one
-# directory away. Each pin must contain a file that only its own tree has
-# (measured present in all three pins at this revision).
+# directory away. The STC and agenix sentinels are tree-unique (their pins are
+# the only sources with src/main.rs and modules/age.nix). The nixpkgs one is
+# NOT: every nixpkgs channel carries nixos/modules/tasks/filesystems.nix
+# (measured: the repo's own second channel, nixpkgs-unstable 26.11, passes it),
+# so a PIN_NIXPKGS pointing at the wrong channel would judge every pinned
+# citation against the wrong version and exit 0. For the nixpkgs pin the
+# identity check is by version: lib/.version must equal the channel this repo
+# locks (flake.lock, the "nixpkgs" node's ref, "nixos-<ver>").
 [ -f "$pin/nixos/modules/tasks/filesystems.nix" ] || {
   printf 'citation-check: PIN_NIXPKGS exists but has no nixos/modules/tasks/filesystems.nix - it is not the nixpkgs source tree it names.\n' >&2
   exit 2
@@ -120,6 +128,23 @@ fi
   printf 'citation-check: PIN_AGENIX exists but has no modules/age.nix - it is not the agenix source it names.\n' >&2
   exit 2
 }
+[ -f "$pin/lib/.version" ] || {
+  printf 'citation-check: PIN_NIXPKGS has no lib/.version - it is not a nixpkgs source tree (or an implausibly old one).\n' >&2
+  exit 2
+}
+pin_ver=$(cat "$pin/lib/.version")
+lock_ver=$(awk '/^    "nixpkgs": \{/{f=1; next} f && /"ref"/ {print; exit}' flake.lock | sed -n 's/.*"ref": "\([^"]*\)".*/\1/p')
+case $lock_ver in
+  nixos-*) lock_ver=${lock_ver#nixos-} ;;
+  *)
+    printf 'citation-check: flake.lock names no nixos-<ver> ref for the nixpkgs input (got: %s) - the pin'\''s channel cannot be verified.\n' "${lock_ver:-<none>}" >&2
+    exit 2
+    ;;
+esac
+if [ "$pin_ver" != "$lock_ver" ]; then
+  printf 'citation-check: PIN_NIXPKGS is nixpkgs %s but this repo locks nixos-%s - every pinned citation would be judged against the wrong channel.\n' "$pin_ver" "$lock_ver" >&2
+  exit 2
+fi
 
 # The file set both modes scan. Kept identical on host and CI: a citation in a tracked
 # file must be judged in both places, and binaries are not read in either.
@@ -238,7 +263,14 @@ candidates=$(
             nm = substr(t, 1, c - 1)
             rng = substr(t, c + 1)
             e = nm; sub(/^.*\./, "", e)
-            if (judgeable(nm, e)) {
+            if (judgeable(nm, e) || index(nm, "/") > 0) {
+              # A path-shaped name on an extension outside the whitelists
+              # (rst, ini, css, ...): let it flow into the resolution - a
+              # tracked repo file of that name is judged by length, and a name
+              # nothing carries is reported UNGUARDED, as the header promises.
+              # (Round 22: it was dropped here, silently.) Bare exotic names
+              # (no slash) stay dropped: indistinguishable from an option-path
+              # tail (`fstab.text:91`); write such a citation with a path.
               print SRC " " NR " " nm " " rng
               last = nm
             }

@@ -32,7 +32,7 @@
 # (`hosts/laptop-hera/laptop-hera.nix:139` - `/data` and `/sync` from round 19,
 # `hosts/server-nike/server-nike.nix:194` - likewise (moved from 188 by the
 # round-20 last-writer comment above it),
-# `hosts/laptop-p16/data-volume.nix:37`, and desktop-leto's
+# `hosts/laptop-p16/data-volume.nix:42`, and desktop-leto's
 # `hosts/desktop-leto/data-volume.nix:113`; eval claim at this revision (the
 # writer's per-host sweep, one host per invocation):
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
@@ -77,31 +77,67 @@ let
   # unit too is what keeps an automounted volume honest: the autofs entry is created at
   # the mount point, so with the directory missing the automount fails, `nofail` lets
   # the boot continue, and tmpfiles then creates the mount point - and every rule under
-  # it - on the root filesystem. An ordering edge to a unit a host does not generate is
-  # inert (measured: `systemd-analyze verify` on the generated shape, exit 0).
+  # it - on the root filesystem. An ordering edge to a unit the host does not
+  # generate is a no-op (systemd ignores ordering dependencies on units that do
+  # not exist) - the round-21 root-mount case was different, because `-.mount`
+  # exists live with `Before=local-fs.target`, and that edge was removed, not
+  # excused (see the `after` list below).
   automountUnit = mp: "${utils.escapeSystemdPath mp}.automount";
-  # Paths a preparer must never take over: this unit `chmod 0755`s its entry at every
-  # activation, and these belong to the mount/closure that owns them.
-  # `/dev` is here because nixpkgs declares `/dev/shm` in
-  # `tasks/filesystems.nix:596`, so a `/dev/shm` entry passes the
-  # "is a mount point of this config" assertion on a standard config - the
-  # guard must catch it at the reserved-path test, not rely on the mount test.
-  reservedMountPoints = [
+  # fstab options are comma-separated, and one `fileSystems.<name>.options`
+  # element may carry several of them in one string (the repo's own cifs module
+  # spells the whole set in one element: `services/cifs-nestor.nix`). A test
+  # that looks for a whole element misses those; split first. (Round 22: the
+  # old `builtins.elem "x-initrd.mount" opts` / `elem "bind"` / `elem
+  # "x-systemd.automount"` tests all had this hole.)
+  optionParts = opts: lib.flatten (map (lib.splitString ",") opts);
+  hasOption = name: opts: builtins.elem name (optionParts opts);
+
+  # Two classes of paths a preparer must never take over, for two different
+  # reasons (round 22: the old single list conflated them, and the conflation
+  # made a data volume under /mnt or /home both EXEMPT from the declaration
+  # below AND refused as an entry - no legal answer - while the list's stated
+  # purpose was to protect the system paths):
+  #
+  # systemMountPoints belong to the boot chain or the system itself - the
+  # mount/closure owns their directories, and the preparer refusing an entry
+  # there is the only protection (a `chmod 0755 /nix/store` on every boot would
+  # be a bug with a unit name on it). The reverse-inclusion assertion below
+  # exempts them and their children from the declaration, because the system -
+  # not this module - creates those directories. `/dev` is here because
+  # nixpkgs declares `/dev/shm` in `tasks/filesystems.nix:596`, so a `/dev/shm`
+  # entry passes the "is a mount point of this config" assertion on a standard
+  # config - the guard must catch it at the reserved-path test, not rely on the
+  # mount test. `/tmp` and `/var/tmp` are system-owned modes (1777), not data
+  # directories.
+  systemMountPoints = [
     "/"
     "/boot"
     "/dev"
     "/etc"
-    "/root"
-    "/mnt"
-    "/media"
-    "/srv"
-    "/home"
-    "/nix"
     "/proc"
     "/run"
     "/sys"
     "/tmp"
     "/usr"
+    "/var/tmp"
+    "/root"
+    "/nix"
+  ];
+  # conventionalPrefixes: the prefix itself is system-managed (the installer,
+  # useradd and tmpfiles own /home, /var, ...), so the preparer refuses the
+  # prefix and the reverse-inclusion assertion exempts it - but a volume
+  # mounted UNDER one of them (/mnt/games, /home/share) is a data directory,
+  # the shape this module exists for: its children are preparable entries, and
+  # the assertion demands the declaration for them exactly as for any
+  # top-level data mount. (The device-based alternative - exempt only mounts on
+  # the root device - was rejected: the same partition is spelled three ways
+  # (/dev/mapper/luks-..., /dev/disk/by-uuid/..., UUID=...), so string equality
+  # is fragile, and a /home on its own disk has no legal answer under it.)
+  conventionalPrefixes = [
+    "/home"
+    "/mnt"
+    "/media"
+    "/srv"
     "/var"
   ];
 
@@ -110,14 +146,15 @@ let
   # escapeSystemdPath collapses are what this rules out, and the guard has to
   # rule them out on the input, not on the escaped name:
   #   - the all-slash spellings escape to "-", so `/` in any spelling would make
-  #     this module build `-mountpoint` and order it before `-.mount`, chmod 0755
-  #     on the root filesystem. Attribution, measured twice (round 19 got this
+  #     this module build `-mountpoint` and order it before `-.mount` - a
+  #     preparer for the root filesystem itself. Attribution, measured twice
+  #     (round 19 got this
   #     line wrong, round 21 corrected the citation to the definition - pinned
   #     lib/strings.nix:1723-1730 - and re-measured instead of deriving: at this
   #     revision the whole expression for "/" evaluates to `false` (splitString
   #     "/" "/" is `["" ""]`, tail `[""]`, the filter keeps it, `[""] == []` is
   #     false): the **canonical test rejects "/"** - it
-  #     is not accepted-and-caught-elsewhere. `reservedMountPoints` independently
+  #     is not accepted-and-caught-elsewhere. `systemMountPoints` independently
   #     blocks "/" and every child of a system path. Name the guard that blocks
   #     each spelling: a defence credited to the wrong assertion vanishes the
   #     moment someone edits the right one.
@@ -131,6 +168,17 @@ let
     mp:
     lib.strings.hasPrefix "/" mp
     && lib.filter (p: p == "" || p == "." || p == "..") (lib.tail (lib.splitString "/" mp)) == [ ];
+
+  # The deepest OTHER prepared entry that is a proper prefix of mp - the mount
+  # unit the child preparer must run after, at any nesting depth (round 22:
+  # the old edge targeted the immediate parent only). lib.last asserts
+  # non-empty, so the empty case is handled before the call.
+  nearestPreparedAncestor =
+    mp:
+    let
+      ancestors = lib.filter (p: p != mp && lib.strings.hasPrefix (p + "/") mp) cfg.mountPoints;
+    in
+    if ancestors == [ ] then null else lib.last ancestors;
 in
 {
   options.roles.data-volume.mountPoints = lib.mkOption {
@@ -150,9 +198,13 @@ in
     example = [ "/nestor/DA" ];
     description = ''
       Mount points that deliberately have no mount-point preparer, declared
-      explicitly: on-demand mounts (cifs that nothing mounts at boot) whose
-      directory is created when the mount is made. The reverse-inclusion
-      assertion below refuses to guess; every exemption is a line here.
+      explicitly. On-demand mounts (noauto / x-systemd.automount) are exempted
+      by their options and need no line; this option is for the rest - a
+      nofail mount whose directory is created elsewhere (a host unit,
+      tmpfiles). The admissibility assertion below refuses an entry that is
+      neither: a boot-critical mount without a preparer is the emergency-boot
+      class this module exists to prevent, and an option name must not re-open
+      it.
     '';
   };
 
@@ -165,66 +217,144 @@ in
       # silently by a host that adds a mount and forgets the declaration.
       assertions = [
         {
-          # Nothing in nixpkgs refuses two fileSystems records with the same
-          # mountPoint: the mount units they generate carry the same name
-          # (same path, same escaping), and the generator's listToAttrs keeps
-          # only the last - one mount config silently lost, and the preparer
-          # here would prepare a directory two mounts fight over. Make the
-          # collision a hard error.
+          # Nothing in nixpkgs refuses two fileSystems records that generate
+          # the same mount unit. The comparison is on the ESCAPED unit name,
+          # not the raw string (round 22): `//data` and `/data` are different
+          # strings - both legal, the mountPoint type is non-empty without a
+          # trailing slash (pinned tasks/filesystems.nix:71,86) - but
+          # systemd's path rule collapses them to one unit name (pinned
+          # nixos/lib/utils.nix:121, the same rule mountUnit uses), and the
+          # generator's listToAttrs keeps only the last - one mount config
+          # silently lost, and the preparer here would prepare a directory two
+          # mounts fight over. A spelling the escaper throws on (utils.nix:141)
+          # maps to null: two such spellings are refused too - and a
+          # mountPoint containing ".." is broken anyway, a hard error is the
+          # right answer for it.
           assertion =
-            builtins.length (
-              lib.unique (map (fs: fs.mountPoint or "") (builtins.attrValues config.fileSystems))
-            ) == builtins.length (builtins.attrValues config.fileSystems);
-          message = "roles.data-volume: two config.fileSystems entries declare the same mountPoint; the mount units nixpkgs generates for them carry the same name, so one of the two records is silently dropped by the generator's listToAttrs. Give each mount its own directory.";
+            let
+              records = builtins.attrValues config.fileSystems;
+              # tryEval's result shape is { success, value } (Nix >= 2.20;
+              # this host runs 2.34.9, measured - the old { expr } shape made
+              # `esc ? expr` false for every spelling, so every name collapsed
+              # to null and the test fired on any host with two mounts).
+              unitNames = map (
+                fs:
+                let
+                  mp = fs.mountPoint or "";
+                  esc = builtins.tryEval (utils.escapeSystemdPath mp);
+                in
+                if mp == "" then
+                  ""
+                else if esc.success then
+                  esc.value
+                else
+                  null
+              ) records;
+            in
+            builtins.length (lib.unique unitNames) == builtins.length records;
+          message = "roles.data-volume: two config.fileSystems entries generate the same mount unit (the same path after systemd's escaping, or two spellings the escaper throws on). The generator's listToAttrs keeps only the last - one mount record silently dropped. Give each mount its own directory.";
         }
         {
-          # Every mount this config makes (that is not a system path, not
-          # stage-1, not on-demand, and not declared `unprepared`) must have a
-          # preparer. The fleet grows by adding mounts, not by adding
-          # declarations, so the declaration cannot be the defence.
+          # Every mount this config makes must be accounted for: prepared
+          # (mountPoints), declared unprepared, or exempted by a property the
+          # test can see - a system path (the boot chain owns the directory),
+          # a conventional prefix itself (the installer/useradd/tmpfiles own
+          # it), stage-1 (mounted in the initrd, where this unit has not
+          # run), on-demand (noauto / x-systemd.automount: nothing is mounted
+          # at boot, so there is no boot to fail; a preparer is still
+          # AVAILABLE for such a mount if the host wants one - the per-entry
+          # assertions do not refuse it). The fleet grows by adding mounts,
+          # not by adding declarations, so the declaration cannot be the
+          # defence. (Round 22: the old test exempted everything UNDER a
+          # reserved prefix - /mnt/games, /home/extra-disk, /var/lib/docker-
+          # data - a secondary device of exactly the emergency-boot class this
+          # assertion exists to close, through the exemption its own header
+          # names. On-demand is now judged by OPTION, comma-split: the old
+          # message promised that exemption and the old code did not
+          # implement it.)
           assertion = lib.all (
             fs:
             let
               mp = fs.mountPoint or "";
               opts = fs.options or [ ];
-              stage1 = (fs.neededForBoot or false) || builtins.elem "x-initrd.mount" opts;
+              stage1 = (fs.neededForBoot or false) || hasOption "x-initrd.mount" opts;
+              onDemand = hasOption "noauto" opts || hasOption "x-systemd.automount" opts;
             in
             mp == ""
-            || builtins.any (r: mp == r || lib.strings.hasPrefix (r + "/") mp) reservedMountPoints
+            || builtins.any (r: mp == r || lib.strings.hasPrefix (r + "/") mp) systemMountPoints
+            || builtins.elem mp conventionalPrefixes
             || stage1
+            || onDemand
             || builtins.elem mp cfg.unprepared
             || builtins.elem mp cfg.mountPoints
           ) (builtins.attrValues config.fileSystems);
-          message = "roles.data-volume: a config.fileSystems mount has no preparer entry. A missing directory takes local-fs.target down at boot unless the mount carries nofail/noauto/x-systemd.automount - and with nofail the tmpfiles rules fill the root-FS placeholder instead. Add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared if the directory is created elsewhere.";
+          message = "roles.data-volume: a config.fileSystems mount has no preparer entry and no exemption. A missing directory takes local-fs.target down at boot unless the mount carries nofail/noauto/x-systemd.automount - and with nofail the tmpfiles rules fill the root-FS placeholder instead. Add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared if the directory is created elsewhere (that option admits nofail and on-demand mounts only).";
+        }
+        {
+          # unprepared is the explicit exemption - it must name a mount of
+          # this config (not a typo, not a path nothing mounts), and that
+          # mount must be one whose missing directory cannot take the boot
+          # down or fill the root-FS placeholder silently: on demand, or
+          # nofail. (Round 22: the option had no admissibility test - listing
+          # /data, a no-nofail boot-critical mount, was a legal spelling that
+          # re-opened the emergency-boot class with an option name on it.)
+          assertion = lib.all (
+            mp:
+            let
+              records = lib.filter (fs: (fs.mountPoint or "") == mp) (builtins.attrValues config.fileSystems);
+            in
+            records != [ ]
+            && lib.all (
+              fs:
+              let
+                opts = fs.options or [ ];
+              in
+              hasOption "nofail" opts || hasOption "noauto" opts || hasOption "x-systemd.automount" opts
+            ) records
+          ) cfg.unprepared;
+          message = "roles.data-volume.unprepared: every entry must be the mountPoint of a config.fileSystems record whose options carry nofail, noauto or x-systemd.automount - the cases where a missing directory cannot take local-fs.target down or fill the root-FS placeholder. A mount that is none of those needs a preparer (roles.data-volume.mountPoints), not an exemption.";
         }
       ];
-      # A prepared entry whose parent is an automount: the required `depends`
-      # makes nixpkgs render x-systemd.requires-mounts-for=, which mounts the
-      # parent EAGERLY at boot - silently defeating the design the automount
-      # option exists for (a spindle that stays idle until first access).
-      # Nothing in the tree triggers this today (measured); the warning is the
-      # price of the assertion, stated where eval output is read.
+      # Any mount whose `depends` names an automount mount point above it:
+      # nixpkgs renders depends as x-systemd.requires-mounts-for= (pinned
+      # tasks/filesystems.nix:239-243), which mounts that parent EAGERLY at
+      # boot - silently defeating the design the automount option exists for
+      # (a spindle that stays idle until first access). The warning is keyed
+      # on the MOUNT CONFIG, not the preparer (round 22: the old one iterated
+      # cfg.mountPoints and the immediate parent only - an unprepared entry
+      # under an automount parent, or a prepared grandchild, carries the same
+      # eager-mount depends and fired no warning): a prepared entry's required
+      # depends triggers it, and so does an unprepared entry that carries the
+      # same depends by hand. Nothing in the tree triggers this today
+      # (measured); the warning is the price of the assertion, stated where
+      # eval output is read.
       warnings =
         lib.optionals
           (lib.any (
-            mp:
+            fs:
             let
-              parent = builtins.dirOf mp;
+              mp = fs.mountPoint or "";
+              deps = fs.depends or [ ];
+              automounts = map (f: f.mountPoint or "") (
+                lib.filter (f: hasOption "x-systemd.automount" (f.options or [ ])) (
+                  builtins.attrValues config.fileSystems
+                )
+              );
             in
-            parent != "/"
-            && builtins.any (
-              fs: (fs.mountPoint or "") == parent && builtins.elem "x-systemd.automount" (fs.options or [ ])
-            ) (builtins.attrValues config.fileSystems)
-          ) cfg.mountPoints)
+            mp != ""
+            && lib.any (
+              a: a != "" && a != mp && lib.strings.hasPrefix (a + "/") mp && builtins.elem a deps
+            ) automounts
+          ) (builtins.attrValues config.fileSystems))
           [
-            "roles.data-volume: a prepared mount point sits under an x-systemd.automount parent; the depends the bind/nested assertions require makes nixpkgs mount that parent eagerly at boot, defeating the automount design - if the parent must stay on demand, do not prepare an entry under it."
+            "roles.data-volume: a mount's depends names an x-systemd.automount mount point above it; nixpkgs renders depends as x-systemd.requires-mounts-for=, which mounts that parent eagerly at boot, defeating the automount design - if the parent must stay on demand, drop the depends (and do not prepare an entry under it)."
           ];
     }
     (lib.mkIf (cfg.mountPoints != [ ]) {
       assertions = [
         {
           assertion = lib.all isCanonicalMountPoint cfg.mountPoints;
-          message = ''roles.data-volume.mountPoints: every entry must be a canonical absolute path - no trailing or duplicate "/", no "." or ".." component, and never "/" in any spelling (this unit chmods 0755 its target, and the root filesystem is mounted by the system units already).'';
+          message = ''roles.data-volume.mountPoints: every entry must be a canonical absolute path - no trailing or duplicate "/", no "." or ".." component, and never "/" in any spelling (a preparer for the root filesystem would create and own a directory of the boot chain itself; the root is mounted by the system units already).'';
         }
         {
           assertion =
@@ -232,14 +362,21 @@ in
           message = "roles.data-volume.mountPoints: two entries produce the same unit name. With canonical paths this means the same mount point is listed twice, and systemd.services is built with listToAttrs - the last entry wins and the other preparer is silently lost.";
         }
         {
-          # A preparer `mkdir -p`s its entry and `chmod 0755`s it at every activation, so
-          # an entry is a directory this module takes over. System-critical paths are not
-          # that: their mode belongs to the mount/closure that owns them, and a
-          # `chmod 0755 /nix/store` on every boot is a bug with a unit name on it.
+          # An entry is a directory this module creates (mode 0755) when
+          # absent, and a symlink it removes in the process. System paths are
+          # not directories this module may own: the boot chain and the system
+          # units own them (systemMountPoints), and a conventional prefix
+          # itself (/home, /var, /mnt, /media, /srv) is installer/useradd/
+          # tmpfiles territory - although a data volume UNDER one of those
+          # prefixes is a legal entry: that is the shape this module exists
+          # for (round 22: the old single list refused it, so /mnt/games had
+          # no legal answer - exempt from the declaration, refused here).
           assertion = lib.all (
-            mp: !lib.any (r: mp == r || lib.strings.hasPrefix (r + "/") mp) reservedMountPoints
+            mp:
+            !lib.any (r: mp == r || lib.strings.hasPrefix (r + "/") mp) systemMountPoints
+            && !lib.elem mp conventionalPrefixes
           ) cfg.mountPoints;
-          message = "roles.data-volume.mountPoints: a system-critical path (or one under it) is not a preparer entry. This module creates and chmods 0755 every entry at every activation; declare those mounts through `fileSystems` and stage 1, not through a preparer.";
+          message = "roles.data-volume.mountPoints: a system path (a systemMountPoints entry or one under it) or a conventionalPrefixes root (/home, /var, /mnt, /media, /srv) is not a preparer entry. Those directories belong to the boot chain or the system units that create them. A data volume under a conventional prefix (/mnt/games, /home/share) IS a legal entry - that is the shape this module exists for.";
         }
         {
           # The unit exists to prepare a directory this config mounts. An entry with no
@@ -298,7 +435,15 @@ in
           # that is / or an ancestor of the entry: binding an ancestor onto the
           # entry makes the entry's dev/ino equal its parent's, which is exactly
           # the case a stat-based mount test reports as "not a mount point" -
-          # the mode write would then land on the source inode.
+          # the mode write would then land on the source inode. Round 22: a
+          # source whose parent is under NO mount of this config lives on the
+          # root filesystem - always present in stage 2, no mount unit to order
+          # against, no placeholder to bind onto - and is accepted without a
+          # depends (the old test demanded a parent mount it can never have: a
+          # legal config with no legal answer); and a source that is the entry
+          # itself or lives UNDER it is a recursive bind, refused outright
+          # (the kernel ELOOPs it, and depends naming the entry's own mount
+          # renders x-systemd.requires-mounts-for= on the unit's own mount).
           assertion = lib.all (
             mp:
             lib.all (
@@ -306,42 +451,63 @@ in
               let
                 device = fs.device or "";
                 parent = builtins.dirOf device;
+                # No mount of this config is the source or an ancestor of it:
+                # the source is on the root filesystem.
+                sourceOnRootFs =
+                  !lib.any (p: p != "" && (p == device || lib.strings.hasPrefix (p + "/") device)) (
+                    map (f: f.mountPoint or "") (builtins.attrValues config.fileSystems)
+                  );
               in
               (fs.mountPoint or "") != mp
-              || !(lib.any (o: o == "bind") (fs.options or [ ]))
+              || !hasOption "bind" (fs.options or [ ])
               || (
                 device != ""
                 && device != "/"
+                && device != mp
                 && !lib.strings.hasPrefix (device + "/") mp
-                && lib.any (p: (p.mountPoint or "") == parent) (builtins.attrValues config.fileSystems)
-                && lib.any (x: x == parent) (fs.depends or [ ])
+                && !lib.strings.hasPrefix (mp + "/") device
+                && (
+                  sourceOnRootFs
+                  || (
+                    lib.any (p: (p.mountPoint or "") == parent) (builtins.attrValues config.fileSystems)
+                    && lib.any (x: x == parent) (fs.depends or [ ])
+                  )
+                )
               )
             ) (builtins.attrValues config.fileSystems)
           ) cfg.mountPoints;
-          message = "roles.data-volume.mountPoints: a bind entry must declare `depends` covering its source's parent mount (the ordering that keeps `mount -o bind` from binding a root-FS placeholder under a secondary volume), and its source must not be / or an ancestor of the entry (a stat-based mount test cannot see that bind).";
+          message = "roles.data-volume.mountPoints: a bind entry must either source from the root filesystem (no mount of this config at or above the source - there is nothing to order against) or declare `depends` covering its source's parent mount (the ordering that keeps `mount -o bind` from binding a root-FS placeholder under a secondary volume). Its source must not be /, an ancestor of the entry (a stat-based mount test cannot see that bind), or the entry itself / under it (a recursive bind).";
         }
         {
-          # Nested entries: if two prepared mount points nest (`/data`, `/data/sub`),
-          # the child's preparer `mkdir -p` runs in the parent's PRE-mount directory
-          # (the root FS) unless the parent is ordered first, and nixpkgs generates
-          # that ordering only from `depends` (pinned tasks/filesystems.nix:239-243;
-          # no live nested mount points in this repo, measured over `fileSystems`
-          # keys: / /boot /home /nix /data /sync /nestor/*). The unit adds the edge
-          # below automatically; this assertion requires the mount config to carry
-          # the same fact nixpkgs will act on. Round 21: judge EVERY record that
-          # claims the mount point (a duplicate mountPoint would hide the second
-          # record from a findFirst).
+          # Nested entries: if two prepared mount points nest (/data, /data/a/b -
+          # with or without a mount in between), the child's preparer `mkdir -p`
+          # runs in the parent's PRE-mount directory (the root FS) unless the
+          # parent volume is mounted first, and nixpkgs generates that ordering
+          # only from `depends` (pinned tasks/filesystems.nix:239-243; no live
+          # nested mount points in this repo, measured over `fileSystems` keys:
+          # / /boot /home /nix /data /sync /nestor/*). The unit adds the edge
+          # below automatically, to the NEAREST prepared ancestor at any depth;
+          # this assertion requires the mount config to carry the same fact
+          # nixpkgs will act on. Round 22: the old edge and the old test
+          # targeted the immediate parent only, so a prepared /data/a/b under a
+          # prepared /data with no mount at /data/a had NO ordering edge (the
+          # preparer raced data.mount and built the child directory on the root
+          # FS), and the old test FORCED depends on that non-mount /data/a,
+          # which renders x-systemd.requires-mounts-for= for a unit nothing
+          # generates. Round 21: judge EVERY record that claims the mount point
+          # (a duplicate mountPoint would hide the second record from a
+          # findFirst).
           assertion = lib.all (
             mp:
             let
-              parent = builtins.dirOf mp;
+              ancestor = nearestPreparedAncestor mp;
             in
-            !lib.any (p: p != mp && lib.strings.hasPrefix (p + "/") mp) cfg.mountPoints
-            || lib.all (fs: (fs.mountPoint or "") != mp || lib.any (x: x == parent) (fs.depends or [ ])) (
+            ancestor == null
+            || lib.all (fs: (fs.mountPoint or "") != mp || builtins.elem ancestor (fs.depends or [ ])) (
               builtins.attrValues config.fileSystems
             )
           ) cfg.mountPoints;
-          message = "roles.data-volume.mountPoints: for nested entries, the child must declare `depends` covering its parent prepared mount - the preparer orders the unit by that edge, and nixpkgs orders the mount unit by the same fact.";
+          message = "roles.data-volume.mountPoints: for nested entries, the child must declare `depends` covering its nearest prepared ancestor (the deepest other mountPoints entry that is a prefix of it) - the preparer orders the unit by that edge, and nixpkgs orders the mount unit by the same fact. A depends on a directory that is not a mount point of this config renders x-systemd.requires-mounts-for= for a unit nothing generates.";
         }
         {
           # The unit-name shape the canonical test allows is not a *shell-safe* shape:
@@ -378,26 +544,24 @@ in
             after = [
               "local-fs-pre.target"
               "systemd-remount-fs.service"
-              # Nested entries: a child preparer must run after the parent volume is
-              # mounted, or its `mkdir -p` builds the child directory in the parent's
-              # pre-mount (root-FS) copy and the child mount lands on the wrong
-              # filesystem. Round 21: the edge is emitted ONLY when the parent is a
-              # mount point of this config. For a top-level entry the parent is `/`,
-              # and the root unit (`-.mount`) is a generated unit with
-              # Before=local-fs.target and default dependencies (measured on this
-              # host's /run/systemd/generator/-.mount) - an After= edge to it is safe
-              # only while the root has no job (the x-initrd.mount case, where it is
-              # mounted in the initrd), and on a non-initrd root it would sit in a
-              # contradictory span with Before=local-fs.target. "Inert" was the
-              # wrong basis; "the parent is a unit this config generates and that
-              # has a job" is the right one.
             ]
-            ++ lib.optionals (
-              builtins.dirOf mp != "/"
-              && builtins.any (fs: (fs.mountPoint or "") == (builtins.dirOf mp)) (
-                builtins.attrValues config.fileSystems
-              )
-            ) [ (mountUnit (builtins.dirOf mp)) ];
+            # Nested entries: a child preparer must run after the volume that
+            # hosts it is mounted, or its `mkdir -p` builds the child directory
+            # in the parent's pre-mount (root-FS) copy and the child mount
+            # lands on the wrong filesystem. The edge is to the NEAREST
+            # prepared ancestor, at any depth, emitted only when one exists
+            # (round 22: the old edge targeted the immediate parent only, so a
+            # prepared /data/a/b under a prepared /data with no mount at
+            # /data/a had NO edge and raced data.mount). A top-level entry has
+            # no prepared ancestor and gets no edge: its parent is `/`, whose
+            # unit (`-.mount`) is generated live with Before=local-fs.target
+            # and default dependencies (measured on this host's
+            # /run/systemd/generator/-.mount) - an After= edge to it would sit
+            # in a contradictory span. "Inert" was the wrong basis (round
+            # 21); "no prepared ancestor, no edge" is the right one.
+            ++ lib.optionals (nearestPreparedAncestor mp != null) [
+              (mountUnit (nearestPreparedAncestor mp))
+            ];
             before = [
               "local-fs.target"
               (mountUnit mp)
@@ -422,36 +586,54 @@ in
             unitConfig.DefaultDependencies = false;
             serviceConfig.Type = "oneshot";
             # escapeShellArg, not bare interpolation: see the charset assertion.
-            # Scope, round 21 (superseding the round-20 text): the wrapper this
-            # script runs in carries `set -e` (pinned nixos/lib/systemd-lib.nix:571),
-            # so every bare command failure is a unit failure at
-            # local-fs.target. The mode write is therefore **creation-scoped**: this
-            # unit owns the mode of the directory it creates, and of nothing else.
-            # An existing directory - the root-FS placeholder in the unmounted
-            # state, the mounted volume (or the bind SOURCE inode behind a covered
-            # path) in the normal state - belongs to its own writers (tmpfiles
-            # rules, the host units); re-chmodding it at every activation made this
-            # unit the last writer at switch on a covered path (round 20's wound),
+            # Scope, round 21/22: the wrapper this script runs in carries
+            # `set -e` (pinned nixos/lib/systemd-lib.nix:571), so every bare
+            # command failure is a unit failure at local-fs.target. The mode
+            # write is **creation-scoped**: this unit owns the mode of the
+            # directory it creates, and of nothing else. An existing directory
+            # - the root-FS placeholder in the unmounted state, the mounted
+            # volume (or the bind SOURCE inode behind a covered path) in the
+            # normal state - belongs to its own writers (tmpfiles rules, the
+            # host units); re-chmodding it at every activation made this unit
+            # the last writer at switch on a covered path (round 20's wound),
             # and a probe-based guard could not see a path reached through a
-            # symlink. Two further states the round-21 audit forced: (1) the legacy
-            # /sync symlink left by the migration that moved the family share onto
-            # the volume - the activation scripts remove it, but `boot` never
-            # activates, so a `boot`+reboot into the new units met the symlink:
-            # `mkdir -p` on a dangling one fails under `set -e` (emergency boot)
-            # and a mode write through a live one lands on the bind source; the
-            # symlink is removed here, on the boot path, where it belongs. (2) the
-            # automount state (laptop-p16): at the preparer's own run the directory
-            # is bare and created as 0755; once the automount is armed the
-            # directory exists on every later run, so nothing here re-writes its
-            # mode - the unit guarantees the directory exists, with mode 0755 when
-            # it created it, and stays out of the way afterwards.
+            # symlink. The states the script names, and what each line does in
+            # each: (1) the legacy /sync symlink left by the migration that
+            # moved the family share onto the volume - removed here, on the
+            # boot path, where it belongs: `mkdir -p` on a dangling one fails
+            # under `set -e` (emergency boot) and a mode write through a live
+            # one lands on the bind source. The contract is broader than the
+            # legacy artifact and stated as such: ANY symlink at a prepared
+            # path is removed, because a mount point must be a real directory
+            # and a mount through a symlinked path is a different device - a
+            # site-local symlink at a prepared path is removed at every run,
+            # deliberately. (2) a regular file or other non-directory at the
+            # path: refused with a named failure - `mkdir -p` would fail under
+            # `set -e` without saying why (round 22). (3) the automount entry
+            # (laptop-p16): while its automount is armed, ANY lookup of the
+            # path - the `-L` test, the `-d` test, `mkdir -p`'s existence
+            # check - triggers the mount: the spin-up and unlock the automount
+            # design exists to avoid. The script asks systemd instead
+            # (`is-active` does not touch the path), and while armed does
+            # nothing, because the directory is autofs's to manage from that
+            # moment (this unit created it, before the first arming, with mode
+            # 0755). If the manager is not reachable, `is-active` fails and
+            # the script falls back to the lookups - fail-open toward creating
+            # the directory, never toward skipping it. (4) a directory:
+            # created or left alone as it stands.
             script = ''
-              if [ -L ${lib.strings.escapeShellArg mp} ]; then
-                ${pkgs.coreutils}/bin/rm -f ${lib.strings.escapeShellArg mp}
-              fi
-              if [ ! -d ${lib.strings.escapeShellArg mp} ]; then
-                ${pkgs.coreutils}/bin/mkdir -p ${lib.strings.escapeShellArg mp}
-                ${pkgs.coreutils}/bin/chmod 0755 ${lib.strings.escapeShellArg mp}
+              if ! ${pkgs.systemd}/bin/systemctl is-active -q ${automountUnit mp}; then
+                if [ -L ${lib.strings.escapeShellArg mp} ]; then
+                  ${pkgs.coreutils}/bin/rm -f ${lib.strings.escapeShellArg mp}
+                fi
+                if [ -e ${lib.strings.escapeShellArg mp} ] && [ ! -d ${lib.strings.escapeShellArg mp} ]; then
+                  echo "${lib.strings.escapeShellArg mp} - a non-directory, non-symlink exists at the mount point; the preparer does not create over it" >&2
+                  exit 1
+                fi
+                if [ ! -d ${lib.strings.escapeShellArg mp} ]; then
+                  ${pkgs.coreutils}/bin/mkdir -p ${lib.strings.escapeShellArg mp}
+                  ${pkgs.coreutils}/bin/chmod 0755 ${lib.strings.escapeShellArg mp}
+                fi
               fi
             '';
           }
