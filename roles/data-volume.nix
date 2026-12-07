@@ -526,7 +526,7 @@ in
           # secondary volume can mount against the root-FS placeholder - `mount -o
           # bind` succeeds against an empty directory, silently, every boot. The
           # fleet's own binds carry `depends = [ "/data" ]` by hand
-          # (hosts/laptop-hera/laptop-hera.nix:99, hosts/server-nike/server-nike.nix:127);
+          # (hosts/laptop-hera/laptop-hera.nix:100, hosts/server-nike/server-nike.nix:127);
           # this assertion makes the hand-maintained fact a checked one. Round 21:
           # judge EVERY record that claims the mount point (a duplicate mountPoint
           # would hide the second record from a findFirst), and refuse a source
