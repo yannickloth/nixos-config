@@ -6,6 +6,13 @@
 {
   imports = [
     ./shell-aliases.nix
+    # The ArtCraft apps' font corpus: builds ~/.local/share/craft-fonts-corpus
+    # (the curated font directory the craft-app wrappers put on
+    # XDG_DATA_DIRS so the apps' bounded font-catalog scan lists the useful
+    # system fonts instead of exhausting its budget in /usr/share/fonts).
+    # See packages/craft-apps/default.nix "Font discovery" and the module
+    # itself for the why and how.
+    ./craft-fonts.nix
     # Per-user RetroArch glue (games/games.nix installs the app + baseline
     # system-wide): seeds the family Xbox 360 controller profile and
     # re-points RetroArch's writable dirs out of the read-only store.
@@ -92,6 +99,9 @@
     # `overrideDerivation` functions into home.packages below) so they land for
     # everyone regardless of whether the ai-unstable overlay is applied to this
     # user's pkgs; attrValues expands the attribute set into home.packages.
+    # Their document-font catalogs see the system fonts through the corpus
+    # built by craft-fonts.nix (see its header and packages/craft-apps'
+    # "Font discovery" section).
     # Calculator trio for every user: `qalc` (units, currency, diff/solve/
     # factor, statistics, dates, number bases — no integration, that needs
     # maxima/sympy), `numbat` (dimension-checked science — unit errors are type

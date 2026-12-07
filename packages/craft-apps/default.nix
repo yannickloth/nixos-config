@@ -26,6 +26,32 @@
 # integration (designcraft-cli mcp, photocraft-cli mcp, etc.) — previously
 # hidden inside the AppImage FHS sandbox. No FHS extras, no CachyOS flags.
 #
+# Font discovery (relevant to the runtimeLibs choice below):
+# - The document-font catalogs (Add Text's font picker, WordCraft's font
+#   box, ...) come from craft-font-catalog: a pure-Rust bounded scan of the
+#   platform's font folders (/usr/share/fonts, ~/.local/share/fonts, every
+#   $XDG_DATA_DIRS/*/fonts, the <dir> entries of /etc/fonts/fonts.conf).
+#   The scan has a hard 64 MiB budget of LISTED font bytes shared by at most
+#   16 roots, walked LIFO (the last roots first), and it skips symlinks,
+#   collections and licence-restricted faces. On a host whose
+#   /usr/share/fonts is multi-gigabyte (CachyOS), the default roots burn the
+#   whole budget inside the first alphabetically-DFS'd directories, so the
+#   picker ends up with the built-in faces plus a few stragglers. The fix on
+#   this fleet: users/craft-fonts.nix builds a curated flat corpus of a few
+#   hundred useful faces (~/.local/share/craft-fonts-corpus/fonts, real
+#   files, under the budget) and the wrapper below prepends its parent to
+#   XDG_DATA_DIRS, which lands it in the first 16 roots near the LIFO front
+#   so the whole corpus lists.
+# - The text-heavy GUIs (PhotoCraft, VectorCraft, FigCraft, WordCraft)
+#   additionally dlopen libfontconfig.so.1 (fontique's fontconfig backend,
+#   for interface/system font candidates). On NixOS nothing provides
+#   /usr/lib/libfontconfig.so.1, so fontconfig's lib output and freetype
+#   (its dependency chain) are in runtimeLibs; on CachyOS the same libraries
+#   resolve, ahead of the distro's, from the Nix closure.
+# - The apps shape fonts with the pure-Rust skrifa/read-fonts/harfrust stack
+#   and ship epaint_default_fonts (Ubuntu Light, Hack) as the last-resort
+#   fallback.
+#
 # The binaries are linked against a distro glibc: their ELF interpreter is
 # /lib64/ld-linux-x86-64.so.2 (a stub on NixOS, hence "NixOS cannot run
 # dynamically linked executables ... out of the box") and their NEEDED set is
@@ -65,15 +91,11 @@ let
   # libstdc++, so both must be reachable even on GPU hosts, where the EGL
   # vendor dispatch loads mesa alongside the GPU vendor).
   #
-  # No native font libraries here on purpose: the apps discover fonts without
-  # them. Font lookup parses /etc/fonts/fonts.conf in pure Rust (the
-  # fontconfig_parser crate reads the XML config; no libfontconfig dlopen),
-  # anicraft's fontdb scans /usr/share/fonts, /usr/local/share/fonts,
-  # ~/.local/share/fonts and ~/.fonts directly, and font files are parsed
-  # and shaped by the pure-Rust skrifa/read-fonts/harfrust stack, with
-  # epaint_default_fonts (Ubuntu Light, Hack) compiled in as fallback.
-  # NixOS's fonts.fontconfig module writes /etc/fonts/fonts.conf with the
-  # system font dirs, so the apps see the same fonts as every other app.
+  # No native font libraries were needed for the pure-Rust document-font
+  # scan, but the text-heavy GUIs dlopen libfontconfig.so.1 (fontique's
+  # fontconfig backend — see the file header's "Font discovery" section), so
+  # fontconfig's lib output and freetype (its dependency chain) are in the
+  # search path. On CachyOS they resolve ahead of the distro's copies.
   runtimeLibs = with pkgs; [
     glibc
     alsa-lib
@@ -114,6 +136,8 @@ let
     gcc.cc.lib
     systemdMinimal
     dbus.lib
+    fontconfig.lib
+    freetype
   ];
 
   libraryPath = builtins.concatStringsSep ":" (map (d: "${d}/lib") runtimeLibs);
@@ -165,6 +189,20 @@ let
                   cat > "$f" <<EOF
         #!${stdenvNoCC.shell}
         export LD_LIBRARY_PATH="${libraryPath}${"\\\${LD_LIBRARY_PATH:+:\\\$LD_LIBRARY_PATH}"}"
+        # Font corpus for the document-font catalog (users/craft-fonts.nix):
+        # a curated flat directory of the system's useful faces, under the
+        # catalog scan's 64 MiB budget. The scan walks its font roots LIFO
+        # and only the first 16, so prepending the corpus parent to
+        # XDG_DATA_DIRS lands it near the front; every corpus face then
+        # lists in the apps' font pickers. Harmless when absent. (The \$-
+        # style escapes keep the build-time heredoc from expanding these —
+        # same convention as the LD_LIBRARY_PATH line.)
+        if [ -d "${"\\\$HOME"}/.local/share/craft-fonts-corpus/fonts" ]; then
+          if [ -z "${"\\\$XDG_DATA_DIRS"}" ]; then
+            XDG_DATA_DIRS=/usr/local/share:/usr/share
+          fi
+          export XDG_DATA_DIRS="${"\\\$HOME"}/.local/share/craft-fonts-corpus:${"\\\$XDG_DATA_DIRS"}"
+        fi
         # GPU drivers: NixOS provides /run/opengl-driver, which the nixpkgs
         # Vulkan loader and libglvnd search on their own. On distros without
         # it (CachyOS + standalone home-manager), add this closure's mesa
@@ -267,22 +305,22 @@ in
 {
   photocraft = mkCraftApp {
     pname = "photocraft";
-    version = "0.23.1";
-    hash = "sha256-Q4Ou9noHzDcK0lCm7WABUgXT5sRj+vP/Sw9nuBeMz8g=";
+    version = "0.24.2";
+    hash = "sha256-7E3Q1Rq76Jkhzupa935tFPF5nsusCB3zDQ60NnChJ2s=";
     description = "Image editor: layers, masks, adjustment layers, type, vectors and real PSD files (clean-room Photoshop reimplementation)";
   };
 
   vectorcraft = mkCraftApp {
     pname = "vectorcraft";
-    version = "0.24.1";
-    hash = "sha256-oJBRQlL94UVJWsb8Zdb/ExHWmJmOV7pDTV0IlsPR+/o=";
+    version = "0.25.2";
+    hash = "sha256-QdYHl5vb4BL4zWAeojdiEjAmpNsO1EcarugtEUYzEDc=";
     description = "Vector illustration: SVG and PDF drawing (clean-room Illustrator reimplementation)";
   };
 
   filmcraft = mkCraftApp {
     pname = "filmcraft";
-    version = "0.21.0";
-    hash = "sha256-QCP4yGTuK/m2YxnNW25xnmbF9JuJJyCueL9iJTr4050=";
+    version = "0.21.1";
+    hash = "sha256-iZ6ILgsJ7Lt/OQOzurxh53T7nFFwdOPwxHr7G5G5oXI=";
     description = "Non-linear video editor (clean-room Premiere Pro reimplementation)";
   };
 
@@ -295,8 +333,8 @@ in
 
   pdfcraft = mkCraftApp {
     pname = "pdfcraft";
-    version = "0.22.0";
-    hash = "sha256-qJk/nuluh6zOz5CvQib/YKhLnheHrp/Y+kj/4Tlrw14=";
+    version = "0.23.2";
+    hash = "sha256-gihdRb2cpFCsRTEyjUW7JfGmBjzpqO8+gMp2V46khX4=";
     description = "PDF workbench: read, organize, combine, split and secure";
   };
 
@@ -323,15 +361,15 @@ in
 
   figcraft = mkCraftApp {
     pname = "figcraft";
-    version = "0.18.1";
-    hash = "sha256-gnbSrFXG939686QRqbAEFdP+sLWWB6VFIzETQOZT/Bk=";
+    version = "0.20.0";
+    hash = "sha256-+UrJTUQV7VPYgHIH2cxFBhYv7H3VeAnEoZkERX8q+CY=";
     description = "Interface design and prototyping (clean-room Figma reimplementation)";
   };
 
   texturecraft = mkCraftApp {
     pname = "texturecraft";
-    version = "0.6.1";
-    hash = "sha256-4X0Uoeu59hHaRhcIwpiIdQ+YL91/DNEeFpDsSoQGhgA=";
+    version = "0.7.0";
+    hash = "sha256-5AB+HTFRNrBBPGKhLql4Jdslz08ZK4b5fCl376Ghfzs=";
     description = "3D texture painting: paint PBR materials onto models in layers, bake mesh maps and export for any engine";
   };
 
@@ -344,8 +382,8 @@ in
 
   wordcraft = mkCraftApp {
     pname = "wordcraft";
-    version = "0.19.1";
-    hash = "sha256-7I2MwrkgSsA9E4DOyRDe/fLohQ2T6bh9YYTq/vYZaLQ=";
+    version = "0.20.2";
+    hash = "sha256-kAUsM7GL7fu7HHZ7GiqWIb4hCu+hOATyyliVkbZZM5o=";
     description = "Word processing (clean-room Microsoft Word reimplementation)";
   };
 
