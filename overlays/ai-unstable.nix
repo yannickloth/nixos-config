@@ -17,26 +17,33 @@
 }:
 
 _final: _prev: {
-  # opencode v2 (2.0.29+, https://opencode.ai/v2): upstream moved past the 1.x
-  # line that nixpkgs packages (1.18.34 in the pinned nixpkgs-unstable, 1.19.0
-  # in current nixpkgs) and now publishes the CLI only as prebuilt per-platform
-  # npm tarballs under the new @opencode scope, so v2 is packaged in-tree
-  # (packages/opencode2) from the registry.
-  # Upstream's desktop/GUI build is the same v2 release train; nixpkgs'
-  # `opencode-desktop` is built from the 1.x monorepo, so it is packaged in-tree
-  # too (packages/opencode-desktop, wrapped from the released AppImage).
+  # opencode v2 (2.0.29+, https://opencode.ai/v2): upstream publishes the CLI
+  # as prebuilt per-platform npm tarballs under the new @opencode scope, so v2
+  # is packaged in-tree (packages/opencode2) from the registry. nixpkgs-
+  # unstable also builds the 2.x line from the monorepo source (2.4.1 at the
+  # 2026-12-01 pin), but the in-tree pin is newer (2.4.5) and wraps one
+  # self-contained Bun binary instead of building the monorepo: keep it while
+  # it leads, and swap back to `unstablePkgs.opencode` (deleting
+  # packages/opencode2) once nixpkgs catches up to the current release.
+  # Upstream's desktop/GUI build is the same v2 release train, shipped only
+  # as per-platform installers. nixpkgs-unstable also builds opencode-desktop
+  # from the monorepo source (2.4.1 at the 2026-12-01 pin; it inherits
+  # src/version/node_modules from its opencode), so the in-tree AppImage
+  # wrap (2.4.5, packages/opencode-desktop) is kept only while its pin
+  # leads — swap back to `unstablePkgs.opencode-desktop` (deleting
+  # packages/opencode-desktop) once nixpkgs catches up.
   # History: v1.18.30/31 crashed on every prompt with a custom provider
   # ("TypeError: undefined is not an object (evaluating 'a.name')") — a circular
   # runtime import between packages/core/src/filesystem.ts and
   # filesystem/search.ts that the Bun 1.4 bundler evaluated in the wrong order,
-  # leaving FileSystemSearch.node undefined; fixed upstream in PR #49298
-  # (v1.18.32), so the in-tree patch of that era was dropped (see git history /
-  # packages/patches). Swap back to `unstablePkgs.opencode` (and delete
-  # packages/opencode2) once nixpkgs packages the 2.x line.
+  # leaving FileSystemSearch.node undefined; fixed upstream in PR #50439
+  # (v1.18.32), so the in-tree patch of that era was dropped (see git history;
+  # the packages/patches directory it lived in was removed back in 6d2d943).
   opencode = unstablePkgs.callPackage ../packages/opencode2 { };
   # opencode Desktop: the Electron GUI of the same v2 line, shipped upstream
-  # only as per-platform installers (no source build), so it is wrapped in-tree
-  # (packages/opencode-desktop) from the released AppImage, like orca/browseros.
+  # only as per-platform installers, so it is wrapped in-tree
+  # (packages/opencode-desktop) from the released AppImage, like
+  # orca/browseros.
   # Self-contained: it bundles its own agent server, so it does not follow the
   # CLI pin above.
   opencode-desktop = unstablePkgs.callPackage ../packages/opencode-desktop { };
@@ -53,7 +60,7 @@ _final: _prev: {
   hermes-agent = hermesAgent;
   # magpie (yetone/magpie): menu-bar/TUI/CLI model switcher and the local
   # gateway every agent points at. Packaged in-tree (packages/magpie) and built
-  # with unstable's Go, which go.mod requires (>= 1.26.3).
+  # with unstable's Go, which go.mod requires (>= 1.26.8).
   magpie = unstablePkgs.callPackage ../packages/magpie { };
   # DeepSeek Harness (dsh): agent harness published only on npm, packaged
   # in-tree from the registry tarball (packages/deepseek-harness).
@@ -80,9 +87,10 @@ _final: _prev: {
   # OpenSpec (openspec.dev, Fission-AI/OpenSpec): spec-driven workflow CLI that
   # generates the openspec-* skills and opsx-* commands an agent invokes. It is
   # in nixpkgs, but the stable channel (nixos-26.05) still carries 1.4.1 while
-  # the 1.x line moves fast, so it follows the rest of the AI tooling from
-  # unstable. Installed by users/opencode.nix next to the ocr CLI; the
-  # per-project skills and commands come from `openspec init --tools opencode`.
+  # upstream releases quickly (2.2.0 in unstable at the 2026-12-01 pin), so it
+  # follows the rest of the AI tooling from unstable. Installed by
+  # users/opencode.nix next to the ocr CLI; the per-project skills and commands
+  # come from `openspec init --tools opencode`.
   inherit (unstablePkgs) openspec;
   # Orca (ADE): not in nixpkgs and only shipped as a prebuilt Electron AppImage,
   # wrapped as a normal derivation in packages/orca. Exposed here so the adults
@@ -91,43 +99,12 @@ _final: _prev: {
   # BrowserOS neo: agent-driven browser that AI assistants drive over MCP with
   # the user's real logins. Packaged in-tree from the upstream AppImage.
   inherit browseros;
-  # JetBrains Toolbox version bump ahead of nixpkgs-unstable. History: in
-  # 2026-10 JetBrains moved the Toolbox tarball from download-cdn.jetbrains.com
-  # to download.jetbrains.com and nixpkgs-unstable lagged, so the fixed-output
-  # source derivation 404'd and the whole switch failed — the override then
-  # re-pointed the 3.8.1.88030 source at the working host. nixpkgs has since
-  # (rev fe13242281) fixed the URL itself, so the override's only job now is
-  # the version bump to 3.9.1.89198 (released 2026-10-30). Drop this override
-  # once nixpkgs-unstable carries 3.9.1.
-  jetbrains-toolbox =
-    let
-      newVersion = "3.9.1.89198";
-      fixedSrc = unstablePkgs.fetchzip {
-        url = "https://download.jetbrains.com/toolbox/jetbrains-toolbox-${newVersion}.tar.gz";
-        hash = "sha256-21MTezmZpvxgilxdkFCciUBG6gYi7CYFCYmz2jGcfP4=";
-      };
-      base = unstablePkgs.jetbrains-toolbox;
-    in
-    # NOTE: buildFHSEnv embeds `runScript`/`extraInstallCommands` into the
-      # wrapper script when it is *called*; `base.overrideAttrs` on the result
-      # cannot change them (it only rewrites attrs of the already-generated
-      # runCommand derivation), so the version bump has to rebuild the FHS env.
-    unstablePkgs.buildFHSEnv {
-      pname = "jetbrains-toolbox";
-      version = newVersion;
-      multiPkgs =
-        pkgs:
-          with pkgs;
-          [ icu libappindicator-gtk3 ] ++ unstablePkgs.appimageTools.defaultFhsEnvArgs.multiPkgs pkgs;
-      runScript = "${fixedSrc}/bin/jetbrains-toolbox --update-failed";
-      extraInstallCommands = ''
-        install -Dm0644 ${fixedSrc}/bin/jetbrains-toolbox.desktop -t $out/share/applications
-        install -Dm0644 ${fixedSrc}/bin/toolbox-tray-color.png $out/share/pixmaps/jetbrains-toolbox.png
-      '';
-      passthru = (base.passthru or { }) // {
-        src = fixedSrc;
-      };
-      inherit (base) meta;
-    };
+  # JetBrains Toolbox: since nixpkgs 1d27ee7ba186 (the "update download
+  # URLs to non-CDN links" fix) and the 2026-12-01 nixos-unstable
+  # (3.9.1.89198) the in-tree override with the re-pointed source and rebuilt
+  # FHS env is no longer needed — the override existed only to bump past the
+  # stale tarball host and the stale version. Upstream's package.nix itself
+  # runs the binary with --update-failed and carries the same src tarball.
+  inherit (unstablePkgs) jetbrains-toolbox;
   inherit (unstablePkgs) vscode;
 }

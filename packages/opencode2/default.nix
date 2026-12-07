@@ -1,8 +1,9 @@
-# opencode v2 — the post-1.x CLI (https://opencode.ai/v2/docs), published only
-# as per-platform prebuilt npm packages under the new @opencode scope
-# (@opencode/cli, @opencode/cli-linux-*). nixpkgs' `opencode` still packages the
-# 1.x line (1.19.0 at the time of writing), so v2 is packaged in-tree from the
-# registry tarball instead.
+# opencode v2 — the post-1.x CLI (https://opencode.ai/v2/docs), published as
+# per-platform prebuilt npm packages under the new @opencode scope
+# (@opencode/cli, @opencode/cli-linux-*). nixpkgs-unstable also builds the
+# 2.x line from the monorepo source (2.4.1 at the 2026-12-01 pin), but the
+# registry tarball is what this package consumes — and the pin (2.4.5)
+# leads nixpkgs, so v2 stays packaged in-tree from the registry tarball.
 #
 # Each platform tarball ships a single self-contained Bun executable at
 # package/bin/opencode (links only glibc: libc/pthread/dl/m), matching what the

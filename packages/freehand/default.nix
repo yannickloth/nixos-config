@@ -26,13 +26,13 @@
 
 let
   pname = "freehand";
-  version = "0.1.2";
+  version = "0.1.3";
 
-  # PyPI sdist (the published wheel is manylinux-compatible, but the sdist
-  # works on all platforms and avoids platform-specific binary wheels).
+  # PyPI sdist (the published wheel is a pure-Python py3-none-any wheel; the
+  # sdist builds the same code and is the conventional source of truth).
   src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/bf/7d/d6f1ddebfec1603c98f02ab27f4de7a7a961a5bca12e1ba3b541f3b21d26/freehand_ai-0.1.2.tar.gz";
-    hash = "sha256-XC/85AcqDIBDodPhVGvE4c5RNo+Pd2I82nMIZyZ6zig=";
+    url = "https://files.pythonhosted.org/packages/92/47/bebd4bbb1fd184f614f8e3a397b80493bfb5e7fbdd4869e680cfce9ae477/freehand_ai-0.1.3.tar.gz";
+    hash = "sha256-npz65buCCqi3Tv2+lMGi1zULg11dJTVpOuEd48gccbk=";
   };
 in
 python3.pkgs.buildPythonPackage {
@@ -61,14 +61,12 @@ python3.pkgs.buildPythonPackage {
   # CLI needs system tools (git, rg, ffmpeg) for the workspace features.
   buildInputs = [ git ripgrep ffmpeg ];
 
-  # The wheel's METADATA declares `anthropic<2,>=1.13`. nixpkgs ships
-  # anthropic 2.3.0, so the pythonRuntimeDepsCheckHook fails. Patch the
-  # installed METADATA to remove the <2 constraint — freehand and
-  # anthropic 2.3.0 coexist fine at runtime.
-  postInstall = ''
-    sed -i 's/anthropic>=1\.13,<2/anthropic>=1.13/' \
-      $out/lib/python3.14/site-packages/freehand_ai-0.1.2.dist-info/METADATA
-  '';
+  # The wheel is built from the patched pyproject.toml (the preConfigure sed
+  # above), so both the wheel's METADATA and the installed dist-info record
+  # `anthropic>=1.13` without the `<2` bound. pythonRuntimeDepsCheckHook (in
+  # preInstallPhases for wheel- and pyproject-format builds alike, gated only
+  # by dontCheckRuntimeDeps) checks that metadata against nixpkgs'
+  # anthropic 2.x and stays green with no postInstall patch.
 
   doCheck = false; # upstream tests are pytest-based and require network
 
