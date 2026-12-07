@@ -41,7 +41,17 @@
 #    weekly timer would force a LUKS unlock and a disk spin-up on a laptop, and
 #    nixpkgs gives every scrub service `conflicts = [ sleep.target ]` with an
 #    ExecStop that cancels the scrub (:183-186, :201-203) - so a 465 GiB scrub on
-#    a machine that suspends starts over every week and finishes never. On those
+#    a machine that suspends starts over every week and finishes never. (Round
+#    23, B-F-5, honesty about "parked": on laptop-p16 the volume is not idle
+#    at boot anyway - the repo's own units pull the mount eagerly.
+#    `postgresql.service` carries RequiresMountsFor=/data/postgres/18 with
+#    the repo's dataDir (services/postgresql.nix:114, :145-153; pinned
+#    services/databases/postgresql.nix:862) and is required at boot by
+#    `postgresql.target` (wanted by multi-user.target, pinned :742-747), and
+#    p16's litellm proxy additionally Requires=postgresql.service (measured
+#    on the HEAD eval). The skip's value is that the weekly TIMER is no
+#    additional puller, and the suspend-cancel issue above stands on its
+#    own.) On those
 #    hosts the early-warning pair is smartctl plus the volume's own health checks.
 #    The two hatches, in the two directions: roles.btrfs.autoScrub.extraFileSystems
 #    adds a target the rule skips (accepting that the timer then pulls its mount),
@@ -142,8 +152,18 @@ in
                     mountPoint = mp;
                   })
                   (
+                    # Round 23: comma-split the option elements before the
+                    # test, the same rule as roles/data-volume.nix's
+                    # optionParts - one `options` element may carry several
+                    # comma-joined fstab options (services/cifs-nestor.nix
+                    # spells its whole option set in one element), and the
+                    # raw element equality missed those. Fleet-safe: the one
+                    # automount user (laptop-p16) lists its options as
+                    # separate elements, so the computed result is unchanged
+                    # on all five hosts.
                     filterAttrs (
-                      _: fs: fs.fsType == "btrfs" && !(any (o: o == "x-systemd.automount") fs.options)
+                      _: fs:
+                      fs.fsType == "btrfs" && !(elem "x-systemd.automount" (flatten (map (splitString ",") fs.options)))
                     ) config.fileSystems
                   )
               )

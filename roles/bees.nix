@@ -40,9 +40,16 @@ in
   # hosts/laptop-xps/hardware-configuration.nix - and the /home snapshots) are
   # subvolumes of a
   # single filesystem, so one instance covers them all; pointing at "/" is
-  # enough because the bees service wrapper works from the filesystem root
-  # (it mounts subvolid=5 itself), and on this fleet / is mounted as that root -
-  # /proc/mounts shows subvolid=5,subvol=/. A host with a second, independent
+  # enough: the daemon operates on the filesystem that contains the spec's
+  # mount point, and on this fleet that filesystem is mounted with / as its
+  # root - /proc/mounts shows subvolid=5,subvol=/ - so the one instance
+  # reaches every subvolume of the pool. (Round 23: this sentence used to
+  # claim the service wrapper "mounts subvolid=5 itself" - withdrawn: the
+  # installed wrapper contains no mount or subvol reference, and the
+  # installed out ships `beesd` and `bees-service-wrapper` but no `bees`
+  # binary, so the claim had no evidence either way. The one-instance-per-
+  # filesystem and spec facts stand on the pinned nixpkgs module above.) A
+  # host with a second, independent
   # filesystem (desktop-leto's data HDD) adds one entry with its own spec.
   #
   # The tuning below is deliberately declared once, here: every instance uses

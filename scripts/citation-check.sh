@@ -116,6 +116,17 @@ fi
 # citation against the wrong version and exit 0. For the nixpkgs pin the
 # identity check is by version: lib/.version must equal the channel this repo
 # locks (flake.lock, the "nixpkgs" node's ref, "nixos-<ver>").
+#
+# Scope of the identity checks, stated plainly (round 23, A-M5): each pin is a
+# store path, and a store path IS a content fingerprint - the same path name
+# cannot hold different bytes. The pins carry no .git (measured), so no rev
+# check is possible; the version check above pins the channel, and the
+# sentinels below pin the tree shape (nixpkgs does carry the activation
+# program's src/main.rs, but only nested under pkgs/by-name/sw/, not at its
+# root - measured - so one tree cannot be handed in as more than one of the
+# three pins). What is beyond this gate's authority: a flake.lock that swaps
+# CONTENT under the same ref - that is a compromised lock, detectable by the
+# lock's hashes, not by this script.
 [ -f "$pin/nixos/modules/tasks/filesystems.nix" ] || {
   printf 'citation-check: PIN_NIXPKGS exists but has no nixos/modules/tasks/filesystems.nix - it is not the nixpkgs source tree it names.\n' >&2
   exit 2

@@ -2,18 +2,27 @@
 
 with lib;
 {
-  # Scrub coverage is NOT declared here: roles/btrfs.nix:132-154 computes
+  # Scrub coverage is NOT declared here: roles/btrfs.nix:142-174 computes
   # services.btrfs.autoScrub.fileSystems from config.fileSystems with mkForce
-  # (`fileSystems = mkForce (` at roles/btrfs.nix:132); the comment block
-  # roles/btrfs.nix:14-54 explains it, and it beats the plain
+  # (`fileSystems = mkForce (` at roles/btrfs.nix:142); the comment block
+  # roles/btrfs.nix:14-64 explains it, and it beats the plain
   # `services.btrfs.autoScrub.fileSystems = [ "/" ]` this
   # host's generated hardware-configuration.nix carries at :101. The computed list
   # contains NO /data for this host on purpose: /data here is mounted with
-  # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix:68-74, the `options` list), so a weekly
+  # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix:75-81, the `options` list), so a weekly
   # scrub service would pull its mount - a LUKS unlock and a disk spin-up - and
   # nixpkgs cancels a scrub on every suspend
   # (tasks/filesystems/btrfs.nix:183-186, 201-203): a 465 GiB scrub on a machine
-  # that suspends starts over every week and finishes never. Accept that, and
+  # that suspends starts over every week and finishes never. (Round 23,
+  # B-F-5: "until first access" is not "until the user asks" - this host's
+  # own units access /data at boot: postgresql.service carries
+  # RequiresMountsFor=/data/postgres/18 (services/postgresql.nix:114,
+  # :145-153) and is required at boot by postgresql.target (wanted by
+  # multi-user.target), and the litellm proxy additionally
+  # Requires=postgresql.service (both measured on the HEAD eval). As
+  # configured, the volume mounts at boot on this host; the
+  # scrub skip's value is that the weekly TIMER is no additional puller.)
+  # Accept that, and
   # watch this spindle with smartctl.
   # The two hatches on the computed list are roles.btrfs.autoScrub.extraFileSystems
   # (add a target, accepting the weekly unlock) and roles.btrfs.autoScrub.skipFileSystems

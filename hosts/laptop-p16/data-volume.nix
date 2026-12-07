@@ -61,7 +61,14 @@ in
   # By filesystem UUID rather than by mapper path: the mapper only exists after
   # the crypttab unit ran, and systemd resolves the by-uuid node then.
   # automount so a late unlock (or a keyfile created after boot) still resolves
-  # on first access instead of leaving an empty /data on /.
+  # on first access instead of leaving an empty /data on /. (Round 23, B-F-5:
+  # "first access" includes this host's own boot-time pullers -
+  # postgresql.service carries RequiresMountsFor=/data/postgres/18
+  # (services/postgresql.nix:114, :145-153) and is required at boot by
+  # postgresql.target, and the litellm proxy Requires=postgresql.service
+  # (both measured on the HEAD eval) - so with those enabled the volume
+  # mounts at boot; the automount's remaining value is the late-unlock and
+  # absent-key cases, not an idle-at-boot volume.)
   fileSystems."/data" = {
     device = "/dev/disk/by-uuid/fbaa1e9e-a163-43f7-9ea7-a3ba564e061b";
     fsType = "btrfs";

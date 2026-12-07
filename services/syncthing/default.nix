@@ -277,7 +277,16 @@ in
       # permission design, so the round-21 fix skipped it permanently there.
       # The conjunction makes the same script correct on all five hosts:
       # always runs without a /sync mount, runs when the mount is up, skips
-      # only the placeholder window.
+      # only the placeholder window. The mount test itself holds for the
+      # bind case this host class uses: /sync on laptop-hera/server-nike is a
+      # bind of a directory on the volume (same filesystem, so the device
+      # numbers alone cannot distinguish it), and `mountpoint` (util-linux
+      # 2.42.4, the binary at /run/current-system/sw/bin/mountpoint,
+      # measured on desktop-leto 2026-12-07) consults the mount table, not
+      # just the st_dev comparison: this host's /nix/store, a same-filesystem
+      # bind of /nix with equal st_dev, is reported "is a mountpoint"
+      # (exit 0). A /sync bind under a mounted /data is therefore seen as
+      # mounted; the guard skips only while no mount at all covers the path.
       if ! { ${
         if hasSyncMount then "true" else "false"
       } && ! ${pkgs.util-linux}/bin/mountpoint -q /sync; }; then
@@ -412,27 +421,38 @@ in
     # (tmpfiles only runs at boot, which is after the switch). This runs before
     # the home-manager-<user> boot services, which is what users/common-hm.nix
     # linkSyncDir relies on. tmpfiles still enforces ownership/ACLs at boot.
+    # Round 23: the creation moved inside the state guard (round 22 guarded
+    # only the mode/ownership writes). In the unmounted state (a declared
+    # /sync mount, not mounted right now) the root-FS placeholder is the
+    # tmpfiles rule's and the sync-mountpoint preparer's to create, and this
+    # script's earlier unguarded `mkdir -p` was the same placeholder-writer
+    # class the guard exists to close. Nothing the guard changed is
+    # observable at the end of a switch: on the hosts without a /sync mount
+    # the guard always runs, so the creation guarantee is theirs; on
+    # laptop-hera/server-nike a mounted /sync makes mkdir a no-op, and in the
+    # unmounted switch-window state the same activation re-runs tmpfiles
+    # (pinned switch-to-configuration-ng/src/main.rs:2439-2452, ahead of the
+    # unit starts at :2516-2540), whose `d /sync 2770 syncthing syncthing`
+    # rule creates the placeholder with the same mode and owner the guarded
+    # lines would have written - the accepted unmounted-state boundary
+    # (ops/plans/2026-12-04-desktop-leto-data-volume.md §7), not a new one.
     system.activationScripts.syncthing-data-dir = {
       deps = [
         "groups"
         "users"
       ];
       text = ''
-        mkdir -p /sync
-        # Round 22: the same state guard as syncthing-acl. In the unmounted
-        # state (a declared /sync mount, not mounted right now) the chmod 2770
-        # and chown would land on the root-FS placeholder - the 2770 tree root
-        # the round-20 audit named, at the sibling of the guarded script.
-        # mkdir -p stays unguarded: a no-op when the directory exists, and on
+        # Round 22/23: the same state guard as syncthing-acl, wrapping the
+        # creation as well: in the unmounted state every write below - mkdir,
+        # chmod 2770, chown - would land on the root-FS placeholder, and on
         # the hosts without a /sync mount the unmounted state does not exist
-        # at all - the directory is this script's (the tmpfiles rule below is
-        # the boot-time creator; this is the switch-time one, ahead of the
-        # ~/sync symlinks). The mode/ownership writes are the tmpfiles rule's
-        # standing job at boot and this script's at switch - but only where
-        # /sync is where they mean it.
+        # at all (the directory is this script's to create; the tmpfiles rule
+        # is the boot-time creator, this the switch-time one, ahead of the
+        # ~/sync symlinks).
         if ! { ${
           if hasSyncMount then "true" else "false"
         } && ! ${pkgs.util-linux}/bin/mountpoint -q /sync; }; then
+          mkdir -p /sync
           chmod 2770 /sync
           chown syncthing:syncthing /sync
         fi

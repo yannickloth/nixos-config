@@ -95,7 +95,7 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    - creation-scoped since round 21 (the unit writes only the mode of the
    directory it creates; a mounted volume root or an unmounted placeholder
    belongs to its own writers). The script's citation
-   (`roles/data-volume.nix:624-638`, the unit's `script`; the `chmod` is line 635),
+   (`roles/data-volume.nix:703-717`, the unit's `script`; the `chmod` is line 714),
    re-measured in round 22. That range moved under every round that touched the module
    (112-115 a comment, 142-145 the script, 147-150 after a comment insertion, 448-456 after
    the round-21 restructure, 620-634 after round 22's assertion rewrite, then here after the
@@ -163,11 +163,23 @@ Run the `validate-command` gate before any of the privileged commands.
 **Stage 2 — apply as a boot entry, reboot**
 
 5. `sudo nixos-rebuild boot --flake .#desktop-leto`. `boot` builds the generation
-   and installs it as the boot-loader default, and **does not activate**: the
-   action set is `Switch | Check | Boot | Test | DryActivate` (pinned
+   and installs it as the boot-loader default, and the COMMAND does not activate:
+   the action set is `Switch | Check | Boot | Test | DryActivate` (pinned
    `switch-to-configuration-ng/src/main.rs:110-116`), `Switch | Boot` install the
    bootloader entry (`:1847-1850`) and `Boot` exits there, before the activation
-   step (`:1863-1865`). Everything this change needs then runs in the boot order
+   step (`:1863-1865`). The BOOT does apply the booted generation - stage 2
+   runs its activation script before systemd (pinned
+   `nixos/modules/system/boot/stage-2-init.sh:137`, after creating `/etc` at
+   `:126-129`, and re-points `/run/booted-system` at `:141`), and that script
+   installs the generation's `/etc` bundle (measured on the live generation:
+   `/run/current-system/activate:608-609` is the `setting up /etc…`
+   setup-etc.pl call, and its tail, `/run/current-system/activate:909`,
+   re-points `/run/current-system`). Round 23
+   measured this against a report claiming the opposite (that `/etc` units
+   never reach the system without a switch) and refuted it: a boot IS the
+   activation of the booted generation, so the new units - `/data`'s fstab
+   line and the `data-mountpoint` edges - are in effect from the first boot.
+   Everything this change needs then runs in the boot order
    it was written for: stage 1 opens the LUKS volume from crypttab,
    `data-mountpoint` creates `/data`, fstab's `data.mount` mounts it at the
    fs-tree root, `systemd-tmpfiles-setup` creates `steam` and `lutris` **on
@@ -191,12 +203,16 @@ Run the `validate-command` gate before any of the privileged commands.
    `ls -l /run/booted-system /run/current-system` must name the **same** generation.
 8. Gate: `sh scripts/data-volume-verify.sh` as nicky, after `sudo -v`. With no cached
    ticket the decisive checks are counted SKIPs and the gate exits 1 by design.
-9. **Unit-edges check (round 19, added because no built generation has these edges
-   yet).** After the reboot: `systemctl cat data-mountpoint` must show
+9. **Unit-edges check (round 19, added because no built generation has the
+   round-20/22 edges yet).** After the reboot: `systemctl cat data-mountpoint` must show
    `After=local-fs-pre.target systemd-remount-fs.service` and
-   `Before=local-fs.target data.mount` - the installed generation predates both
-   (measured: `/etc/systemd/system/data-mountpoint.service` has neither line, and
-   `/run/current-system` ≠ `/run/booted-system`). On laptop-p16 (when it next boots
+   `Before=local-fs.target data.mount` - re-measured 2026-12-07: the installed
+   unit (`/etc/systemd/system/data-mountpoint.service`, gen 24's bundle) has
+   both lines in the pre-round-20 form only, no `systemd-remount-fs.service`,
+   no `data.automount`, no tmpfiles edges, and its script is the pre-round-21
+   shape (0 matches for `is-active`), while `/run/current-system` (gen 24,
+   activated 2026-12-05 11:41) and `/run/booted-system` (gen 23, 2026-12-04
+   11:57) are two different generations. On laptop-p16 (when it next boots
    this NixOS config) the same command must additionally show
    `Before=… data.automount`. Round 20 widens the evidence, because `systemctl cat`
    shows only the fragment: also record
@@ -207,6 +223,16 @@ Run the `validate-command` gate before any of the privileged commands.
    because desktop-leto's fstab carries no `x-systemd.automount`), and
    `ls /etc/systemd/system | grep -x 'data\.[a-z]*'` (a shadowing override).
    Record the raw `systemctl show -p After,Before data-mountpoint` output in §6.
+
+   Current state, measured 2026-12-07: `/data` is already mounted out-of-band
+   (btrfs on the LUKS mapper, adopted by systemd - `findmnt /data` shows
+   subvolid=5), gen 24 is activated and gen 23 is booted - stage 1 is done,
+   and the mount-first switch variant below is what happened on Dec 5. The
+   remaining operator path: `sudo nixos-rebuild boot --flake .#desktop-leto`
+   (or `switch` - with `/data` mounted, the failure mode of "Why not switch
+   first" below does not apply), then step 6's boot-default check, the reboot,
+   and the gates below. A reboot WITHOUT a new build boots gen 24, whose
+   installed unit is the pre-round-20 shape measured above.
 
 **Why not `switch` first.** The switch re-runs tmpfiles on the live system
 (`systemd-tmpfiles-resetup.service`, `After=local-fs.target`, pinned
@@ -383,6 +409,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
 | Pull + merge before push (round 20/21 boundary) | `origin/main` had advanced eleven commits (deepseek-harness npm cache and lock fixes, magpie subPackages, rea npmDepsHash) while local was forty-five ahead. Zero file overlap (measured against the merge-base), so the merge touched no file of the `/data` work; incoming `.nix` parse clean; pinned citation gate on the merged tree: same 299 citations, 0 offenders, 13 unguarded, exit 0. Pushed after the merge.
 | Round-22 gates, at the fix tree (this commit) | parse + nixfmt canonical on every touched `.nix`; `bash -n` on the generated scripts (both syncthing activation scripts, all five hosts, both guard literals; both preparer scripts); shellcheck: no new findings (the 4-item pre-existing set, measured identical at HEAD); statix clean per touched file; deadnix silent on the touched files; pinned citation gate **312 citations, 0 offenders, 13 unguarded, exit 0** (pins named in the summary line), plus the new nixpkgs-pin version identity check (26.11 pin → exit 2, 26.05 pin → pass, repo-as-pin → exit 2, all three measured) and the F8 candidate-flow fixture (`/tmp/opencode/f8test`: path-shaped exotic → UNGUARDED, bare exotic → dropped, tracked path-shaped → judged). 5-host eval sweep `warnings []` ×5 (one host per invocation; **the sweep does not force `config.assertions` — only a toplevel derivation does** — so this round's per-host assertions were first checked by the closure proof's B-side toplevel evals and the full gate's hosts-eval). Closure proof `d9c7d17` → fix tree: **DIFF on all five** (stated before measuring; `/tmp/opencode/closure22.log`), attribution by unit/activation-script diff (`/tmp/opencode/attr22.log`): laptop-xps = the two syncthing activation scripts alone (unit-name sets and the /etc tree identical — the new role import is eval-time only), desktop-leto/laptop-p16 + the `data-mountpoint` script, laptop-hera/server-nike + the `sync-mountpoint` script, and the four fleet-secrets hosts' /etc deltas (the unit bundle + the repo-source-hash README symlink). **The closure gate itself caught a defect of the fix set** (round-17 precedent): the duplicate-`mountPoint` assertion read `builtins.tryEval`'s result in the pre-2.20 shape (`? expr`); this host's Nix 2.34.9 returns `{ success, value }`, so every unit name collapsed to `null` and the assertion fired on any host with two mounts (measured standalone: five names → one unique). Fixed and re-measured (five distinct names; toplevel eval green); the plan's script range re-cited to 624-638 (chmod 635). Full gate `nix flake check --keep-going`: **all checks passed, exit 0, 992 s** (run alone; the 97-line exit-captured log shows every output checked, 13/13 namaka snapshots true). || Full gate + citations check on the round-19 fixes (HEAD `cc97bdd`, tree clean) | `nix flake check --keep-going` run **alone, detached** (the harness 3600 s SIGTERM killed both earlier attempts): **`all checks passed!`, exit 0, elapsed 860 s** (`/tmp/opencode/gate19.log` + `GATE-EXIT` marker); `nix build .#checks.x86_64-linux.citations` exit 0 -> `/nix/store/6jiykmibwz1lrshxwwdg19zxnwn8j1rk-citations`; citation gate pinned 277 citations / 0 offenders / 13 unguarded. The record rows themselves then needed the prose-numbers rule applied: quoting an attack shape with numbers **is** a citation to the gate, and the rows produced one offence (a name followed by a 9990-number, read through the gate's new bare-range binding rule) - examples of citation shapes are now written without numbers adjacent to names |
 
+| Round-23 fixes, at the fix tree (this commit) | parse + nixfmt canonical on every touched `.nix`; statix rc=0 per touched file (one target per invocation); deadnix silent on the touched files; `bash -n` on `scripts/citation-check.sh` exit 0. Pinned citation gate **335 citations, 0 offenders, 15 unguarded, exit 0** (pins named in the summary line; the +2 unguarded over round 22 are unit-name cites - `multi-user.target:742-747` at plan + roles/btrfs.nix - printed by design per the round-19 precedent). Assertion harness (`/tmp/opencode/eval24.nix`, one minimal nixosSystem per synthetic case importing the live module and forcing `toplevel.drvPath` - the gate's hosts-eval forcing): PRE-fix reproduced every finding exactly (bare `x-systemd.automount` passes the exemption at rc 0, passes the `unprepared` admissibility at rc 0, comma-joined `x-initrd.mount` passes the stage-1 assertion at rc 0; both controls - plain-unprepared, separate-element initrd - fire); POST-fix all eight verdicts as pre-stated (rc 1/0/1/1/1/1/0/1), and the H3 case's `data-x-y-mountpoint` unit edge is `data-x.mount` (deepest), with `data.automount` emitted only on entries that carry the option. Generated scripts: `bash -n` + `shellcheck -s bash -S error` rc 0 on both syncthing activation scripts and all preparer units on all five hosts (`/tmp/opencode/scripts24.log`). Fleet facts at HEAD (one host per invocation, `/tmp/opencode/eval25.nix`): `warnings []` x5; `/data` tmpfiles 12/5/5/5/3 identical to round 18; preparer before-lists carry no `.automount` edge except laptop-p16's `data.automount` (A-L1); `roles.data-volume.unprepared = []` on all five (A-L4); p16's `postgresql.service` carries `RequiresMountsFor=/data/postgres/18` with the boot pull on `postgresql.target` (wanted by multi-user.target; pinned services/databases/postgresql.nix:742-747 and :862 - the service's own wantedBy is `[]`, measured) and `litellm-proxy.service` `Requires=postgresql.service` (B-F-5). Closure proof `b517f6a` -> fix tree (`/tmp/opencode/closure23.log`): **DIFF on all five**, stated before measuring, attribution measured by activation-script/unit-text diff (`/tmp/opencode/attr23.log`): laptop-xps and laptop-p16 = the two syncthing activation scripts alone; desktop-leto = syncthing scripts + `data-mountpoint` (+ the `etc` script as the unit bundle's carrier); laptop-hera/server-nike = syncthing scripts + `data-mountpoint` + `sync-mountpoint`; service-name sets identical on all five. Full `nix flake check --keep-going`: **all checks passed, exit 0, 1181 s** (run alone, `/tmp/opencode/gate23.log`: every derivation check incl. the two new hera script checks, `citations`, `hosts-eval`, all five nixosConfigurations). |
+
 ## 7. Follow-ups
 
 - **Unguardable placeholder writes in the unmounted state (accepted boundary,
@@ -394,11 +422,29 @@ blind auditor brief cannot leak its own previous findings into the next round.
   not declaratively guardable (tmpfiles.d has no conditional; the migration
   units are a one-shot legacy conversion), so it is accepted as a boundary
   rather than fixed: it is a single directory's mode/owner/ACL, not the deep
-  2770 + ACL tree rounds 20-21 flagged (the activation scripts now carry the
-  state guard, `hasSyncMount && !mountpoint`), and on hera/nike the unmounted
+  2770 + ACL tree rounds 20-21 flagged (round 23: BOTH syncthing activation
+  scripts now carry the state guard `hasSyncMount && !mountpoint` around every
+  write, creation included, and the mount test is bind-sound - measured on
+  util-linux 2.42.4's `mountpoint`, which consults the mount table rather than
+  only comparing st_dev, so a same-filesystem bind reports mounted), and on hera/nike the unmounted
   state is reachable only in an entry-change switch window or a failed switch -
   their no-`nofail` `/data` takes a missing disk to emergency mode at boot
   instead of a persistent unmounted state.
+  The same class's `/data` writers, for the record (B-F-3): at HEAD the
+  per-host `systemd.tmpfiles.rules` `/data` sets are desktop-leto 12 (the
+  `d /data 0755 root root -` from environments/family-host.nix's
+  allDataDirRules, declared at :42-52 and rendered at :282, plus the
+  game-library rules at hosts/desktop-leto/desktop-leto.nix:462-474),
+  laptop-hera / laptop-p16 / laptop-xps 5 (family-host's `/data` +
+  `/data/postgres` rules, services/postgresql.nix:155's
+  `d /data/postgres/18 0700 postgres postgres -`, and the Studio-dir rules
+  from family-host.nix:54-70 - on laptop-xps they describe root-FS
+  directories, it has no `/data` mount), and server-nike 3 (its two Studio
+  paths are skipped via roles.family-host.hostManagedDataDirs,
+  roles/data-dir-ownership.nix - nike's own unit at
+  hosts/server-nike/server-nike.nix:151-170 owns them). Measured by eval at
+  HEAD (one host per invocation): identical sets to the round-18 sweep
+  (12/5/5/5/3).
 
 - **`roles/data-volume.nix` on laptop-hera and server-nike** — **applied in
   `d75d21c`, not deferred** (the module header said "recorded follow-up, not
@@ -458,7 +504,17 @@ scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measu
   pull the mount through `RequiresMountsFor` (a LUKS unlock and a spin-up on a
   laptop), and nixpkgs cancels a scrub on every suspend
   (pinned `tasks/filesystems/btrfs.nix:183-186`, `:201-203`), so the scrub starts
-  over every week and never finishes. Watch that spindle with `smartctl`;
+  over every week and never finishes. (Round 23, B-F-5: on laptop-p16 the volume
+  is not idle at boot anyway - its own units pull the mount eagerly:
+  `postgresql.service` carries `RequiresMountsFor=/data/postgres/18`
+  (services/postgresql.nix:114, :145-153; pinned
+  services/databases/postgresql.nix:862) and is required at boot by
+  `postgresql.target` (wanted by multi-user.target, pinned :742-747), and the
+  litellm proxy additionally `Requires=postgresql.service` (both measured on
+  the HEAD eval); the automount's remaining value is the late-unlock and
+  absent-key cases, and the positive side effect to record: with `nofail`, a
+  failed `data.mount` also keeps postgresql from starting against the
+  placeholder.) Watch that spindle with `smartctl`;
   `roles.btrfs.autoScrub.extraFileSystems = [ "/data" ];` opts in if you accept the
   spin-ups, and `roles.btrfs.autoScrub.skipFileSystems = [ "/data" ];` drops any
   computed target on any host - the list is `mkForce`d in `roles/btrfs.nix`, so those
