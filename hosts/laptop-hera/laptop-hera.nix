@@ -22,10 +22,12 @@ with lib;
 
     # The mount-point guarantee for this host's /data (roles/data-volume.nix):
     # ./hardware-configuration.nix:80-85 declares the LUKS /data btrfs mount with no
-    # `nofail`, and nothing in nixpkgs creates the directory a mount needs -
-    # systemd-tmpfiles runs After=local-fs.target, i.e. too late. The directory
-    # exists on this machine today, so the failure is latent: a fresh install boots
-    # to emergency mode when the first /data mount has no directory. Same guarantee
+    # `nofail`. Round 26 corrected the mechanism of record: a missing mount-point
+    # DIRECTORY would self-create (pinned systemd.mount(5) Where=), so the
+    # preparer's value is the residual classes in that module's header
+    # (parents/symlink/file states, mode determinism); the boot-critical class
+    # that remains by design is a missing DISK (tmpfiles runs
+    # After=local-fs.target, too late for the mount either way). Same guarantee
     # desktop-leto runs (ops/plans/2026-12-04-desktop-leto-data-volume.md).
     ../../roles/data-volume.nix
 
@@ -132,10 +134,14 @@ with lib;
   # The /data directory itself, before its mount unit (see the import comment).
   # `/sync` is a bind mount with no `nofail` (fileSystems."/sync" above, options
   # `[bind]`), and its mount point was created only by a tmpfiles rule - which runs
-  # **after** local-fs.target. On a fresh install, sync.mount met a missing directory
-  # and, without nofail, took local-fs.target down with it. Round 19: the preparer
-  # covers it. tmpfiles sets the 2770 syncthing mode afterwards (it is the last
-  # writer at boot); the preparer owns the pre-mount existence only.
+  # **after** local-fs.target. Round 26 corrected the mechanism of record: a missing
+  # mount-point leaf self-creates (pinned systemd.mount(5) Where= - for a bind, as
+  # a directory since the source is one), so the preparer's value is the residual
+  # classes in the module header (the legacy-symlink state, the file-at-path
+  # refusal, mode determinism) - for /sync the historical symlink risk is the live
+  # one. Round 19: the preparer covers it. tmpfiles sets the 2770 syncthing mode
+  # afterwards (it is the last writer at boot); the preparer owns the pre-mount
+  # existence and state only.
   roles.data-volume.mountPoints = [
     "/data"
     "/sync"

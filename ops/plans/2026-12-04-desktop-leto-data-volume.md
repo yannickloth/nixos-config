@@ -1,18 +1,18 @@
 # desktop-leto: second disk mounted at /data, game libraries on it
 
 - **Date:** 2026-12-04
-- **Status:** **applied on desktop-leto.** Generation 24 (2026-12-05 11:41) is live:
-  `/data` mounted from `luks-af4c506e-…` at `subvolid=5`, `/data/steam` and
-  `/data/lutris` are real subvolumes (inode 256), `/data/shared` is a plain dir,
-  the per-account dirs exist, no `postgresql*` unit, no Studio user unit. Stage 2
-  was run as a **switch** with `/data` pre-mounted (the plan's no-reboot variant):
-  `data.mount` adopted the existing mount, the switch did not exit 4, and
-  `data-mountpoint` finished with status 0.
-  **The boot path is NOT validated:** no boot into generation 24 has happened
-  (`/run/booted-system` is system-23, `journalctl --list-boots` starts 2026-12-04
-  11:57). The documented boot route - preparer unit before `data.mount`, the three
-  passphrase prompts, tmpfiles `v` at boot - has therefore never executed on this
-  machine. Validate it as `sudo nixos-rebuild boot --flake .#desktop-leto` +
+- **Status:** **applied on desktop-leto, and the boot path has now run once.**
+  Generation 24 (2026-12-05 11:41) is live: `/data` mounted from
+  `luks-af4c506e-…` at `subvolid=5`, `/data/steam` and `/data/lutris` are real
+  subvolumes (inode 256), `/data/shared` is a plain dir, the per-account dirs
+  exist, no `postgresql*` unit, no Studio user unit. Stage 2 was first run as
+  a **switch** with `/data` pre-mounted (the plan's no-reboot variant), and
+  the machine then REBOOTED into generation 24 on 2026-12-07 08:54:07 (kernel
+  `btime`; the symlinks re-pointed at 08:55:55 during stage-2 activation) -
+  the organic first run of the documented boot route (preparer, `data.mount`,
+  tmpfiles `v` at boot) with generation 24's pre-round-20-shape units. **What
+  is NOT yet validated is a boot with the CURRENT units** (the round 20/22
+  edges): validate as `sudo nixos-rebuild boot --flake .#desktop-leto` +
   reboot (plan §5 items 5-7), not with another switch.
 - **Scope:** `hosts/desktop-leto/` (new `data-volume.nix`), `roles/bees.nix`,
   `services/postgresql.nix` + `services/postgresql-enable.nix`,
@@ -95,7 +95,7 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    - creation-scoped since round 21 (the unit writes only the mode of the
    directory it creates; a mounted volume root or an unmounted placeholder
    belongs to its own writers). The script's citation
-   (`roles/data-volume.nix:703-717`, the unit's `script`; the `chmod` is line 714),
+   (`roles/data-volume.nix:763-777`, the unit's `script`; the `chmod` is line 774),
    re-measured in round 22. That range moved under every round that touched the module
    (112-115 a comment, 142-145 the script, 147-150 after a comment insertion, 448-456 after
    the round-21 restructure, 620-634 after round 22's assertion rewrite, then here after the
@@ -106,8 +106,13 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    the directory it creates, and of nothing else - a mounted volume root (or the
    unmounted placeholder) belongs to its own writers, so an admin who chmods
    `/data` keeps it. The per-directory modes are tmpfiles rules, same story.
-   Without it the first boot fails the mount and, with no `nofail`, lands in
-   emergency mode.
+   Round 26 corrected the historic rationale: the mount unit self-creates a
+   missing mount-point leaf (pinned `systemd.mount(5)` Where=), so the
+   preparer is not what saves the first boot from a missing directory; what
+   an undeclared mount skips is the residual classes in the module's header
+   (parents of nested entries, the symlink/file states, mode determinism).
+   The class that still takes the boot down with no `nofail` is a missing
+   DISK - the accepted design (item 5).
 5. **Required, not optional:** `defaults`, no `nofail`/`noauto`/`x-systemd.automount`/
    `user`/`users`; `x-systemd.device-timeout=10s` bounds the wait. Accepted
    consequence: a dead disk surfaces as a boot failure.
@@ -189,16 +194,17 @@ Run the `validate-command` gate before any of the privileged commands.
    required, and this is the only place the boot default is visible. The entry for
    the generation `boot` just built must be there and be the default.
    Why this is not cosmetic: `/run/current-system` says what is *activated*, never
-   what boots. On this machine right now `/run/current-system` is generation 24 and
-   `/run/booted-system` is generation 23 — and 23 is a **pre-change** config: no
-   `/data` line in its `etc/fstab`, `d /data/postgres 0750` and
-   `d /data/postgres/18 0700` in its tmpfiles, `postgresql.service` installed.
-   Landing on that entry starts PostgreSQL against the empty `/data/postgres/18` and
-   `preStart` runs `initdb` into it (pinned
-   `services/databases/postgresql.nix:768-778`) with the real cluster parked at
-   `/var/lib/postgres-pre-data` — the rollback state, entered by accident. If the
-   new entry is not the default, do not reboot: re-run `boot` and check the
-   bootloader configuration.
+   what boots. Measured 2026-12-07 morning: they briefly disagreed (current =
+   gen 24, booted = gen 23 - a **pre-change** config: no `/data` line in its
+   `etc/fstab`, `d /data/postgres 0750` and `d /data/postgres/18 0700` in its
+   tmpfiles, `postgresql.service` installed; landing on that entry starts
+   PostgreSQL against the empty `/data/postgres/18` and `preStart` runs
+   `initdb` into it (pinned `services/databases/postgresql.nix:768-778`) with
+   the real cluster parked at `/var/lib/postgres-pre-data` - the rollback
+   state, entered by accident). The machine rebooted at 08:54 into gen 24, so
+   they now agree - but the hazard is generic: any stale boot default can
+   boot a config you have moved past. If the new entry is not the default,
+   do not reboot: re-run `boot` and check the bootloader configuration.
 7. `sudo reboot`. Expect **three** passphrase prompts (root, swap, data). After it,
    `ls -l /run/booted-system /run/current-system` must name the **same** generation.
 8. Gate: `sh scripts/data-volume-verify.sh` as nicky, after `sudo -v`. With no cached
@@ -426,6 +432,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 | Round-25 fixes, at the fix tree (this commit) | Precision round - four one-line factual corrections, no code changes: `roles/bees.nix` (the daemon ships at `lib/bees/bees` only, bin/ holds `beesd` + the PATH wrapper; the exec'd script is nixpkgs's own findmnt-capable derivative of upstream's, not "the upstream script"), plan §7's p16-preparer bullet (the refuted "automount fails at the missing directory" chain replaced with the round-24 mechanism - the site round 24's closure missed), plan step 9's reboot clause (kernel btime 08:54:07 per `uptime -s`; the 08:55:55 symlink mtimes are the stage-2 re-pointing, not the boot), and the round-24 audit-log row amended for the same two facts (fix-the-fact, not the finding). Gates: parse + nixfmt + statix + deadnix clean on the touched file; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0**; closure `72bcd45` -> fix tree: **SAME on all five, as stated before measuring** (comment/prose-only round); full `nix flake check --keep-going`: **all checks passed, exit 0, 1099 s** (run alone, `/tmp/opencode/gate25.log`). The assertion harness and fleet eval were not re-run: no assertion code, unit text, or activation script changed this round (the round-24 verdicts stand by construction). |
 
+| Round-26 fixes, at the fix tree (this commit) | The round-26 HIGH resolved with the pinned mechanism of record: `systemd.mount(5)` Where= auto-creates a missing mount-point leaf for PLAIN mounts too ("If the mount point does not exist at the time of mounting, it is created as either a directory or a file..." - verbatim; the pinned manager carries "Failed to create mount point '%s', ignoring: %m"; NixOS stage-1's makeMountPoint also mkdirs). The module header, the exemption comment, both assertion messages, the mount-existence comment, the `_netdev` note, and the four host files were rewritten: the module's declared class is now the REAL residual set - parents of nested entries (mount(5) promises the leaf only; automount(5) DirectoryMode= is the one that promises parents), a symlink at the path (mount(5) forbids symlink destinations), a file at the path, creation-mode determinism - and the device-absence class is explicitly the fleet's accepted no-`nofail` design (plan §4 item 5), not the preparer's job. Assertion LOGIC unchanged (opt-in declaration discipline; fleet declarations unchanged). Also fixed: plan:98 script cite 703-717 -> 763-777 (chmod 774), the header's host-file cites (hera 139->145, nike 194->195, p16 42->48 - the p16 one stale since round 24, leto 113->115), the plan Status header and step 6's stale pre-reboot state (B's findings), and the round-24 audit row's "the upstream script" clause. Gates: parse + nixfmt + statix + deadnix clean on the five touched files; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0**; assertion harness re-run (logic unchanged - expectations identical to r24: 0/0/0/1/1/1/0/1); fleet eval re-run; closure `48313ab` -> fix tree: **SAME on all five, as stated before measuring** (comments/messages only; note the closure script logged under closure25.log - the sed-generated closure26.sh kept its template's log path, the recorded base=48313ab line identifies the run); full `nix flake check --keep-going`: **all checks passed, exit 0, 1295 s** (run alone, `/tmp/opencode/gate26.log`). |
+
 ## 7. Follow-ups
 
 - **Unguardable placeholder writes in the unmounted state (accepted boundary,
@@ -467,8 +475,11 @@ blind auditor brief cannot leak its own previous findings into the next round.
   Both declare `/data` with no `nofail` - laptop-hera in
   `hosts/laptop-hera/hardware-configuration.nix:80-85` (`compress=zstd`, `noatime`),
   server-nike on device `/dev/mapper/data` (`compress=zstd`, `noatime`; both
-  measured by eval) - so a fresh install where the mount-point directory does not
-  exist yet fails the mount and takes the boot to emergency mode. Each host now
+  measured by eval) - round 26 corrected the mechanism of record: a missing
+  mount-point directory would self-create (pinned `systemd.mount(5)` Where=),
+  so the preparer's value is the residual classes in the module header
+  (parents/symlink/file states, mode determinism), and the boot-critical
+  class that remains by design is a missing DISK. Each host now
   imports the module with `roles.data-volume.mountPoints = [ "/data" ];`; evaluated:
   `data-mountpoint` exists on all four hosts that mount `/data` (desktop-leto,
   laptop-hera, laptop-p16 and server-nike) and on no host that does not

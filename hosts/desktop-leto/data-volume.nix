@@ -102,13 +102,15 @@ in
   };
 
   # The mount point directory is NOT created here: roles/data-volume.nix
-  # (imported above) generates it from roles.data-volume.mountPoints. Nothing in
-  # nixpkgs creates a fileSystems mount point, and systemd.tmpfiles runs
-  # After=local-fs.target - after data.mount has been attempted - so the
-  # directory needs a oneshot ordered before the mount. The unit that module
-  # generates for this mount point is `data-mountpoint` (its name is derived from
-  # the mount point via utils.escapeSystemdPath: /data -> data.mount ->
-  # data-mountpoint), and the rationale - including why the preparer chmods 0755 -
-  # is in that module's header.
+  # (imported above) generates it from roles.data-volume.mountPoints. Round 26
+  # corrected the mechanism of record: the mount unit creates a missing
+  # mount-point leaf itself (pinned systemd.mount(5) Where=), so the
+  # preparer's value is the residual classes in that module's header -
+  # parents of nested entries, the symlink/file states, mode determinism -
+  # not a missing-directory rescue (tmpfiles still runs after local-fs.target,
+  # and the device-absence class with no nofail is the fleet's accepted
+  # design). The unit that module generates for this mount point is
+  # `data-mountpoint` (its name is derived from the mount point via
+  # utils.escapeSystemdPath: /data -> data.mount -> data-mountpoint).
   roles.data-volume.mountPoints = [ "/data" ];
 }

@@ -1,49 +1,71 @@
 # The mount-point guarantee for secondary volumes, fleet-wide.
 #
-# Nothing in nixpkgs creates a `fileSystems.<mp>` mount point: tasks/filesystems.nix
-# renders the fstab entry (filesystems.nix:498) and leaves the directory to the
-# initrd's fstab parser, which mounts a path it expects to exist. The
-# directory-creating mechanism this config does have - systemd.tmpfiles - runs
-# *after* the mount units: `systemd-tmpfiles-setup.service` is an upstream unit
-# (nixpkgs only lists it; pinned
-# nixos/modules/system/boot/systemd/tmpfiles.nix:230-236), and its own unit file
-# - measured on this host at
+# nixpkgs does not create a `fileSystems.<mp>` mount point (tasks/filesystems.nix
+# renders the fstab entry, filesystems.nix:498, and nothing else), and the config's
+# own directory-creating mechanism - systemd.tmpfiles - runs *after* the mount
+# units: `systemd-tmpfiles-setup.service` is an upstream unit (nixpkgs only lists
+# it; pinned nixos/modules/system/boot/systemd/tmpfiles.nix:230-236) with
+# `After=local-fs.target`, `Before=sysinit.target` (measured on this host at
 # /etc/systemd/system/systemd-tmpfiles-setup.service, a symlink into the systemd
-# package - says `After=local-fs.target`, `Before=sysinit.target`,
-# `ExecStart=systemd-tmpfiles --create --remove --boot --exclude-prefix=/dev`.
-# That flag is load-bearing for the `/dev/shm` reserved path below: without it
-# tmpfiles would create entries under /dev. (The pinned tmpfiles.nix:253-261
-# block is `systemd-tmpfiles-resetup`, the *switch-time* unit; it is the same
-# ordering, not the boot one.) So on a host whose secondary volume's
-# mount point does not exist yet, the mount fails on the first boot, and with no
-# `nofail` on the entry it takes the boot to emergency mode with it.
+# package). That flag is load-bearing for the `/dev/shm` reserved path below.
+# (The pinned tmpfiles.nix:253-261 block is `systemd-tmpfiles-resetup`, the
+# *switch-time* unit; it is the same ordering, not the boot one.)
+#
+# Rounds 24/26 pinned-refuted what this header long claimed - that a MISSING
+# mount-point directory fails the mount and takes the boot down. Pinned
+# systemd.mount(5) Where= says: "If the mount point does not exist at the time
+# of mounting, it is created as either a directory or a file. The former is the
+# usual case; the latter is done only if this mount is a bind mount and the
+# source (What=) is not a directory." - the mount unit creates the leaf itself
+# (the pinned manager carries the string "Failed to create mount point '%s',
+# ignoring: %m"), and pinned systemd.automount(5) DirectoryMode= creates the
+# mount point AND its parents (default 0755). The historic missing-directory
+# emergency-boot class does not exist on any boot path. What an undeclared
+# secondary mount genuinely skips, per the same pins:
+#   - a nested mount point whose PARENTS do not exist: mount(5) Where= promises
+#     the leaf only (automount(5) DirectoryMode= is the one that promises
+#     parents), so the unit's creation fails and the mount fails with it -
+#     the preparer's `mkdir -p` repairs this class;
+#   - a symlink at the mount point: mount(5) Where= forbids symlink
+#     destinations, so the unit fails - the preparer removes a legacy symlink
+#     and creates the real directory (repaired in the same run);
+#   - a file at the mount point: creation-as-file is documented only for binds
+#     with a non-directory source, so a regular mount fails on a file - the
+#     preparer refuses with a named failure (the boot still stops, but at the
+#     unit written for it, saying why);
+#   - creation-mode determinism: the preparer writes 0755; mount(5) does not
+#     specify the mode of a unit-created leaf.
+# The device-absence class (a dead spindle, no keyfile, cryptsetup past
+# device-timeout) is real and deliberately NOT addressed here - with no
+# `nofail` it takes the boot down by the fleet's accepted design (plan §4 item
+# 5), and no mkdir helps it.
 #
 # That is a property of the mechanism, not of one host, which is why it lives
-# here. desktop-leto hit it first (ops/plans/2026-12-04-desktop-leto-data-volume.md);
-# laptop-hera (hosts/laptop-hera/hardware-configuration.nix:80-85) and server-nike
-# (hosts/server-nike/server-nike.nix + its hardware-configuration.nix:111) declare
-# `/data` the same way, and neither has `nofail` - laptop-hera's options are
+# here. laptop-hera (hosts/laptop-hera/hardware-configuration.nix:80-85) and
+# server-nike (hosts/server-nike/server-nike.nix + its hardware-configuration.nix:111)
+# declare `/data` with no `nofail` - laptop-hera's options are
 # `[ "compress=zstd" "noatime" ]`, server-nike's `[ "compress=zstd" "noatime" ]` on
-# device `/dev/mapper/data` (both measured by eval), so a first boot without the
-# directory, or without the disk, takes each host to emergency mode. Their
-# directories exist today, so this is latent until a fresh install - and it is
-# applied, not deferred: the hosts that mount `/data` all import this module and set
-# `roles.data-volume.mountPoints`
-# (`hosts/laptop-hera/laptop-hera.nix:139` - `/data` and `/sync` from round 19,
-# `hosts/server-nike/server-nike.nix:194` - likewise (moved from 188 by the
+# device `/dev/mapper/data` (both measured by eval) - so a missing disk takes each
+# host's boot down by design; their directories exist today and a missing leaf
+# would self-create anyway, so what their preparer owns is the classes above.
+# Applied, not deferred: the hosts that mount `/data` all import this module and
+# set `roles.data-volume.mountPoints`
+# (`hosts/laptop-hera/laptop-hera.nix:145` - `/data` and `/sync` from round 19,
+# `hosts/server-nike/server-nike.nix:195` - likewise (moved from 188 by the
 # round-20 last-writer comment above it),
-# `hosts/laptop-p16/data-volume.nix:42`, and desktop-leto's
-# `hosts/desktop-leto/data-volume.nix:113`; eval claim at this revision (the
+# `hosts/laptop-p16/data-volume.nix:48`, and desktop-leto's
+# `hosts/desktop-leto/data-volume.nix:115`; eval claim at this revision (the
 # writer's per-host sweep, one host per invocation):
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
 # host that does not - laptop-xps is the only host with no `/data` mount and no
 # preparer). laptop-p16's entry is round 18: it mounts `/data` with
 # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix); round 24 measured,
 # from the pinned systemd.automount(5), that the generator CREATES a missing
-# automount mount point itself (DirectoryMode=, default 0755), so the
-# automount cannot fail on a missing directory - p16's preparer is the
-# fleet's belt all the same (named-failure states, mode determinism, the
-# legacy-symlink removal), not a directory the generator cannot make.
+# automount mount point and its parents itself (DirectoryMode=, default 0755) -
+# and round 26 established the same for plain mounts (systemd.mount(5) Where=).
+# p16's preparer is the fleet's belt all the same (the classes above, the
+# legacy-symlink removal, mode determinism), not a directory the generator
+# cannot make.
 #
 # What this module does NOT do: it never declares the mount, its device, its
 # filesystem type, its options, a LUKS mapping, a subvolume layout, tmpfiles rules,
@@ -295,35 +317,36 @@ in
           # it), stage-1 (mounted in the initrd, where this unit has not
           # run), on-demand. Round 24 corrected what on-demand MEANS, from
           # the pinned man pages (systemd.mount(5), systemd.automount(5), in
-          # the pinned systemd 260.5): noauto alone - the .mount unit is not
+          # the pinned systemd 260.5), and round 26 extended the same
+          # correction to plain mounts: noauto alone - the .mount unit is not
           # a dependency of local-fs.target, so nothing mounts at boot unless
           # another unit pulls it in. And x-systemd.automount, in ANY combo:
           # the .automount unit IS a boot dependency (pinned systemd.mount(5):
           # with x-systemd.automount "neither auto nor noauto have any
           # effect. The matching automount unit will be added as a dependency
           # to the appropriate target" - only nofail changes wanted-vs-
-          # required) - BUT the missing-directory emergency-boot class this
-          # module exists to close does not exist for it: "Directories of
-          # automount points (and any parent directories) are automatically
-          # created if needed ... Defaults to 0755" (pinned
-          # systemd.automount(5) DirectoryMode=) - the generator creates the
-          # very 0755 directory the preparer would have created. Round 23's
-          # narrowing (exempt automount only together with nofail) was
-          # pinned-refuted in round 24 and is reverted; the round-22 shape
-          # returns with this mechanism of record. What nofail still buys an
-          # automount entry: the unit's own non-directory failure modes (a
-          # file at the path, autofs unavailable) are contained instead of
-          # boot-critical - and a preparer remains AVAILABLE for any
-          # automount entry as the fleet's belt (named failures, mode
-          # determinism, the legacy-symlink removal), as laptop-p16's is.
-          # The fleet grows by adding mounts, not by adding declarations, so
-          # the declaration cannot be the defence. (Round 22: the old test
-          # exempted everything UNDER a reserved prefix - /mnt/games,
-          # /home/extra-disk, /var/lib/docker-data - a secondary device of
-          # exactly the emergency-boot class this assertion exists to close,
-          # through the exemption its own header names. On-demand is judged
-          # by OPTION, comma-split: the old message promised that exemption
-          # and the old code did not implement it.)
+          # required). BUT the missing-directory class this module was
+          # written to close does not exist for ANY mount: pinned
+          # systemd.mount(5) Where= auto-creates a missing mount point ("If
+          # the mount point does not exist at the time of mounting, it is
+          # created as either a directory or a file..."), and pinned
+          # systemd.automount(5) DirectoryMode= does the same plus the parents
+          # (default 0755). Round 23's narrowing (exempt automount only with
+          # nofail) was pinned-refuted in round 24 and reverted; the round-22
+          # shape returns with the classes of record from the module header:
+          # what an undeclared mount skips is parents-of-nested-entries,
+          # legacy-symlink removal, the named file-at-path refusal, creation
+          # mode determinism, and the declaration discipline itself - not a
+          # boot-critical missing directory. A preparer remains AVAILABLE for
+          # any mount as the fleet's belt, as laptop-p16's is. The fleet grows
+          # by adding mounts, not by adding declarations, so the declaration
+          # cannot be the defence. (Round 22: the old test exempted
+          # everything UNDER a reserved prefix - /mnt/games, /home/extra-disk,
+          # /var/lib/docker-data - a secondary device of exactly the class the
+          # assertion then claimed to close, through the exemption its own
+          # header names. On-demand is judged by OPTION, comma-split: the old
+          # message promised that exemption and the old code did not
+          # implement it.)
           assertion = lib.all (
             fs:
             let
@@ -340,7 +363,7 @@ in
             || builtins.elem mp cfg.unprepared
             || builtins.elem mp cfg.mountPoints
           ) (builtins.attrValues config.fileSystems);
-          message = "roles.data-volume: a config.fileSystems mount has no preparer entry and no exemption. A missing directory takes the boot down at local-fs unless nothing mounts at boot (noauto) or the directory question does not arise because the generator creates it (x-systemd.automount: systemd.automount(5) DirectoryMode= auto-creates the mount point and its parents, default 0755 - the same directory the preparer would create). A plain nofail mount is not exempt by options alone: add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared (admissible for nofail, noauto and automount mounts) if the directory is created elsewhere - with nofail, the tmpfiles rules fill the root-FS placeholder instead.";
+          message = "roles.data-volume: a config.fileSystems mount has no preparer entry and no exemption. The mount unit creates a missing mount-point leaf itself (pinned systemd.mount(5) Where=; automount units also create the parents, systemd.automount(5) DirectoryMode=), so a plain missing directory is not a failure this declaration guards. What an undeclared secondary mount skips: mkdir -p of missing parents for nested entries, the legacy-symlink removal, the named refusal of a file at the path, creation-mode determinism (0755), and the review that comes from an enumerated mount set. Exemptions: a system path or conventional prefix (the directory belongs to the system), stage-1 (mounted in the initrd), on-demand (noauto, or x-systemd.automount in any combo). Add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared if the host deliberately maintains the directory another way (admissible for nofail, noauto and automount mounts).";
         }
         {
           # unprepared is the explicit exemption - it must name a mount of
@@ -376,7 +399,7 @@ in
               hasOption "nofail" opts || hasOption "noauto" opts || hasOption "x-systemd.automount" opts
             ) records
           ) cfg.unprepared;
-          message = "roles.data-volume.unprepared: every entry must be the mountPoint of a config.fileSystems record whose options carry nofail, noauto or x-systemd.automount - the cases where a missing directory cannot take local-fs.target down (noauto: nothing mounts at boot; nofail: the failure is contained) or does not arise at all (x-systemd.automount: systemd.automount(5) DirectoryMode= auto-creates the mount point and its parents, default 0755 - the generator owns the directory). A mount that is none of those needs a preparer (roles.data-volume.mountPoints), not an exemption.";
+          message = "roles.data-volume.unprepared: every entry must be the mountPoint of a config.fileSystems record whose options carry nofail, noauto or x-systemd.automount - the cases where the boot cannot be lost to this mount at local-fs (noauto: the unit is not a boot dependency; nofail: it is wanted, not required) or where the generator owns the directory outright (x-systemd.automount: systemd.automount(5) DirectoryMode= auto-creates the mount point and its parents, default 0755; and pinned systemd.mount(5) Where= auto-creates the leaf for plain mounts too, so the declaration is belt-and-discipline, not a missing-directory rescue - see the module header for the classes that remain). A mount that is none of those needs a preparer (roles.data-volume.mountPoints), not an exemption.";
         }
       ];
       # Any mount whose `depends` names an automount mount point above it:
@@ -447,13 +470,17 @@ in
           # mount there creates a directory, chmods it (when unmounted), and mounts
           # nothing - the quiet way a typo gets a root-filesystem directory that tmpfiles
           # rules then fill. (Measured: laptop-p16 declares /data with `x-systemd.automount`
-          # in hosts/laptop-p16/data-volume.nix, so its mount point needs this preparer as
-          # much as a plain mount does.) Round 20: compare the **mount points**, not the
+          # in hosts/laptop-p16/data-volume.nix; round 26: the generator would create
+          # its missing directory itself - systemd.mount(5) Where= for plain mounts,
+          # systemd.automount(5) DirectoryMode= for automounts - so the preparer is
+          # the belt for the classes in the module header, not a directory the
+          # generator cannot make.) Round 20: compare the **mount points**, not the
           # attribute keys - pinned tasks/filesystems.nix:84-93 makes `mountPoint` an
           # option with `default = name`, so `fileSystems."/data".mountPoint = "/data2"`
           # mounts /data2, and the old key-based test passed an entry for /data (which
           # nothing mounts, prepared) while /data2 - the real mount point - sat
-          # unprepared: the emergency-boot class, re-opened silently by the test itself.
+          # unprepared: a silently lost declaration, exactly the class this assertion
+          # exists to close.
           # The same fact made the old test a false positive on the legal spelling
           # `fileSystems.data = { mountPoint = "/data"; … }`.
           assertion = lib.all (
@@ -676,9 +703,13 @@ in
             # Round 23 (A-L2), `_netdev` mounts: not an exemption, and the
             # preparer is still the right shape for them - this unit runs at
             # local-fs-pre (its mkdir is local), and only the mount itself
-            # waits for the network; a missing directory fails the mount the
-            # same way as a local one, so a `_netdev` entry needs a preparer
-            # (or nofail plus an `unprepared` line) exactly like any other.
+            # waits for the network. Round 26 scope note: the mount unit
+            # self-creates a missing leaf here too (pinned systemd.mount(5)
+            # Where=), so a `_netdev` entry's directory question is settled
+            # by the unit; what the preparer adds is the same residual
+            # classes as any mount (parents/symlink/file, determinism), so a
+            # `_netdev` entry needs a preparer (or an explicit `unprepared`
+            # line) exactly like any other.
             wantedBy = [ "local-fs.target" ];
             unitConfig.DefaultDependencies = false;
             serviceConfig.Type = "oneshot";

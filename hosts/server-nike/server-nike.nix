@@ -23,9 +23,10 @@ with lib;
 
     # The mount-point guarantee for this host's /data (roles/data-volume.nix):
     # ./hardware-configuration.nix declares the LUKS /data btrfs mount with no
-    # `nofail`, and nixpkgs creates no mount-point directory - tmpfiles runs
-    # After=local-fs.target, too late for the mount unit. The directory exists
-    # today, so this is a latent first-boot emergency mode, not a live break.
+    # `nofail`. Round 26 corrected the mechanism of record: a missing mount-point
+    # DIRECTORY would self-create (pinned systemd.mount(5) Where=); the
+    # preparer's value is the residual classes in that module's header, and the
+    # boot-critical class that remains by design is a missing DISK.
     ../../roles/data-volume.nix
 
     # Host delta (like laptop-xps and desktop-leto): sddm.wayland = false for

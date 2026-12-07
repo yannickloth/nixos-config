@@ -40,8 +40,10 @@ in
   # out-of-band), an absent disk, a cryptsetup finishing after
   # `x-systemd.device-timeout=10s`. tmpfiles `d` rules create parent directories as
   # needed, so in that case `/data/unsloth` and `/data/containers/nicky` land on the
-  # SSD **with or without** this unit: the preparer prevents the mount failure, not
-  # the contamination. Closing the contamination case needs the Studio rules gated on
+  # SSD **with or without** this unit: the preparer prevents the
+  # parents/symlink/file mount-failure classes, not the device-absence one -
+  # and not the contamination. Closing the contamination case needs the Studio
+  # rules gated on
   # the mount (ops/plans §7), not a mkdir.
   roles.data-volume.mountPoints = [ "/data" ];
   # systemd-cryptsetup-generator reads /etc/crypttab at boot; the identifier is
