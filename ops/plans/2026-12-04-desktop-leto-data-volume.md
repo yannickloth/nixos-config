@@ -88,18 +88,20 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    host file only enables it, with `roles.data-volume.mountPoints = [ "/data" ]`):
    oneshot, `After=local-fs-pre.target systemd-remount-fs.service` (plus the
    parent's mount unit when the entry is nested under another prepared mount),
-    `Before=local-fs.target data.mount data.automount
-   systemd-tmpfiles-setup.service systemd-tmpfiles-resetup.service`,
+    `Before=local-fs.target data.mount
+   systemd-tmpfiles-setup.service systemd-tmpfiles-resetup.service` (a
+   `data.automount` edge appears only for an entry carrying
+   `x-systemd.automount` - laptop-p16 - since round 23),
    `WantedBy=local-fs.target`, `DefaultDependencies=false`, `ExecStart` removes a
    legacy mount-point symlink and then `mkdir -p /data` **and** `chmod 0755 /data`
    - creation-scoped since round 21 (the unit writes only the mode of the
    directory it creates; a mounted volume root or an unmounted placeholder
    belongs to its own writers). The script's citation
-   (`roles/data-volume.nix:768-782`, the unit's `script`; the `chmod` is line 779),
-   re-measured in round 22. That range moved under every round that touched the module
+   (`roles/data-volume.nix:771-785`, the unit's `script`; the `chmod` is line 782),
+   re-measured in round 27. That range moved under every round that touched the module
    (112-115 a comment, 142-145 the script, 147-150 after a comment insertion, 448-456 after
-   the round-21 restructure, 620-634 after round 22's assertion rewrite, then here after the
-   tryEval-shape fix's three comment lines). **Re-measure
+   the round-21 restructure, 620-634 after round 22's assertion rewrite, 703-717 at rounds
+   23-25, 768-782 after round 26's mechanism rewrite). **Re-measure
    every citation of a file you insert lines into**: a length check passes a range that
    shifted by five inside a 200-line file.
    That `chmod` is creation-scoped since round 21: the unit owns the mode 0755 of
@@ -206,7 +208,7 @@ Run the `validate-command` gate before any of the privileged commands.
    they now agree - but the hazard is generic: any stale boot default can
    boot a config you have moved past. If the new entry is not the default,
    do not reboot: re-run `boot` and check the bootloader configuration.
-7. `sudo reboot`. Expect one passphrase prompt per encrypted device (root, swap, data - **three** per the stage-1 reading; the count is claimed two ways in this tree, §7, and unverified until this boot measures it). After it,
+7. `sudo reboot`. Expect **one** passphrase prompt (crypttab(5) `password-cache=` defaults to yes: the passphrase is cached and reused for the other containers; §3/§7 record the round-29 settlement). After it,
    `ls -l /run/booted-system /run/current-system` must name the **same** generation.
 8. Gate: `sh scripts/data-volume-verify.sh` as nicky, after `sudo -v`. With no cached
    ticket the decisive checks are counted SKIPs and the gate exits 1 by design.
@@ -363,8 +365,11 @@ Two preconditions, and they are the part people skip:
 `umount /data` needs `beesd@hdd` stopped: it is `ExecStart=… bees-service-wrapper run
 /data …` with `workDir=.beeshome` (closure drop-in), active and enabled, so the
 mount is permanently busy by design — `umount` answers `target is busy` otherwise.
-The same wall appears on any later switch that changes the `/data` mount options:
-the mount unit is reloaded (remount), and an active `beesd@hdd` blocks it.
+A later switch that changes the `/data` mount options RELOADS the unit
+(`mount -o remount` through systemd's mount_reload), which needs no unbusy mount
+and succeeds with bees running (`scripts/data-volume-verify.sh` states this
+correctly; round 29 fixed the earlier opposite claim here). The bees stop above
+is for the umount path.
 
 Do it **before** activating any older generation — by booting an entry, by
 `nixos-rebuild switch --rollback`, or by any other activation — for the same
@@ -438,6 +443,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
 | Round-27 fixes, at the fix tree (this commit) | B's two highs resolved by reading mount(5) to its end: `systemd.mount(5)` carries its OWN `DirectoryMode=` - "Directories of mount points (and any parent directories) are automatically created if needed. This option specifies the file system access mode used when creating these directories. ... Defaults to 0755." (verified verbatim) - so the round-26 "residual classes" missing-parents and mode-determinism never existed either; the unit owns leaf, parents, and mode for every mount. The surviving residual set: a symlink at the path (mount(5) Where= forbids symlink destinations - round 27 verified the runtime chain ends in unit failure; the preparer removes a legacy one and repairs), a file at the path (creation-as-file is bind-only; the preparer refuses with a named failure), and the declaration discipline. Sites fixed: the module header, the exemption comment, the exemption message, the `_netdev` note, the header's p16 note, four host files, plan §4 item 4, and the §6/§7 restatements (the round-26 §6 row amended in place). B verified the survivors against the pins and the pinned v260.5 runtime source. **A's six lows - all one class**: the round-26 commit's own line insertions drifted six citations it did not re-measure (hera depends 97 to 100, nike 126 to 127, family-host's nike unit span 151-170 to 152-171 with the chmod lines 166/168 to 167/169, plan's nftables 303 to 304, plan's p16 crypttab 57-59 to 63, p16's options 75-81 to 81-87) - the round-18 re-measure rule violated by the fix round itself; A proved causality by `git show`. All re-measured, plus the writer's cascade re-measure (plan:98 script cite 763-777 to 768-782, chmod 779; header hera 145 to 146, leto 115 to 116). Gates: parse + nixfmt + statix + deadnix clean on the seven touched files; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0** (the gate is length-only; the L1-L6 class is semantic and was caught by the auditor's manual sweep - recorded as the gate's known limit); harness re-run (assertion logic unchanged in rounds 26/27 - expectations identical: 0/0/0/1/1/1/0/1); fleet eval re-run; closure `eb15b3e` -> fix tree: **SAME on all five, as stated before measuring** (comments/messages only); full `nix flake check --keep-going`: **all checks passed, exit 0, 1326 s** (run alone, `/tmp/opencode/gate27.log`). |
 
 | Round-28 fixes, at the fix tree (this commit) | The first all-low round - six findings (four shared by both auditors), all fixed: the round-27 commit's own insertion had drifted the very citation it re-measured (hera depends :99 -> :100, the second consecutive fix-round self-drift on the same citation); the plan's litellm bullet and `services/secrets.nix` cited laptop-p16.nix :224/:51 (actual :233/:60, stale since round 23); the "three prompts" count is now hedged in §3 and §5 step 7 (the count is claimed two ways, §7, unverified until a measured boot); plan:66's quote is attributed to fstab(5) (its own sentence about mount(8)). Also deworded the round-27 rows' re-measure narration (bare `:NNN` after arrows bound to `systemd.mount` in the citation gate - cosmetic artifact, back to exactly 359/22). The assertion harness and fleet eval were not re-run: single-character comment edits and prose hedges only, no logic or config. Gates: parse + nixfmt + statix + deadnix clean; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0** (identical counts to the round-27 baseline); closure `956a9e2` -> fix tree: **SAME on all five, as stated before measuring** (comments/prose only); full `nix flake check --keep-going`: **all checks passed, exit 0, 1140 s** (run alone, `/tmp/opencode/gate28.log`). |
+
+| Round-29 fixes, at the fix tree (this commit) | Eleven distinct fixes (the union of both auditors), all text-level, plus the round's real semantic advance: **the boot-prompt question is settled** - pinned `crypttab(5)` `password-cache=` "Defaults to yes" caches an interactively entered passphrase in the kernel keyring (2.5-minute timeout) and reuses it for the other containers, so a host whose LUKS devices share a passphrase (desktop-leto) prompts ONCE; the round-19 "three prompts" reading is refuted (the tree's own server-nike generated comment said one all along). Fixed: `scripts/data-volume-verify.sh`'s rollback precondition (it said "remount /data", contradicting `prepare.sh` and the plan - a round-13 site-closure miss; now "stays unmounted, do NOT remount, boot+reboot path"); the prompt count in `prepare.sh`'s handout, `hosts/desktop-leto/data-volume.nix` (both blocks), and plan §3/§7; the module's **option description** and assertion-list comment (still justifying with the pinned-refuted emergency-boot class and the round-24 automount-only carve-out - the one site a user actually reads); the last "parents" site (`hosts/laptop-p16/data-volume.nix`); plan §7's before-list (`sync.automount` - eval-refuted, conditional since round 23) and §4's `Before=` (`data.automount` only for automount entries); the script-cite history narration (703-717 -> 768-782 was recorded, then the round-29 edit moved it to 771-785/chmod 782 - re-measured); the syncthing STC label (":2516-2540 the unit starts" -> the restart batch, aligning with the three other sites); `services/secrets.nix`'s two stale p16 cites (:51 -> :60, :224 -> :233 - the round-28 "all three sites" claim was actually three of five); the plan's refuted "bees blocks the remount" sentence (systemd's `mount_reload` needs no unbusy mount - the stage-3 script already said so); `zeplan.md`'s systemd version (261.2 -> 260.5). Also the header's leto cite re-measured (:116 -> :119). Gates: parse + nixfmt + statix + deadnix clean; `bash -n` on both stage scripts; pinned citation gate **368 citations, 0 offenders, 22 unguarded, exit 0** (the +9 cites are the new man-page references; the unguarded count is unchanged); harness re-run; fleet eval re-run; generated-script `bash -n` + shellcheck re-run (the syncthing edit is a shell comment INSIDE the script string - the round-17 rule); closure `dd17f3c` -> fix tree: **SAME on all five** - and the writer's stated expectation (DIFF on all five, "the syncthing edit is a shell comment INSIDE the script string") was **refuted by the measurement**: the edited line is a Nix comment ABOVE the `text =` assignment (`text = ''` is at services/syncthing/default.nix:444, the comment at :435), so no script text changed at all; the round-17 rule cut the other way this time (not all comments near a script are code). Every edit this round is a Nix comment, option doc, message, or plan prose; full `nix flake check --keep-going`: **all checks passed, exit 0, 1225 s** (run alone, `/tmp/opencode/gate29.log`). |
 
 ## 7. Follow-ups
 
@@ -525,7 +532,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
   that is an edit in `~/code/llm-harness-plugins` (its own review + push), not here.
 
 - **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
-  would collapse the three boot prompts to one. laptop-p16 already runs the keyfile
+  removes the single boot prompt entirely (crypttab password-cache already keeps
+  the count at one; a keyfile/TPM2 token removes the typing itself). laptop-p16 already runs the keyfile
   variant for its `/data` (`hosts/laptop-p16/data-volume.nix:63`, the `environment.etc."crypttab"`
 text; 22-27 at round 18, 31-36 after the preparer block, 41-43 after the round-20
 scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measured).
@@ -642,20 +650,24 @@ scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measu
   preparer. The declarative close is gating those rules on the volume (e.g. a
   `fileSystems."/data"`-presence + cryptsetup-source condition in
   `environments/family-host.nix`), not a mkdir.
-- **Boot-prompt count is claimed two ways (round 19, unsettled).**
-  `hosts/desktop-leto/data-volume.nix` (comment, lines 44-50) expects **three**
-  passphrase prompts and calls `reusePassphrases` inert in the systemd stage-1 path;
-  `hosts/server-nike/hardware-configuration.nix` (generated comment, lines 57-65)
-  claims **one** prompt unlocks all three containers via the crypttab
-  `password-cache` default. Same tree, same pins; settle per host with `crypttab(5)`
-  / `systemd-cryptsetup(8)` lines and a measured boot before quoting either in an
-  operator briefing.
+- **Boot-prompt count: settled round 29 (was round 19's two-way claim).**
+  `crypttab(5)` `password-cache=` - "Defaults to yes": an interactively entered
+  passphrase is cached in the kernel keyring (2.5-minute timeout) and reused for
+  the other containers, so a host whose LUKS devices share one passphrase
+  (desktop-leto; the generated crypttab passes no options - `luksroot.nix:590-611`)
+  prompts ONCE at boot. The earlier three-prompt reading in
+  `hosts/desktop-leto/data-volume.nix` was refuted from the man page (the comment
+  is corrected); server-nike's generated comment already said one. A keyfile or
+  TPM2 token removes the prompt entirely. The boot remains the operator's
+  confirmation.
 - **Fleet-wide preparer coverage (round 19, partially applied).** The module asserts
   `mountPoints ⊆ fileSystems` but nothing in reverse: a `fileSystems` mount with no
   preparer entry is silent. `/sync` (bind, no `nofail`, mount point created only by
   post-mount tmpfiles) was the live instance on laptop-hera and server-nike - fixed
   by adding `/sync` to both hosts' `mountPoints` (measured: `sync-mountpoint` with
-  `before = [local-fs.target sync.mount sync.automount]`). The general shape - an
+  `before = [local-fs.target sync.mount systemd-tmpfiles-setup.service
+  systemd-tmpfiles-resetup.service]` - round 23 made the `.automount` edge
+  conditional and `/sync` is a bind, so there is none). The general shape - an
   opt-in assertion "every `fileSystems` key outside an exclusion has a preparer" -
   is open; cifs mounts in `services/cifs-nestor.nix` (not imported) are the next
   candidates.

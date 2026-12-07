@@ -432,7 +432,7 @@ in
     # laptop-hera/server-nike a mounted /sync makes mkdir a no-op, and in the
     # unmounted switch-window state the same activation re-runs tmpfiles
     # (pinned switch-to-configuration-ng/src/main.rs:2439-2452, ahead of the
-    # unit starts at :2516-2540), whose `d /sync 2770 syncthing syncthing`
+    # restart batch at :2514-2541 and the starts that follow), whose `d /sync 2770 syncthing syncthing`
     # rule creates the placeholder with the same mode and owner the guarded
     # lines would have written - the accepted unmounted-state boundary
     # (ops/plans/2026-12-04-desktop-leto-data-volume.md §7), not a new one.

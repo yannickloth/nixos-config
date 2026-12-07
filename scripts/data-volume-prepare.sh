@@ -123,7 +123,7 @@ echo "  #      (switch-to-configuration-ng main.rs:110-116, :1847-1850, Boot exi
 echo "  #      at :1863-1865), so the LUKS open, data-mountpoint, data.mount and the"
 echo "  #      tmpfiles subvolumes all run in the boot order they were written for."
 echo "  sudo nixos-rebuild boot --flake .#desktop-leto   # validate-command first"
-echo "  sudo reboot                                      # three passphrase prompts"
+echo "  sudo reboot                                      # one passphrase prompt (crypttab password-cache default)"
 echo "  # 7. gate checks"
 echo "  sh scripts/data-volume-verify.sh                 # as nicky, without sudo"
 echo

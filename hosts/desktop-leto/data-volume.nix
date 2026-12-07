@@ -41,24 +41,27 @@ in
   # Addressed by the LUKS header UUID, never by /dev/sda1, so a cable move or a
   # device-name shuffle cannot break the mount.
   #
-  # Expect THREE passphrase prompts at boot, not one. This host runs systemd
+  # ONE passphrase prompt at boot is the default (settled round 29 from
+  # crypttab(5), `password-cache=` - "Defaults to yes": an interactively
+  # entered passphrase is cached in the kernel keyring with a 2.5-minute
+  # timeout and reused for the other containers). This host runs systemd
   # stage 1 - boot.initrd.systemd.enable is true by default (pinned nixpkgs
   # system/boot/systemd/initrd.nix:195-196; evaluated true for this host) - and
   # in that path stage 1 writes one crypttab entry per LUKS device with the key
-  # field "-" (luksroot.nix:590-611) and lets systemd-cryptsetup open each of
-  # them on its own. So the same passphrase is typed once per volume: root,
-  # swap and this one.
+  # field "-" (luksroot.nix:590-611), which systemd-cryptsetup opens per
+  # device; the password cache makes the identical passphrase (root, swap and
+  # this volume share it) a single prompt. The earlier three-prompt reading
+  # here was wrong.
   #
   # boot.initrd.luks.reusePassphrases is therefore deliberately left alone: it is
   # true by default (`luksroot.nix:679-681`, the `reusePassphrases` option and its
   # `default = true;`) and is inert in the systemd stage-1 path -
   # the module says so itself, "boot.initrd.luks.reusePassphrases has no effect
   # with systemd stage 1" (luksroot.nix:1111), and setting it explicitly is
-  # exactly what that assertion rejects (luksroot.nix:1107-1112). If one prompt
-  # is wanted, the supported stage-1 answers are a key file
+  # exactly what that assertion rejects (luksroot.nix:1107-1112). A key file
   # (boot.initrd.luks.devices.<name>.keyFile, agenix-decrypted) or a TPM2-enrolled
-  # token (systemd-cryptenroll + boot.initrd.systemd.tpm2.enable) - each its own
-  # decision, not a line here.
+  # token (systemd-cryptenroll + boot.initrd.systemd.tpm2.enable) removes the
+  # single prompt ENTIRELY - each its own decision, not a line here.
   #
   # allowDiscards stays at its default false (`luksroot.nix:802-803`, the
   # `allowDiscards` option and its `default = false;`): TRIM buys

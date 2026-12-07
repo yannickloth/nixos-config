@@ -285,7 +285,7 @@ password input, no second prompt, no keyfile prompt.**
 stage 1 only, and nixpkgs nixos-26.05 asserts "unsupported with systemd
 stage 1" if it is set. The stage-1 mechanism is systemd's own passphrase
 cache (crypttab option `password-cache`, default `yes`, added in systemd
-v257; nixos-26.05 pins **systemd 261.2**):
+v257; nixos-26.05 pins **systemd 260.5**):
 
 - when a passphrase is typed for one device, systemd-cryptsetup caches it
   in the initrd's kernel keyring under the global key name

@@ -55,7 +55,7 @@
 # `hosts/server-nike/server-nike.nix:195` - likewise (moved from 188 by the
 # round-20 last-writer comment above it),
 # `hosts/laptop-p16/data-volume.nix:48`, and desktop-leto's
-# `hosts/desktop-leto/data-volume.nix:116`; eval claim at this revision (the
+# `hosts/desktop-leto/data-volume.nix:119`; eval claim at this revision (the
 # writer's per-host sweep, one host per invocation):
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
 # host that does not - laptop-xps is the only host with no `/data` mount and no
@@ -256,12 +256,13 @@ in
       exempted by their options and need no line; this option is for the
       rest - a nofail mount whose directory is created elsewhere (a host
       unit, tmpfiles). The admissibility assertion below refuses an entry
-      that is neither: a boot-critical mount without a preparer is the
-      emergency-boot class this module exists to prevent, and an option name
-      must not re-open it. (An automount entry is admissible because the
-      generator auto-creates its missing directory - pinned
-      systemd.automount(5) DirectoryMode= - so "no preparer" is safe for the
-      directory; round 24 measured that mechanism.)
+      that is neither: an undeclared secondary mount is the declaration
+      discipline this module exists to keep (round 26/27: the preparer is
+      belt-and-discipline, NOT a missing-directory rescue - the module header
+      records why), and an option name must not re-open it. (Any mount -
+      automount or plain - is admissible because the generator auto-creates a
+      missing directory: pinned systemd.automount(5) and systemd.mount(5)
+      DirectoryMode=; round 27 measured both.)
     '';
   };
 
@@ -270,8 +271,10 @@ in
       # Assertions that hold whether or not any preparer is declared. The
       # reverse-inclusion one lives here on purpose: its whole job is to fire
       # when `mountPoints` is empty and the config still mounts a secondary
-      # volume - the emergency-boot class the module exists to prevent, re-opened
-      # silently by a host that adds a mount and forgets the declaration.
+      # volume - the declaration discipline the module exists to keep, re-opened
+      # silently by a host that adds a mount and forgets the declaration (round
+      # 26: this comment used to call it the emergency-boot class; the
+      # missing-directory class is pinned-refuted - see the module header).
       assertions = [
         {
           # Nothing in nixpkgs refuses two fileSystems records that generate
