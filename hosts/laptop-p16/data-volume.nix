@@ -31,7 +31,7 @@ in
   # very mode this unit would write. What the preparer still buys this host:
   # the named-failure states (a legacy symlink at the path, a non-directory
   # at the path) fail loudly here, before the automount unit meets them;
-  # mode determinism; and the ordering edge below. The honest scope (round
+  # and the ordering edge below. The honest scope (round
   # 21/22 creation-scoped): the directory exists before `data.mount` **and**
   # `data.automount` run - mode 0755 when this unit created it, untouched
   # afterwards. What it cannot guarantee:

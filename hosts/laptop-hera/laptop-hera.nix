@@ -25,7 +25,8 @@ with lib;
     # `nofail`. Round 26 corrected the mechanism of record: a missing mount-point
     # DIRECTORY would self-create (pinned systemd.mount(5) Where=), so the
     # preparer's value is the residual classes in that module's header
-    # (parents/symlink/file states, mode determinism); the boot-critical class
+    # (the symlink/file states - round 27: the unit owns leaf, parents, and 0755
+    # mode per mount(5) DirectoryMode=); the boot-critical class
     # that remains by design is a missing DISK (tmpfiles runs
     # After=local-fs.target, too late for the mount either way). Same guarantee
     # desktop-leto runs (ops/plans/2026-12-04-desktop-leto-data-volume.md).
@@ -138,7 +139,7 @@ with lib;
   # mount-point leaf self-creates (pinned systemd.mount(5) Where= - for a bind, as
   # a directory since the source is one), so the preparer's value is the residual
   # classes in the module header (the legacy-symlink state, the file-at-path
-  # refusal, mode determinism) - for /sync the historical symlink risk is the live
+  # refusal) - for /sync the historical symlink risk is the live
   # one. Round 19: the preparer covers it. tmpfiles sets the 2770 syncthing mode
   # afterwards (it is the last writer at boot); the preparer owns the pre-mount
   # existence and state only.

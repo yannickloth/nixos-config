@@ -106,7 +106,8 @@ in
   # corrected the mechanism of record: the mount unit creates a missing
   # mount-point leaf itself (pinned systemd.mount(5) Where=), so the
   # preparer's value is the residual classes in that module's header -
-  # parents of nested entries, the symlink/file states, mode determinism -
+  # the symlink/file states (round 27: the unit owns leaf, parents, and 0755
+  # mode per mount(5) DirectoryMode=) -
   # not a missing-directory rescue (tmpfiles still runs after local-fs.target,
   # and the device-absence class with no nofail is the fleet's accepted
   # design). The unit that module generates for this mount point is

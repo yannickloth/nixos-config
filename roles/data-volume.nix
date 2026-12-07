@@ -18,23 +18,24 @@
 # usual case; the latter is done only if this mount is a bind mount and the
 # source (What=) is not a directory." - the mount unit creates the leaf itself
 # (the pinned manager carries the string "Failed to create mount point '%s',
-# ignoring: %m"), and pinned systemd.automount(5) DirectoryMode= creates the
-# mount point AND its parents (default 0755). The historic missing-directory
-# emergency-boot class does not exist on any boot path. What an undeclared
-# secondary mount genuinely skips, per the same pins:
-#   - a nested mount point whose PARENTS do not exist: mount(5) Where= promises
-#     the leaf only (automount(5) DirectoryMode= is the one that promises
-#     parents), so the unit's creation fails and the mount fails with it -
-#     the preparer's `mkdir -p` repairs this class;
+# ignoring: %m"), and pinned systemd.mount(5) DirectoryMode= creates the
+# mount point AND its parents (default 0755). Round 27 verified that entry
+# verbatim - it is in systemd.mount(5) itself, a page round 26 had cited only
+# for Where=; two round-26 "residual classes" (missing parents, mode
+# determinism) were over-reads of that same page and never existed either.
+# The historic missing-directory emergency-boot class does not exist on any
+# boot path. What an undeclared secondary mount genuinely skips, per the
+# same pins:
 #   - a symlink at the mount point: mount(5) Where= forbids symlink
 #     destinations, so the unit fails - the preparer removes a legacy symlink
 #     and creates the real directory (repaired in the same run);
 #   - a file at the mount point: creation-as-file is documented only for binds
 #     with a non-directory source, so a regular mount fails on a file - the
-#     preparer refuses with a named failure (the boot still stops, but at the
-#     unit written for it, saying why);
-#   - creation-mode determinism: the preparer writes 0755; mount(5) does not
-#     specify the mode of a unit-created leaf.
+#     preparer refuses with a named failure (the boot still stops, but at
+#     the unit written for it, saying why).
+# Everything else the unit owns: leaf, parents, mode (0755 - both pages'
+# DirectoryMode= default). The declaration's remaining value is the two
+# classes above plus the enumerated-set discipline.
 # The device-absence class (a dead spindle, no keyfile, cryptsetup past
 # device-timeout) is real and deliberately NOT addressed here - with no
 # `nofail` it takes the boot down by the fleet's accepted design (plan §4 item
@@ -50,22 +51,23 @@
 # would self-create anyway, so what their preparer owns is the classes above.
 # Applied, not deferred: the hosts that mount `/data` all import this module and
 # set `roles.data-volume.mountPoints`
-# (`hosts/laptop-hera/laptop-hera.nix:145` - `/data` and `/sync` from round 19,
+# (`hosts/laptop-hera/laptop-hera.nix:146` - `/data` and `/sync` from round 19,
 # `hosts/server-nike/server-nike.nix:195` - likewise (moved from 188 by the
 # round-20 last-writer comment above it),
 # `hosts/laptop-p16/data-volume.nix:48`, and desktop-leto's
-# `hosts/desktop-leto/data-volume.nix:115`; eval claim at this revision (the
+# `hosts/desktop-leto/data-volume.nix:116`; eval claim at this revision (the
 # writer's per-host sweep, one host per invocation):
 # `data-mountpoint` exists on all four hosts that mount `/data`, and exists on no
 # host that does not - laptop-xps is the only host with no `/data` mount and no
 # preparer). laptop-p16's entry is round 18: it mounts `/data` with
 # `x-systemd.automount` (hosts/laptop-p16/data-volume.nix); round 24 measured,
 # from the pinned systemd.automount(5), that the generator CREATES a missing
-# automount mount point and its parents itself (DirectoryMode=, default 0755) -
-# and round 26 established the same for plain mounts (systemd.mount(5) Where=).
-# p16's preparer is the fleet's belt all the same (the classes above, the
-# legacy-symlink removal, mode determinism), not a directory the generator
-# cannot make.
+# automount mount point and its parents itself (DirectoryMode=, default 0755);
+# round 26 established the same for plain mounts via systemd.mount(5), and
+# round 27 verified mount(5)'s own DirectoryMode= entry (parents and 0755
+# alike). p16's preparer is the fleet's belt all the same (the classes in
+# this header - the symlink and file states - plus the ordering edge), not a
+# directory the generator cannot make.
 #
 # What this module does NOT do: it never declares the mount, its device, its
 # filesystem type, its options, a LUKS mapping, a subvolume layout, tmpfiles rules,
@@ -329,16 +331,18 @@ in
           # written to close does not exist for ANY mount: pinned
           # systemd.mount(5) Where= auto-creates a missing mount point ("If
           # the mount point does not exist at the time of mounting, it is
-          # created as either a directory or a file..."), and pinned
-          # systemd.automount(5) DirectoryMode= does the same plus the parents
-          # (default 0755). Round 23's narrowing (exempt automount only with
-          # nofail) was pinned-refuted in round 24 and reverted; the round-22
-          # shape returns with the classes of record from the module header:
-          # what an undeclared mount skips is parents-of-nested-entries,
-          # legacy-symlink removal, the named file-at-path refusal, creation
-          # mode determinism, and the declaration discipline itself - not a
-          # boot-critical missing directory. A preparer remains AVAILABLE for
-          # any mount as the fleet's belt, as laptop-p16's is. The fleet grows
+          # created as either a directory or a file..."), and BOTH pinned
+          # pages carry DirectoryMode= - mount(5) and automount(5) alike
+          # create the mount point, its parents, and default the mode to 0755
+          # (round 27 verified mount(5)'s entry verbatim; round 26 had
+          # over-read Where= as leaf-only). Round 23's narrowing (exempt
+          # automount only with nofail) was pinned-refuted in round 24 and
+          # reverted; the round-22 shape returns with the classes of record
+          # from the module header: what an undeclared mount skips is the
+          # legacy-symlink removal, the named file-at-path refusal, and the
+          # declaration discipline itself - not a boot-critical missing
+          # directory, missing parents, or mode drift. A preparer remains
+          # AVAILABLE for any mount as the fleet's belt, as laptop-p16's is. The fleet grows
           # by adding mounts, not by adding declarations, so the declaration
           # cannot be the defence. (Round 22: the old test exempted
           # everything UNDER a reserved prefix - /mnt/games, /home/extra-disk,
@@ -363,7 +367,7 @@ in
             || builtins.elem mp cfg.unprepared
             || builtins.elem mp cfg.mountPoints
           ) (builtins.attrValues config.fileSystems);
-          message = "roles.data-volume: a config.fileSystems mount has no preparer entry and no exemption. The mount unit creates a missing mount-point leaf itself (pinned systemd.mount(5) Where=; automount units also create the parents, systemd.automount(5) DirectoryMode=), so a plain missing directory is not a failure this declaration guards. What an undeclared secondary mount skips: mkdir -p of missing parents for nested entries, the legacy-symlink removal, the named refusal of a file at the path, creation-mode determinism (0755), and the review that comes from an enumerated mount set. Exemptions: a system path or conventional prefix (the directory belongs to the system), stage-1 (mounted in the initrd), on-demand (noauto, or x-systemd.automount in any combo). Add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared if the host deliberately maintains the directory another way (admissible for nofail, noauto and automount mounts).";
+          message = "roles.data-volume: a config.fileSystems mount has no preparer entry and no exemption. The mount unit creates a missing mount point itself - leaf, parents, and mode (pinned systemd.mount(5) Where= and DirectoryMode=, default 0755; automount(5) DirectoryMode= likewise) - so neither a missing directory nor missing parents nor mode drift is what this declaration guards. What an undeclared secondary mount skips: the legacy-symlink removal (mount(5) forbids symlink destinations, so the unit would fail), the named refusal of a file at the path, and the review that comes from an enumerated mount set. Exemptions: a system path or conventional prefix (the directory belongs to the system), stage-1 (mounted in the initrd), on-demand (noauto, or x-systemd.automount in any combo). Add the mount point to roles.data-volume.mountPoints, or to roles.data-volume.unprepared if the host deliberately maintains the directory another way (admissible for nofail, noauto and automount mounts).";
         }
         {
           # unprepared is the explicit exemption - it must name a mount of
@@ -522,7 +526,7 @@ in
           # secondary volume can mount against the root-FS placeholder - `mount -o
           # bind` succeeds against an empty directory, silently, every boot. The
           # fleet's own binds carry `depends = [ "/data" ]` by hand
-          # (hosts/laptop-hera/laptop-hera.nix:97, hosts/server-nike/server-nike.nix:126);
+          # (hosts/laptop-hera/laptop-hera.nix:99, hosts/server-nike/server-nike.nix:127);
           # this assertion makes the hand-maintained fact a checked one. Round 21:
           # judge EVERY record that claims the mount point (a duplicate mountPoint
           # would hide the second record from a findFirst), and refuse a source
@@ -707,9 +711,10 @@ in
             # self-creates a missing leaf here too (pinned systemd.mount(5)
             # Where=), so a `_netdev` entry's directory question is settled
             # by the unit; what the preparer adds is the same residual
-            # classes as any mount (parents/symlink/file, determinism), so a
-            # `_netdev` entry needs a preparer (or an explicit `unprepared`
-            # line) exactly like any other.
+            # classes as any mount (the symlink and file states, round 27's
+            # corrected set - the unit owns leaf, parents, and 0755 mode),
+            # so a `_netdev` entry needs a preparer (or an explicit
+            # `unprepared` line) exactly like any other.
             wantedBy = [ "local-fs.target" ];
             unitConfig.DefaultDependencies = false;
             serviceConfig.Type = "oneshot";

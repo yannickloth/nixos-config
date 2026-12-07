@@ -267,8 +267,8 @@ in
   # mode. A host that manages such a dir itself lists it in
   # roles.family-host.hostManagedDataDirs (roles/data-dir-ownership.nix) and gets
   # no rule for it: server-nike sets 2770 setgid group-write on /data/unsloth and
-  # /data/containers/nicky in hosts/server-nike/server-nike.nix:151-170 (`chmod 2770`
-  # at :168 for those two, at :166 for /data/sync) - the Studio-external share and
+  # /data/containers/nicky in hosts/server-nike/server-nike.nix:152-171 (`chmod 2770`
+  # at :169 for those two, at :167 for /data/sync) - the Studio-external share and
   # podman storage. The text here used to claim
   # "d only creates what is missing, so server-nike's stricter modes are never
   # overwritten", the opposite of what tmpfiles does: it reset server-nike's dirs

@@ -95,7 +95,7 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    - creation-scoped since round 21 (the unit writes only the mode of the
    directory it creates; a mounted volume root or an unmounted placeholder
    belongs to its own writers). The script's citation
-   (`roles/data-volume.nix:763-777`, the unit's `script`; the `chmod` is line 774),
+   (`roles/data-volume.nix:768-782`, the unit's `script`; the `chmod` is line 779),
    re-measured in round 22. That range moved under every round that touched the module
    (112-115 a comment, 142-145 the script, 147-150 after a comment insertion, 448-456 after
    the round-21 restructure, 620-634 after round 22's assertion rewrite, then here after the
@@ -110,7 +110,8 @@ Four accounts play on this box: nicky, aeiuno, sven, aaron.
    missing mount-point leaf (pinned `systemd.mount(5)` Where=), so the
    preparer is not what saves the first boot from a missing directory; what
    an undeclared mount skips is the residual classes in the module's header
-   (parents of nested entries, the symlink/file states, mode determinism).
+   (the symlink/file states - round 27: mount(5) DirectoryMode= gives the unit
+   leaf, parents, and 0755; the earlier parents/mode classes never existed).
    The class that still takes the boot down with no `nofail` is a missing
    DISK - the accepted design (item 5).
 5. **Required, not optional:** `defaults`, no `nofail`/`noauto`/`x-systemd.automount`/
@@ -432,7 +433,9 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 | Round-25 fixes, at the fix tree (this commit) | Precision round - four one-line factual corrections, no code changes: `roles/bees.nix` (the daemon ships at `lib/bees/bees` only, bin/ holds `beesd` + the PATH wrapper; the exec'd script is nixpkgs's own findmnt-capable derivative of upstream's, not "the upstream script"), plan §7's p16-preparer bullet (the refuted "automount fails at the missing directory" chain replaced with the round-24 mechanism - the site round 24's closure missed), plan step 9's reboot clause (kernel btime 08:54:07 per `uptime -s`; the 08:55:55 symlink mtimes are the stage-2 re-pointing, not the boot), and the round-24 audit-log row amended for the same two facts (fix-the-fact, not the finding). Gates: parse + nixfmt + statix + deadnix clean on the touched file; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0**; closure `72bcd45` -> fix tree: **SAME on all five, as stated before measuring** (comment/prose-only round); full `nix flake check --keep-going`: **all checks passed, exit 0, 1099 s** (run alone, `/tmp/opencode/gate25.log`). The assertion harness and fleet eval were not re-run: no assertion code, unit text, or activation script changed this round (the round-24 verdicts stand by construction). |
 
-| Round-26 fixes, at the fix tree (this commit) | The round-26 HIGH resolved with the pinned mechanism of record: `systemd.mount(5)` Where= auto-creates a missing mount-point leaf for PLAIN mounts too ("If the mount point does not exist at the time of mounting, it is created as either a directory or a file..." - verbatim; the pinned manager carries "Failed to create mount point '%s', ignoring: %m"; NixOS stage-1's makeMountPoint also mkdirs). The module header, the exemption comment, both assertion messages, the mount-existence comment, the `_netdev` note, and the four host files were rewritten: the module's declared class is now the REAL residual set - parents of nested entries (mount(5) promises the leaf only; automount(5) DirectoryMode= is the one that promises parents), a symlink at the path (mount(5) forbids symlink destinations), a file at the path, creation-mode determinism - and the device-absence class is explicitly the fleet's accepted no-`nofail` design (plan §4 item 5), not the preparer's job. Assertion LOGIC unchanged (opt-in declaration discipline; fleet declarations unchanged). Also fixed: plan:98 script cite 703-717 -> 763-777 (chmod 774), the header's host-file cites (hera 139->145, nike 194->195, p16 42->48 - the p16 one stale since round 24, leto 113->115), the plan Status header and step 6's stale pre-reboot state (B's findings), and the round-24 audit row's "the upstream script" clause. Gates: parse + nixfmt + statix + deadnix clean on the five touched files; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0**; assertion harness re-run (logic unchanged - expectations identical to r24: 0/0/0/1/1/1/0/1); fleet eval re-run; closure `48313ab` -> fix tree: **SAME on all five, as stated before measuring** (comments/messages only; note the closure script logged under closure25.log - the sed-generated closure26.sh kept its template's log path, the recorded base=48313ab line identifies the run); full `nix flake check --keep-going`: **all checks passed, exit 0, 1295 s** (run alone, `/tmp/opencode/gate26.log`). |
+| Round-26 fixes, at the fix tree (this commit) | The round-26 HIGH resolved with the pinned mechanism of record: `systemd.mount(5)` Where= auto-creates a missing mount-point leaf for PLAIN mounts too ("If the mount point does not exist at the time of mounting, it is created as either a directory or a file..." - verbatim; the pinned manager carries "Failed to create mount point '%s', ignoring: %m"; NixOS stage-1's makeMountPoint also mkdirs). The module header, the exemption comment, both assertion messages, the mount-existence comment, the `_netdev` note, and the four host files were rewritten: the module's declared class is now the REAL residual set (round 27 amended: mount(5) has its own DirectoryMode= - parents and 0755 mode included - so the parents and determinism members of this row's original set never existed either; the surviving set is) - a symlink at the path (mount(5) forbids symlink destinations), a file at the path - and the device-absence class is explicitly the fleet's accepted no-`nofail` design (plan §4 item 5), not the preparer's job. Assertion LOGIC unchanged (opt-in declaration discipline; fleet declarations unchanged). Also fixed: plan:98 script cite 703-717 -> 763-777 (chmod 774), the header's host-file cites (hera 139->145, nike 194->195, p16 42->48 - the p16 one stale since round 24, leto 113->115), the plan Status header and step 6's stale pre-reboot state (B's findings), and the round-24 audit row's "the upstream script" clause. Gates: parse + nixfmt + statix + deadnix clean on the five touched files; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0**; assertion harness re-run (logic unchanged - expectations identical to r24: 0/0/0/1/1/1/0/1); fleet eval re-run; closure `48313ab` -> fix tree: **SAME on all five, as stated before measuring** (comments/messages only; note the closure script logged under closure25.log - the sed-generated closure26.sh kept its template's log path, the recorded base=48313ab line identifies the run); full `nix flake check --keep-going`: **all checks passed, exit 0, 1295 s** (run alone, `/tmp/opencode/gate26.log`). |
+
+| Round-27 fixes, at the fix tree (this commit) | B's two highs resolved by reading mount(5) to its end: `systemd.mount(5)` carries its OWN `DirectoryMode=` - "Directories of mount points (and any parent directories) are automatically created if needed. This option specifies the file system access mode used when creating these directories. ... Defaults to 0755." (verified verbatim) - so the round-26 "residual classes" missing-parents and mode-determinism never existed either; the unit owns leaf, parents, and mode for every mount. The surviving residual set: a symlink at the path (mount(5) Where= forbids symlink destinations - round 27 verified the runtime chain ends in unit failure; the preparer removes a legacy one and repairs), a file at the path (creation-as-file is bind-only; the preparer refuses with a named failure), and the declaration discipline. Sites fixed: the module header, the exemption comment, the exemption message, the `_netdev` note, the header's p16 note, four host files, plan §4 item 4, and the §6/§7 restatements (the round-26 §6 row amended in place). B verified the survivors against the pins and the pinned v260.5 runtime source. **A's six lows - all one class**: the round-26 commit's own line insertions drifted six citations it did not re-measure (hera depends :97->:99, nike :126->:127, family-host's nike unit span :151-170->:152-171 with the chmod lines :166/:168->:167/:169, plan's nftables :303->:304, plan's p16 crypttab :57-59->:63, p16's options :75-81->:81-87) - the round-18 re-measure rule violated by the fix round itself; A proved causality by `git show`. All re-measured, plus the writer's cascade re-measure (plan:98 script cite 763-777 -> 768-782, chmod 779; header hera :145->:146, leto :115->:116). Gates: parse + nixfmt + statix + deadnix clean on the seven touched files; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0** (the gate is length-only; the L1-L6 class is semantic and was caught by the auditor's manual sweep - recorded as the gate's known limit); harness re-run (assertion logic unchanged in rounds 26/27 - expectations identical: 0/0/0/1/1/1/0/1); fleet eval re-run; closure `eb15b3e` -> fix tree: **SAME on all five, as stated before measuring** (comments/messages only); full `nix flake check --keep-going`: **all checks passed, exit 0, 1326 s** (run alone, `/tmp/opencode/gate27.log`). |
 
 ## 7. Follow-ups
 
@@ -465,7 +468,7 @@ blind auditor brief cannot leak its own previous findings into the next round.
   directories, it has no `/data` mount), and server-nike 3 (its two Studio
   paths are skipped via roles.family-host.hostManagedDataDirs,
   roles/data-dir-ownership.nix - nike's own unit at
-  hosts/server-nike/server-nike.nix:151-170 owns them). Measured by eval at
+  hosts/server-nike/server-nike.nix:152-171 owns them). Measured by eval at
   HEAD (one host per invocation): identical sets to the round-18 sweep
   (12/5/5/5/3).
 
@@ -478,7 +481,7 @@ blind auditor brief cannot leak its own previous findings into the next round.
   measured by eval) - round 26 corrected the mechanism of record: a missing
   mount-point directory would self-create (pinned `systemd.mount(5)` Where=),
   so the preparer's value is the residual classes in the module header
-  (parents/symlink/file states, mode determinism), and the boot-critical
+  (the symlink/file states, round 27's corrected set), and the boot-critical
   class that remains by design is a missing DISK. Each host now
   imports the module with `roles.data-volume.mountPoints = [ "/data" ];`; evaluated:
   `data-mountpoint` exists on all four hosts that mount `/data` (desktop-leto,
@@ -521,7 +524,7 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 - **Key file or TPM2 token** (`systemd-cryptenroll` + `boot.initrd.systemd.tpm2.enable`)
   would collapse the three boot prompts to one. laptop-p16 already runs the keyfile
-  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:57-59`, the `environment.etc."crypttab"`
+  variant for its `/data` (`hosts/laptop-p16/data-volume.nix:63`, the `environment.etc."crypttab"`
 text; 22-27 at round 18, 31-36 after the preparer block, 41-43 after the round-20
 scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measured).
 
@@ -566,7 +569,7 @@ scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measu
   `environments/laptop-firewall.nix:11`), and server-nike imports family-host directly
   at `hosts/server-nike/server-nike.nix:22` and sets
   `networking.nftables.enable = true` at
-`hosts/server-nike/server-nike.nix:303`. Accepted as-is: the failure is loud
+`hosts/server-nike/server-nike.nix:304`. Accepted as-is: the failure is loud
   (evaluation refuses, and the message names `games/steam.nix`), and the fleet uses the
   same pattern in `services/avahi.nix:10-11`, `services/sonos.nix:12-13` and
   `services/tor.nix:27`. What it costs is the pointer: a host that drops the nftables
@@ -624,7 +627,7 @@ scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measu
   point itself (DirectoryMode=, default 0755), so the state "automount
   fails at the missing directory, nofail continues, tmpfiles fills the
   SSD" does not exist - the preparer's value is the named-failure states
-  (legacy symlink, non-directory path), mode determinism, and the ordering
+  (legacy symlink, non-directory path), and the ordering
   edge (round 25 closed this false premise at this site; it had survived
   here while the module comments were fixed). The contamination case below
   is unaffected.
