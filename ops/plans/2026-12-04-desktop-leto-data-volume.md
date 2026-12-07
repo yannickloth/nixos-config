@@ -213,8 +213,10 @@ Run the `validate-command` gate before any of the privileged commands.
    shape (0 matches for `is-active`), while `/run/current-system` (gen 24,
    activated 2026-12-05 11:41) and `/run/booted-system` (gen 23, 2026-12-04
    11:57) were two different generations at that morning's measurement - the
-   machine REBOOTED at 2026-12-07 08:55:55 into gen 24 (both symlinks now name
-   `zbzq9i5ysf…` with identical mtimes, `uptime -s` agrees), which is the
+   machine REBOOTED at 2026-12-07 08:54:07 into gen 24 (kernel `btime`, the
+   value `uptime -s` prints; the symlinks were re-pointed at 08:55:55 during
+   stage-2 activation, which is what their identical mtimes timestamp), which
+   is the
    organic run of this step's boot path: the booted generation's own fstab
    `data.mount` mounted `/data` (no out-of-band adoption involved), and the
    old-shape unit ran fine. On laptop-p16 (when it next boots
@@ -422,6 +424,8 @@ blind auditor brief cannot leak its own previous findings into the next round.
 
 | Round-24 fixes, at the fix tree (this commit) | parse + nixfmt canonical + statix rc=0 + deadnix silent on the touched files (`roles/data-volume.nix`, `roles/bees.nix`, `hosts/laptop-p16/data-volume.nix`, `flake.nix`). Pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0** (pins named in the summary line; the unguarded set is man-page and unit-name cites, printed by design). Assertion harness re-run against the reverted semantics: all eight verdicts as pre-stated (rc 0/0/0/1/1/1/0/1 - bare automount and unprepared-bare are legal again per the pinned `systemd.automount(5)` DirectoryMode= mechanism; both H2 controls, the plain-unprepared control and both H3 cases unchanged). Fleet eval (one host per invocation): `warnings []` x5, preparer before-lists unchanged (only p16 carries `data.automount`), `/data` tmpfiles 12/5/5/5/3 unchanged. `checks.scripts-syntax` now renders `xps-syncthing-data-dir.sh` (the false-literal gap closed). Closure proof `2a2298c` -> fix tree: **SAME on all five, as stated before measuring** (the round-24 edits are comments, assertion expressions/messages, flake checks and prose; no host derivation changes). Full `nix flake check --keep-going`: **all checks passed, exit 0, 1131 s** (run alone, `/tmp/opencode/gate24.log`). |
 
+| Round-25 fixes, at the fix tree (this commit) | Precision round - four one-line factual corrections, no code changes: `roles/bees.nix` (the daemon ships at `lib/bees/bees` only, bin/ holds `beesd` + the PATH wrapper; the exec'd script is nixpkgs's own findmnt-capable derivative of upstream's, not "the upstream script"), plan §7's p16-preparer bullet (the refuted "automount fails at the missing directory" chain replaced with the round-24 mechanism - the site round 24's closure missed), plan step 9's reboot clause (kernel btime 08:54:07 per `uptime -s`; the 08:55:55 symlink mtimes are the stage-2 re-pointing, not the boot), and the round-24 audit-log row amended for the same two facts (fix-the-fact, not the finding). Gates: parse + nixfmt + statix + deadnix clean on the touched file; pinned citation gate **359 citations, 0 offenders, 22 unguarded, exit 0**; closure `72bcd45` -> fix tree: **SAME on all five, as stated before measuring** (comment/prose-only round); full `nix flake check --keep-going`: **all checks passed, exit 0, 1099 s** (run alone, `/tmp/opencode/gate25.log`). The assertion harness and fleet eval were not re-run: no assertion code, unit text, or activation script changed this round (the round-24 verdicts stand by construction). |
+
 ## 7. Follow-ups
 
 - **Unguardable placeholder writes in the unmounted state (accepted boundary,
@@ -604,8 +608,15 @@ scope comment, 56-58 after the round-21 UUID assertion - each insertion re-measu
 - **laptop-p16 now runs the mount-point preparer** (round 18): it imports
   `roles/data-volume.nix` and enables `roles.data-volume.mountPoints = [ "/data" ]`, and
   the unit orders before `data.automount` as well as `data.mount`. Rebuilding this host is
-  what applies it; the state it prevents is a missing `/data` at boot (automount fails,
-  `nofail` continues, tmpfiles then creates `/data` and the Studio dirs on the SSD).
+  what applies it. Round 24 corrected the rationale from the pinned
+  `systemd.automount(5)`: the generator CREATES a missing automount mount
+  point itself (DirectoryMode=, default 0755), so the state "automount
+  fails at the missing directory, nofail continues, tmpfiles fills the
+  SSD" does not exist - the preparer's value is the named-failure states
+  (legacy symlink, non-directory path), mode determinism, and the ordering
+  edge (round 25 closed this false premise at this site; it had survived
+  here while the module comments were fixed). The contamination case below
+  is unaffected.
 
 - **Studio-rule gating on the mount (round 19, opened by the preparer-scope audit).**
   The preparer guarantees the **directory** exists before `data.mount`/`data.automount`;

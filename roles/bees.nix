@@ -42,18 +42,21 @@ in
   # single filesystem, so one instance covers them all; pointing at "/" is
   # enough because the bees service wrapper works from the filesystem root
   # (it mounts subvolid=5 itself): the installed bees 0.11 output ships `bees`
-  # (the daemon, in bin/ and lib/bees/) and `beesd`, and bin/bees-service-
-  # wrapper is a PATH wrapper whose last line execs the upstream
-  # bees-service-wrapper script, whose do_run mounts the spec's filesystem
-  # by subvolid when its mount point is not already a mountpoint
-  # ("mountpoint -q "$bees_mntDir" || mount -osubvolid=5 ...", measured at
-  # the pinned output, wrapper line 171; do_cleanup lazy-umounts, line 199) -
-  # and on this fleet / is mounted as that root anyway (/proc/mounts shows
-  # subvolid=5,subvol=/). Round 23 had withdrawn this sentence on a
-  # mis-measurement (it greped the Nix PATH-wrapper only, never followed the
-  # exec, and looked only in bin/); round 24 restored it with the evidence
-  # above. The one-instance-per-filesystem fact stands on the pinned nixpkgs
-  # module above (services/misc/bees.nix:27-30). A host with a second,
+  # (the daemon, at lib/bees/bees - bin/ holds only `beesd` and the PATH
+  # wrapper) and `beesd`, and bin/bees-service-wrapper is a PATH wrapper whose
+  # last line execs nixpkgs's own bees-service-wrapper script (a
+  # findmnt-capable derivative of upstream's, in the pinned tree at
+  # pkgs/by-name/be/bees/bees-service-wrapper), whose do_run mounts the
+  # spec's filesystem by subvolid when its mount point is not already a
+  # mountpoint ("mountpoint -q "$bees_mntDir" || mount -osubvolid=5 ...",
+  # measured at the pinned output, wrapper line 171; do_cleanup lazy-umounts,
+  # line 199) - and on this fleet / is mounted as that root anyway
+  # (/proc/mounts shows subvolid=5,subvol=/). Round 23 had withdrawn this
+  # sentence on a mis-measurement (it greped the Nix PATH-wrapper only, never
+  # followed the exec); round 24 restored it, and round 25 corrected two
+  # evidence words (the daemon is lib/bees-only, and the exec'd script is
+  # nixpkgs's derivative, not upstream's). The one-instance-per-filesystem
+  # fact stands on the pinned nixpkgs module above (services/misc/bees.nix:27-30). A host with a second,
   # independent
   # filesystem (desktop-leto's data HDD) adds one entry with its own spec.
   #
