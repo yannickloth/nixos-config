@@ -190,6 +190,9 @@ let
           weight: 35
           api_key: strata
           temperature: 0.1
+          reasoning_effort: low            # fast-executor tier; Strata defaults to high
+          reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 300
           stream_timeout: 180
@@ -219,6 +222,12 @@ let
 
       # Warrant Officer (OR-8) — Qwen3.6-35B-A3B on Hetzner, with Strata
       # (swift-1.5) as the fallback.
+      # reasoning_effort: low on the Strata row only: it fires when the free
+      # cloud tier is exhausted or absent, where a shorter think beats ~4.9
+      # GPQA points (Swift card: xhigh 89.60, low 84.75, ~3x fewer thinking
+      # tokens). Order 1 keeps the provider default - Hetzner exposes no
+      # effort control. Policy: docs/ai-ranks.md, "Reasoning effort and
+      # thinking budget".
       - model_name: "warrant-officer"
         litellm_params:
           model: openai/Qwen/Qwen3.6-35B-A3B-FP8
@@ -240,6 +249,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # local Strata
           weight: 35
           api_key: strata
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -274,6 +286,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # local Strata
           weight: 35
           api_key: strata
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -287,6 +302,9 @@ let
           output_cost_per_token: 0
 
       # Second Lieutenant (OF-1a)
+      # The Strata fallback is the 177B Flash-Next derivative, not a 27B (Swift
+      # 1.5 ships as two models, and only Flash-Next is deployed here). It runs
+      # reasoning_effort: low - fallback tier, same trade as warrant-officer.
       - model_name: "second-lieutenant"
         litellm_params:
           model: openai/Qwen3.8-27B
@@ -308,6 +326,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # local Strata
           weight: 35
           api_key: strata
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -908,6 +929,11 @@ let
       max_fallbacks: 2
 
     litellm_settings:
+      # drop_params: true also drops parameters LiteLLM does not believe the
+      # model supports. `reasoning_effort` is gated per model, and for an id it
+      # does not know (`swift-1.5-iq3_xxs`) it is silently removed. Every local
+      # row that pins reasoning_effort also lists it in allowed_openai_params;
+      # without that the pin is a no-op. Verified on LiteLLM 1.86.0.
       drop_params: true
       request_timeout: 600
 

@@ -40,7 +40,7 @@ Research date: 2026-11-21. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-
 
 | NATO | English | Model | Source | Purpose |
 |---|---|---|---|---|
-| OF-1a | **Second Lieutenant** | `Qwen3.8-27B` (primary) · `swift-1.5-iq3_xxs` (fallback) | Hetzner Inference (free cloud) + Strata (local) | The 27B base model of Swift 1.5 (same architecture, minus post-training). Cleaner output, ~28 tok/s. Falls back to the resident Strata model when the free cloud is absent. |
+| OF-1a | **Second Lieutenant** | `Qwen3.8-27B` (primary) · `swift-1.5-iq3_xxs` (fallback) | Hetzner Inference (free cloud) + Strata (local) | `Qwen3.8-27B` is the dense 27B at ~28 tok/s; cleaner output than the abliterated siblings. Falls back to the resident Strata model when the free cloud is absent. **The fallback is not a 27B:** Swift 1.5 ships twice — `Swift-1.5-Qwen3.8-27B` and `Swift1.5-Qwen3.8-Flash-Next` — and only the second is deployed (177B params, IQ3_XXS, 75.97 GB). This rank therefore runs a larger model on its fallback than on its primary, which is why the fallback row is not the place to buy depth: it runs at `reasoning_effort: low`. |
 | OF-1b | **Lieutenant** | `swift-1.5-iq3_xxs` | Strata (local) | **Default model.** Deep reasoning, 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 384K the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Natively multimodal model; the vision slot is the sibling rank `lieutenant-v` (same model). |
 | OF-2 | **Captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `captain-v`. $0.15/$0.60 off-peak. |
 
@@ -121,9 +121,91 @@ Four ids over two serving deployments, all `max_model_len` 262144, all accepting
 
 | Model | Rank | Purpose |
 |---|---|---|
-| `swift-1.5-iq3_xxs` (Swift 1.5, via Strata on server-nike) | Sergeant (OR-4) primary, Second Lieutenant (OF-1a) fallback, Warrant Officer (OR-8) fallback | The single resident local model on server-nike; the `-v` slots use it too. One model serves every local tier because the host cannot hold two at once, and a swap costs a load plus decode rate. |
-| `swift-1.5-iq3_xxs` (Swift 1.5, via Strata on laptop-p16) | Lieutenant (OF-1b) | The default model; the `-v` slot uses it too. |
+| `swift-1.5-iq3_xxs` (Swift 1.5 Flash-Next, IQ3_XXS, via Strata on **server-nike**) | Sergeant (OR-4) order 1, Lieutenant (OF-1b) order 1, Lieutenant-v order 1, Warrant Officer (OR-8) order 2, Warrant Officer-v order 2, Second Lieutenant (OF-1a) order 2 | One of two Strata instances. **Every** local rank carries a deployment on **both** hosts, weighted 65/35 (this host 65), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. One model serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
+| `swift-1.5-iq3_xxs` (the same file, via Strata on **laptop-p16**) | the same six rows at the same orders, weight 35 | The same logical engine's second half; the `-v` slots use it too. |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | Sergeant (OR-4) fallback | Answers only when the Strata engine is absent; it costs a model load. |
+
+**Quant tier is the same on both hosts on purpose.** Each Strata run serves
+`Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS` (39.97 GiB expert arena; KLD 0.240139
+against Swift BF16). `server-nike` has the IQ3_S shards staged
+(46.84 GiB arena; KLD 0.144674, 39.75% lower) but does **not** serve them: a
+per-host fidelity tier would put two different quantizations behind one proxy
+model id, and the measured difference does not survive at task level — the
+GSQ-RCO card reports ~100% BF16 recovery at both tiers, and its own task
+averages do not order monotonically with KLD. One model identity is worth more
+than 39.75% of a divergence no benchmark resolves. If it is ever switched:
+`vm.nr_hugepages` rises to 25600 (50 GiB) on that host first.
+
+## Reasoning effort and thinking budget (Strata)
+
+Strata accepts `reasoning_effort` on `POST /v1/chat/completions` with
+`none`, `low`, `medium`, `high`. **Its default is `high`**, and `xhigh` — the
+level the Qwen and Swift cards benchmark — is not in Strata's set. The proxy
+pins the level **per rank**, because the rank is the unit that declares what
+kind of work it does; the host and the agent are not.
+
+| Rank | Level | Why |
+|---|---|---|
+| Sergeant (OR-4) | `low` | Fast executor: subagents, file edits, one-shot gates. Speed is the rank's contract. |
+| Warrant Officer (OR-8) and `-v` | `low` **on the Strata rows only** | Those rows fire when the free cloud tier is exhausted or absent. At that point a shorter think beats 4.9 GPQA points. Order 1 (Hetzner) keeps the provider default. |
+| Second Lieutenant (OF-1a) | `low` **on the Strata rows only** | Fallback for a cloud primary. Same reasoning as the Warrant Officer. |
+| Lieutenant (OF-1b) and `-v` | **default `high` — no override** | The default model and the deep-reasoning rank. It carries most traffic, and the 4.9 points land here. |
+
+The dial, measured on the Swift 1.5 card (GPQA-D / mean thinking tokens):
+`xhigh` 89.60 / 7,823 · `low` 84.75 / 2,645. About 3× fewer thinking tokens for
+about 4.9 points. **`low` dominates `medium`** for this model (84.75 @ 2,645
+against 83.74 @ 2,483), so `medium` is never the right choice here.
+
+The 3× is an **upper bound**: Strata's top level is `high` and the card's
+`xhigh` row is unreachable, so the real `high`→`low` saving is unmeasured.
+Measure it per host with one request: Strata streams `delta.reasoning_content`,
+so the thinking-token count moves visibly. If it does not move, the allowlist is
+missing (see the `drop_params` trap below), not the level.
+
+Sergeant also pins `temperature: 0.1` for deterministic execution. The Swift
+card's thinking recipe is `temperature 1.0`, so this is a deliberate deviation,
+not the card's value — changing sampling is a separate experiment from changing
+effort, and it is not bundled here.
+
+Two constraints on the **hard ceiling** (`reasoning_budget_tokens`; Strata reads
+it from the request body and the request value wins over the config default —
+`serve/server.py: "the request's own reasoning_budget_tokens wins"`; a
+non-integer raises). It is **enforced**: when thinking reaches the cap the
+server closes it with a short wrap-up line, and that counts towards output
+tokens.
+
+| Rank | Ceiling | Why |
+|---|---|---|
+| Sergeant (OR-4) | **4,096** | Swift's mean at `low` is 2,645, so this is 1.55× the mean: it catches runaways, not normal work |
+| Warrant Officer (OR-8), `-v` | **8,192** | workhorse fallback, 3.1× the `low` mean |
+| Second Lieutenant (OF-1a) | **8,192** | same trade as the Warrant Officer |
+| Lieutenant (OF-1b), `-v` | **none** | the deep rank must not be truncated; a caller can still send its own |
+
+1. It is **per request, not per task** — a 20-turn session can spend 20× the
+   ceiling. It bounds per-turn latency, not task cost.
+2. **`drop_params: true` silently eats the field.** LiteLLM gates
+   `reasoning_effort` per model; for an id it does not know
+   (`swift-1.5-iq3_xxs`) it removes the parameter with no error and no warning.
+   Every local row therefore lists
+   `allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]`.
+   Without that allowlist both the level and the budget are dropped: the config
+   looks right and does nothing. Verified against the pinned LiteLLM 1.86.0 —
+   `get_optional_params` returns
+   `{'temperature': 0.1, 'stream': False, 'extra_body': {}}` without it, and
+   `{'reasoning_effort': 'low', 'extra_body': {'reasoning_budget_tokens': 4096}}`
+   with it.
+
+**Do not set effort per agent on top of a rank.** Agents routed through
+`proxy/*` inherit the rank's level; a second `reasoningEffort` in the agent
+frontmatter (the pattern `router-escalation` uses on a direct provider) would
+create two authorities for one value with unverified precedence. A tier that
+needs `none` — `memory-classifier` is the candidate — gets its own rank instead.
+
+**Cache cost of changing effort.** The effort instruction renders at the top of
+the first system turn, so a changed level re-reads the prompt from token 3–9
+onwards (Strata issue #458). Static per-rank effort never triggers this. Enable
+`"effort_position": "end"` (engine 0.1.39+) only if a client switches effort
+inside a session.
 ## Proxy names (LiteLLM model names)
 
 ### Rank names (one name per rank; deployments ordered subscription → pay-per-token → free cloud → local)

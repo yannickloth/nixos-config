@@ -116,26 +116,32 @@ with lib;
   # covered (all-or-nothing, else it falls back to 4 KiB pages).
   #
   # Size the pool for the LARGEST arena this host serves, not for the smallest.
-  # The engine logs from server-nike (2026-11-29) give the two sizes both hosts
-  # ask for:
+  # The engine logs from server-nike (2026-11-29) give the two sizes:
   #   iq3_xxs  39.97 GiB = 20465 pages  (7 run logs, 128k and 256k contexts)
   #   iq3_s    46.84 GiB = 23983 pages  (Swift 1.5 and Qwen3.8-Flash-Next logs)
-  # 22528 pages (44 GiB) covered iq3_xxs with 2063 pages to spare, and is 1455
-  # pages (2.84 GiB) short of iq3_s: on that pool an IQ3_S run reads its experts
-  # from the file instead of the arena (3.6 tok/s measured, against 67-70 tok/s
-  # for IQ3_XXS). 24576 * 2 MiB = 48 GiB covers the iq3_s arena and leaves 593
-  # pages (1.16 GiB) of headroom; server-nike sets the same pool.
+  # This host serves ONLY swift-1.5-iq3_xxs: the run config in
+  # users/nicky/nicky-hm.nix points at the IQ3_XXS shard on every host. 22528
+  # pages (44 GiB) therefore covers its 39.97 GiB arena with 4.03 GiB to spare.
+  # It is 1455 pages (2.84 GiB) short of iq3_s ON PURPOSE: an IQ3_S run here
+  # would read its experts from the file instead of the arena (3.6 tok/s
+  # measured, against 67-70 tok/s for IQ3_XXS), and this host runs with ~3 GiB
+  # of RAM free and ~55 GiB of swap in use. The 48 GiB pool it carried before
+  # was sized for a tier it does not serve; the 4 GiB it returned here matters
+  # more than headroom for a tier that lives on server-nike.
+  # server-nike keeps 24576 (48 GiB) because that host is the IQ3_S candidate
+  # (the shards are already staged there). Moving THIS host to IQ3_S means
+  # 25600 pages (50 GiB) AND proving the RAM first.
   # vm.nr_overcommit_hugepages stays 0: the arena must be fully covered at mmap
   # time. Only reserve it when nicky's home-manager profile actually enables
   # Strata on this host; a fixed pool is parked RAM that normal allocations
-  # cannot use. 48 GiB covers ONE engine: a second concurrent engine needs its
+  # cannot use. 44 GiB covers ONE engine: a second concurrent engine needs its
   # own ~40 GiB arena.
   boot.kernel.sysctl."vm.nr_hugepages" = lib.mkIf (config.home-manager.users.nicky.strata.enable
     or false
-  ) 24576;
+  ) 22528;
 
   # While the Strata engine loads, it faults in ~24 GiB of model file pages
-  # and locks them (mlock), while the desktop and the 48 GiB parked hugepage
+  # and locks them (mlock), while the desktop and the 44 GiB parked hugepage
   # pool share the rest of the 125 GiB. A high swappiness (CachyOS runs 100-150)
   # spends the load time compressing anonymous pages into zram instead of
   # dropping file cache, which is what the 14-minute cold load on the live

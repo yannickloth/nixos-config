@@ -263,13 +263,28 @@ let
       # Sergeant (OR-4) — fast executor. Local first: the Strata instance pair
       # at order 1 (shuffle server-nike + laptop-p16), Unsloth Studio fallback
       # only when Strata is absent (order 2, costs a model load).
+      #
+      # reasoning_effort: low — the fast-executor tier buys speed with a small
+      # accuracy loss on purpose. Strata accepts none|low|medium|high and
+      # defaults to `high`, so without this the rank thinks at the same depth as
+      # the default model. The Swift 1.5 card measures the dial (GPQA-D, mean
+      # thinking tokens): xhigh 89.60/7,823, low 84.75/2,645, i.e. ~3x fewer
+      # thinking tokens for ~4.9 points. Its `xhigh` row is not reachable here
+      # because Strata's top level is `high`, so the real high->low saving is
+      # unmeasured and 3x is only an upper bound.
+      #
+      # Do not set this on lieutenant: the same 4.9 points land on the default
+      # rank, and the measured 3x is not worth the answer quality there.
       - model_name: "sergeant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
-          temperature: 0.1        # deterministic execution
+          temperature: 0.1        # determinism; the card's thinking recipe is 1.0
+          reasoning_effort: low            # fast-executor tier; Strata defaults to high
+          reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 300
           stream_timeout: 180      # first-token budget covers the lazy load
@@ -286,7 +301,10 @@ let
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
           api_key: strata            # both engines accept the strata key
-          temperature: 0.1        # deterministic execution
+          temperature: 0.1        # determinism; the card's thinking recipe is 1.0
+          reasoning_effort: low            # same tier, same dial (see the rank comment)
+          reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 300
           stream_timeout: 180
@@ -323,6 +341,17 @@ let
       # order 2 = swift-1.5 (shuffle picks between server-nike and laptop-p16).
       # The two orders serve different models; the rank is the workhorse slot,
       # not a single-model pair.
+      #
+      # reasoning_effort: low on the two Strata rows ONLY. Those rows fire when
+      # the free cloud tier is exhausted or absent; at that moment a shorter
+      # think beats 4.9 GPQA points (Swift card: xhigh 89.60, low 84.75, with
+      # ~3x fewer thinking tokens). Strata's default is `high` and its set has
+      # no `xhigh`, so the real high->low saving is unmeasured - 3x is an upper
+      # bound. Order 1 keeps the provider default because Hetzner exposes no
+      # effort control. `medium` is never right here: low beats it on both
+      # score and tokens (84.75 @ 2,645 vs 83.74 @ 2,483).
+      # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
+      # thinking budget".
       - model_name: "warrant-officer"
         litellm_params:
           model: openai/Qwen/Qwen3.6-35B-A3B-FP8
@@ -344,6 +373,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -364,6 +396,9 @@ let
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
           api_key: strata            # both engines accept the strata key
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -401,6 +436,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -420,6 +458,9 @@ let
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
           api_key: strata            # both engines accept the strata key
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -432,13 +473,20 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Second Lieutenant (OF-1a) — Qwen3.8-27B (Swift 1.5's base), free cloud,
-      # with swift-1.5 as fallback.
+      # Second Lieutenant (OF-1a) — Qwen3.8-27B (dense), free cloud, with
+      # swift-1.5 as fallback. The fallback is NOT the 27B: Swift 1.5 ships as
+      # two models (Swift-1.5-Qwen3.8-27B and Swift1.5-Qwen3.8-Flash-Next) and
+      # only the Flash-Next derivative is deployed here (177B, IQ3_XXS,
+      # 75.97 GB). This rank therefore runs a larger model on its fallback than
+      # on its primary.
       # order 1 = Hetzner free cloud (256K ctx)
       # order 2 = swift-1.5 (shuffle picks between server-nike and laptop-p16)
       #           — the same model as sergeant's local pool, so the fallback
       #           needs no model load. Both orders hold the same window, so
       #           the context check never picks one.
+      # reasoning_effort: low on the Strata rows: fallback tier, same trade as
+      # warrant-officer (docs/ai-ranks.md, "Reasoning effort and thinking
+      # budget").
       - model_name: "second-lieutenant"
         litellm_params:
           model: openai/Qwen3.8-27B
@@ -460,6 +508,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -478,6 +529,9 @@ let
           api_base: http://laptop-p16:8080/v1  # laptop-p16
           weight: 35
           api_key: strata            # both engines accept the strata key
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -1309,6 +1363,19 @@ let
     litellm_settings:
       # Local GGUF backends reject parameters they don't know; drop them
       # instead of failing the request.
+      #
+      # TRAP: drop_params also drops parameters this LiteLLM does not believe
+      # the model supports. `reasoning_effort` is gated per model, and for an
+      # id LiteLLM does not know (`swift-1.5-iq3_xxs`, any custom `openai/`
+      # model) it is silently removed - no error, no warning, no effect. Every
+      # local row that pins reasoning_effort therefore also lists it in
+      # allowed_openai_params, which is the documented escape hatch
+      # (litellm/utils.py: `allowed_openai_params` is popped from the passed
+      # params before the support check). Verified against the pinned LiteLLM
+      # 1.86.0: without the allowlist get_optional_params returns
+      # {'temperature': 0.1, 'stream': False, 'extra_body': {}} - the effort is
+      # gone; with it, {'reasoning_effort': 'low', 'extra_body':
+      # {'reasoning_budget_tokens': 4096}} survives.
       drop_params: true
       # Proxy-wide default for deployments without their own timeout.
       request_timeout: 600

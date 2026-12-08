@@ -255,13 +255,17 @@ with lib;
   # asserted here: the iq3_s logs also show the arena waiting 20 s for another
   # engine to exit, so free RAM at load time matters as well.
   # 24576 * 2 MiB = 48 GiB covers the iq3_s arena and leaves 593 pages (1.16 GiB)
-  # of headroom. vm.nr_overcommit_hugepages stays 0: the arena must be fully
-  # covered at mmap time.
+  # of headroom. This host keeps 48 GiB although it currently serves IQ3_XXS
+  # (40 GiB arena), because the IQ3_S shards are already staged here and this
+  # host has the RAM for the switch: 94 GiB total, 44 GiB left after the pool.
+  # laptop-p16 runs 22528 (44 GiB) instead - it serves IQ3_XXS only, and its
+  # RAM is the scarce resource there (see hosts/laptop-p16/laptop-p16.nix).
+  # vm.nr_overcommit_hugepages stays 0: the arena must be fully covered at
+  # mmap time.
   #
   # Only reserve it while nicky's home-manager profile enables Strata here; a
   # fixed pool is parked RAM that normal allocations cannot use, and Unsloth
-  # Studio runs beside Strata on this host. laptop-p16 sets the same pool in its
-  # own host file.
+  # Studio runs beside Strata on this host.
   boot.kernel.sysctl."vm.nr_hugepages" = lib.mkIf (config.home-manager.users.nicky.strata.enable
     or false
   ) 24576;
