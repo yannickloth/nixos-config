@@ -193,10 +193,16 @@ in
   # nouveau + mesa NVK gives display, Vulkan, and 3D acceleration here.
   hardware.graphics.enable = true;
 
-  # Pin the compositor to the iGPU (the scanout GPU — monitor is on
-  # HDMI-A-1 of card1 = 8086:0412). This leaves the GT 730 (card0) for
-  # PRIME render-offload: Mesa's DRI_PRIME defaults to the iGPU, so
-  # DRI_PRIME=1 selects the GT 730 for OpenGL *and* Vulkan (docs.mesa3d.org).
+  # Pin the compositor to the iGPU (card1 = 8086:0412). Where the monitors
+  # actually are: the Samsung LU28R55 is on the GT 730's DisplayPort (card0,
+  # DP-1) and the AOC Q27G4ZR on the iGPU's HDMI-A-2 (card1). Only
+  # kwin_wayland reads this variable and the sessions below are forced to
+  # X11, so it is inert today; a Wayland session started with it would drive
+  # card1 and leave the Samsung (card0) unmanaged — nouveau on Kepler has no
+  # atomic mode setting, which is why Wayland is off on this host at all.
+  # It leaves the GT 730 (card0) for PRIME render-offload: Mesa's DRI_PRIME
+  # defaults to the iGPU, so DRI_PRIME=1 selects the GT 730 for OpenGL *and*
+  # Vulkan (docs.mesa3d.org).
   environment.sessionVariables.KWIN_DRM_DEVICES = "/dev/dri/card1";
 
   # Set the Steam package to use a Mesa-based PRIME config: every game
@@ -221,8 +227,8 @@ in
   # kwin_wayland cannot drive this GPU correctly: on nouveau/Kepler it logs
   #   kwin_wayland_drm: drmSetClientCap for Atomic Mode Setting failed.
   #   Using legacy mode on GPU "/dev/dri/card0"
-  # and renders the greeter as large green bands. The text console and the
-  # DRM/KMS framebuffer (fb0 at 2560x1440) are fine, so this is purely the
+  # and renders the greeter as large green bands. The text console (kmscon on
+  # card0, driving the Samsung at 3840x2160@60) is fine, so this is purely the
   # Wayland compositor path.
   # plasma6.nix forces sddm.wayland.enable = true and family-host's
   # xserver.nix sets defaultSession = "plasma" (the Wayland session), so both
@@ -231,16 +237,24 @@ in
   services.displayManager.sddm.wayland.enable = lib.mkForce false;
   services.displayManager.defaultSession = lib.mkForce "plasmax11";
 
-  # The SDDM greeter starts at the EDID-preferred 2560x1440@60, which flickers
-  # on nouveau/Kepler; 120 Hz is stable. Force it in the greeter's X setup
-  # (SDDM runs setupCommands just after the X server starts). Try both DP ports
-  # so a cable move between them keeps working; the unused-port call errors and
-  # is ignored. The Plasma session is separate: set 120 Hz once in
-  # System Settings → Display and KScreen remembers it per user.
-  services.xserver.displayManager.setupCommands = ''
-    ${pkgs.xrandr}/bin/xrandr --output DP-1 --mode 2560x1440 --rate 120 2>/dev/null || true
-    ${pkgs.xrandr}/bin/xrandr --output DP-2 --mode 2560x1440 --rate 120 2>/dev/null || true
-  '';
+  # Display modes are left to EDID negotiation: no setupCommands override.
+  # The Samsung LU28R55 on DP-1 advertises 3840x2160@60 as its preferred mode
+  # and the modesetting driver selects it ("Output DP-1 using initial mode
+  # 3840x2160"), so the greeter and the session inherit the panel's native
+  # mode, and a different monitor negotiates its own.
+  #
+  # What was here before, and why it is gone: the greeter's X setup forced
+  # `xrandr --output DP-1 --mode 2560x1440 --rate 120`, written when the AOC
+  # (2560x1440) hung off this port and flickered at 60 Hz. Two things made it
+  # wrong for the Samsung. First, it is no longer this port's monitor: the AOC
+  # moved to the iGPU's HDMI-A-2. Second, the `--rate 120` did not fail as the
+  # trailing `|| true` assumed — xrandr resolves a named mode first and then
+  # picks the *nearest* refresh rate (find_mode_for_output in xrandr.c), so
+  # with no 120 Hz mode on the Samsung it silently applied 2560x1440@60 and
+  # left the greeter at 2/3 of the panel, dimmed behind the monitor's "best
+  # mode is 4K 60 Hz" notice. Forcing a mode here can only under-drive the
+  # panel; if a specific refresh is ever needed again, put it in the per-user
+  # KScreen config instead (System Settings → Display), which survives this.
 
   # --- Fan control ---
   # The stock Intel cooler on the i7-4771 is the loudest part of the box.
