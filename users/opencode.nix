@@ -1059,11 +1059,28 @@ in
       # Activation scripts run in a restricted environment; make sure PATH has
       # the tools this script needs.
       export PATH="${pkgs.coreutils}/bin:${pkgs.bun}/bin:$PATH"
+      # One registry lookup for both roots: they install the same package.
+      latest="$(${pkgs.curl}/bin/curl -fsS --max-time 10 https://registry.npmjs.org/@opencode/ai/latest 2>/dev/null | ${pkgs.jq}/bin/jq -r .version 2>/dev/null || true)"
       for dir in "${config.home.homeDirectory}/.node_modules" "${config.home.homeDirectory}/@opencode"; do
         ${pkgs.coreutils}/bin/mkdir -p "$dir"
         # --cwd must come after the subcommand: "bun --cwd <dir> install"
         # misparses "install" as a script name (bun 1.3).
-        ${pkgs.bun}/bin/bun install --cwd "$dir" @opencode/ai 2>&1 || true
+        #
+        # Install only when the registry's `latest` differs from what is on
+        # disk. Running bun unconditionally re-resolved the dependency on every
+        # activation, which cost a registry round trip each time — observed on
+        # desktop-leto at 14:30 on 2026-12-08 holding two ESTAB connections to
+        # 104.16.x.x:443 for over two minutes, blocking the whole
+        # home-manager-nicky unit and with it the switch. The `|| true` there
+        # swallowed failures but not a hang, and the installed version could
+        # drift between activations of one flake revision.
+        # Both the lookup and the install are bounded, and a failed lookup
+        # leaves the installed copy alone, so an offline switch still works.
+        installed="$(${pkgs.jq}/bin/jq -r .version "$dir/node_modules/@opencode/ai/package.json" 2>/dev/null || true)"
+        if [ -n "$latest" ] && [ "$latest" != "$installed" ]; then
+          ${pkgs.coreutils}/bin/echo "opencode/ai: $installed -> $latest"
+          ${pkgs.coreutils}/bin/timeout 180 ${pkgs.bun}/bin/bun install --cwd "$dir" @opencode/ai 2>&1 || true
+        fi
       done
     '';
 
