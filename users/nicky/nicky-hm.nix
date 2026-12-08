@@ -571,6 +571,7 @@ in
     tree # Command to produce a depth indented directory listing
     typst # New markup-based typesetting system that is powerful and easy to learn
     jetbrains-toolbox # JetBrains IDEs (IntelliJ, PyCharm, ...) via Toolbox
+    netbeans # Apache NetBeans IDE (Java, PHP, C/C++); latest from unstable (overlays/ai-unstable.nix)
     typstyle # Format your typst source code
     yq
     yed

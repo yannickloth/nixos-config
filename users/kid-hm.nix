@@ -44,6 +44,11 @@ in
   # Only applies where the AI overlay is present (see hasAIPkgs).
   opencode.enable = lib.mkIf hasAIPkgs true;
 
+  # No jetbrains-toolbox here: the kids are too young for the IDEs it
+  # manages (asked 2026-12-08). That also removes the last reference to
+  # the stable channel's toolbox build, whose 3.1.0.62320 tarball host
+  # 404s (the URL fix is in unstable only) — the kids' standalone
+  # generation would have failed to fetch it.
   home.packages =
     with pkgs;
     [
@@ -51,7 +56,6 @@ in
       extremetuxracer # high-speed arctic penguin racing game
       gcompris # educational game suite for young children
       google-chrome # web browser
-      jetbrains-toolbox # JetBrains IDEs (IntelliJ, PyCharm, ...) via Toolbox
       kdePackages.dolphin # native file manager (ACL access to /filedrop; see users/filedrop.nix)
       kdePackages.ktuberling # fun "potato head" constructor game for young kids
       keepassxc # password manager

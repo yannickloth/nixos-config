@@ -7,7 +7,8 @@
 #
 # Example: the opencode / pi-coding-agent / jetbrains-toolbox / vscode you get
 # on a stable channel lag unstable by weeks-to-months. These move fast because
-# of built-in AI features, so they are pulled from nixos-unstable. hermes-agent,
+# of built-in AI features, so they are pulled from nixos-unstable; netbeans is
+# here for the same version-lead reason (an IDE, no AI angle). hermes-agent,
 # magpie and deepseek-harness are not in nixpkgs at all and are packaged in-tree
 # (packages/hermes-agent, packages/magpie, packages/deepseek-harness).
 { unstablePkgs
@@ -106,5 +107,11 @@ _final: _prev: {
   # stale tarball host and the stale version. Upstream's package.nix itself
   # runs the binary with --update-failed and carries the same src tarball.
   inherit (unstablePkgs) jetbrains-toolbox;
+  # NetBeans (apache/netbeans): the IDE stable lags (30 at the 26.05 pin)
+  # while unstable carries the current release (32 at the 2026-12-01 pin)
+  # — the same version-lead reason jetbrains-toolbox is here. Installed
+  # for nicky only (users/nicky/nicky-hm.nix); presence in this overlay
+  # installs nothing by itself.
+  inherit (unstablePkgs) netbeans;
   inherit (unstablePkgs) vscode;
 }
