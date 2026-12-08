@@ -223,11 +223,11 @@ let
       # Warrant Officer (OR-8) — Qwen3.6-35B-A3B on Hetzner, with Strata
       # (swift-1.5) as the fallback.
       # reasoning_effort: low on the Strata row only: it fires when the free
-      # cloud tier is exhausted or absent, where a shorter think beats ~4.9
-      # GPQA points (Swift card: xhigh 89.60, low 84.75, ~3x fewer thinking
-      # tokens). Order 1 keeps the provider default - Hetzner exposes no
-      # effort control. Policy: docs/ai-ranks.md, "Reasoning effort and
-      # thinking budget".
+      # cloud tier is exhausted or absent, where a shorter think beats 4.85
+      # GPQA points (Swift card: xhigh 89.60, low 84.75, a measured 2.96x fewer
+      # thinking tokens; Strata's `high` IS `xhigh`, the template default).
+      # Order 1 keeps the provider default - Hetzner exposes no effort control.
+      # Policy: docs/ai-ranks.md, "Reasoning effort and thinking budget".
       - model_name: "warrant-officer"
         litellm_params:
           model: openai/Qwen/Qwen3.6-35B-A3B-FP8
@@ -933,7 +933,9 @@ let
       # model supports. `reasoning_effort` is gated per model, and for an id it
       # does not know (`swift-1.5-iq3_xxs`) it is silently removed. Every local
       # row that pins reasoning_effort also lists it in allowed_openai_params;
-      # without that the pin is a no-op. Verified on LiteLLM 1.86.0.
+      # without that the pin is a no-op. Only the LEVEL needs it:
+      # reasoning_budget_tokens is not an OpenAI param, so LiteLLM puts it in
+      # extra_body and it survives either way. Verified on LiteLLM 1.86.0.
       drop_params: true
       request_timeout: 600
 

@@ -265,13 +265,13 @@ let
       # only when Strata is absent (order 2, costs a model load).
       #
       # reasoning_effort: low — the fast-executor tier buys speed with a small
-      # accuracy loss on purpose. Strata accepts none|low|medium|high and
-      # defaults to `high`, so without this the rank thinks at the same depth as
-      # the default model. The Swift 1.5 card measures the dial (GPQA-D, mean
-      # thinking tokens): xhigh 89.60/7,823, low 84.75/2,645, i.e. ~3x fewer
-      # thinking tokens for ~4.9 points. Its `xhigh` row is not reachable here
-      # because Strata's top level is `high`, so the real high->low saving is
-      # unmeasured and 3x is only an upper bound.
+      # accuracy loss on purpose. Strata maps high->xhigh and the template's
+      # default is xhigh (serve/frontend.py:199-202), so an unpinned rank thinks
+      # at the deepest level; `low` is the real step down from there. The Swift
+      # 1.5 card measures the dial (GPQA-D / mean thinking tokens): xhigh
+      # 89.60/7,823 against low 84.75/2,645 - a 2.96x reduction for 4.85 points.
+      # `low` is chosen over `medium` for quality, not speed: low is 1.01 points
+      # higher at 162 more tokens (2,645 vs 2,483).
       #
       # Do not set this on lieutenant: the same 4.9 points land on the default
       # rank, and the measured 3x is not worth the answer quality there.
@@ -344,12 +344,12 @@ let
       #
       # reasoning_effort: low on the two Strata rows ONLY. Those rows fire when
       # the free cloud tier is exhausted or absent; at that moment a shorter
-      # think beats 4.9 GPQA points (Swift card: xhigh 89.60, low 84.75, with
-      # ~3x fewer thinking tokens). Strata's default is `high` and its set has
-      # no `xhigh`, so the real high->low saving is unmeasured - 3x is an upper
-      # bound. Order 1 keeps the provider default because Hetzner exposes no
-      # effort control. `medium` is never right here: low beats it on both
-      # score and tokens (84.75 @ 2,645 vs 83.74 @ 2,483).
+      # think beats 4.85 GPQA points (Swift card: xhigh 89.60, low 84.75, a
+      # measured 2.96x fewer thinking tokens - Strata's `high` IS `xhigh` and the
+      # template default is `xhigh`, so the card's xhigh row is the baseline).
+      # Order 1 keeps the provider default because Hetzner exposes no
+      # effort control. `low` is chosen over `medium` for quality: it is 1.01
+      # points higher at 162 more tokens (2,645 vs 2,483).
       # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
       # thinking budget".
       - model_name: "warrant-officer"
@@ -1371,7 +1371,12 @@ let
       # local row that pins reasoning_effort therefore also lists it in
       # allowed_openai_params, which is the documented escape hatch
       # (litellm/utils.py: `allowed_openai_params` is popped from the passed
-      # params before the support check). Verified against the pinned LiteLLM
+      # params before the support check). Only the LEVEL needs it:
+      # reasoning_budget_tokens is not an OpenAI parameter, so LiteLLM routes it
+      # into extra_body via add_provider_specific_params_to_optional_params
+      # (utils.py:4816-4846) and it survives with no allowlist entry; listing it
+      # anyway is harmless and keeps each row self-describing.
+      # Verified against the pinned LiteLLM
       # 1.86.0: without the allowlist get_optional_params returns
       # {'temperature': 0.1, 'stream': False, 'extra_body': {}} - the effort is
       # gone; with it, {'reasoning_effort': 'low', 'extra_body':

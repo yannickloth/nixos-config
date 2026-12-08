@@ -246,6 +246,24 @@ their ids can carry images too; the rank names stay the recommended path.
   the free cloud; it only separates the smaller paid rows (200K `glm-5-turbo`,
   262K `k3-256k`) from the 1M rows. Above 262144 tokens nothing in the free
   stack can hold the prompt.
+- **Reasoning effort and thinking budget are rank properties.** The Strata
+  rows carry `reasoning_effort` and a `reasoning_budget_tokens` ceiling per
+  rank; the policy, the measured dial and the `drop_params` trap live in
+  `docs/ai-ranks.md`, "Reasoning effort and thinking budget". Three facts a
+  maintainer needs here:
+  - `drop_params: true` removes any parameter LiteLLM does not associate with
+    the model. For an unknown id such as `swift-1.5-iq3_xxs` that silently
+    kills `reasoning_effort`; the escape hatch is `allowed_openai_params`, and
+    every local row that pins a level lists it. `reasoning_budget_tokens` needs
+    no allowlist: it is not an OpenAI parameter, so it rides `extra_body`.
+  - Strata maps `high` to `xhigh`, and the model template defaults to `xhigh`
+    (`serve/frontend.py:199-202`), so an unpinned local deployment already
+    thinks at the deepest level. The level is a **default**; the budget is a
+    **ceiling**.
+  - The caller's parameters win over the deployment's (`litellm/router.py`:
+    `{**litellm_params, …, **kwargs}`), so a client can override a rank's level
+    while the row's budget still applies.
+
 - **Vision lives on `-v` ranks**: the ladder ranks whose deployments see images
   get a `-v` sibling serving the same deployment list (`warrant-officer-v`,
   `lieutenant-v` — both verified by pixel-color tests; `second-lieutenant`'s

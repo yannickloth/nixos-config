@@ -57,7 +57,7 @@ Research date: 2026-11-21. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-
 
 | NATO | English | Model | Source | Purpose |
 |---|---|---|---|---|
-| OF-6 | **Brigadier General** | `k3.1-pro` | Kimi (Allegretto) | The strongest model in the stack: 3T-class flagship, 1M context (Allegretto's 1M tier), **thinking-only** — requests with thinking disabled are rejected; the proxy pins `reasoning_effort: high`. Vision slot: `brigadier-general-v` (model table: image+video; live pixel test 2026-11-17 answered correctly — see Vision verification). |
+| OF-6 | **Brigadier General** | `k3.1-pro` | Kimi (Allegretto) | The strongest model in the stack: 3T-class flagship, 1M context (Allegretto's 1M tier), **thinking-only** — requests with thinking disabled are rejected; the proxy carries `reasoning_effort: high`, though that pin is currently dropped before it leaves the proxy — see "Reasoning effort and thinking budget". Vision slot: `brigadier-general-v` (model table: image+video; live pixel test 2026-11-17 answered correctly — see Vision verification). |
 | OF-6 | **Brigadier General** (vision) | `k3.1-pro` | Kimi | The `-v` sibling of Brigadier General. |
 | OF-7 | **Major General** | | | Reserved: paid model promoted to standing use. |
 | OF-8 | **Lieutenant General** | | | Reserved: paid model promoted to standing use. |
@@ -121,7 +121,7 @@ Four ids over two serving deployments, all `max_model_len` 262144, all accepting
 
 | Model | Rank | Purpose |
 |---|---|---|
-| `swift-1.5-iq3_xxs` (Swift 1.5 Flash-Next, IQ3_XXS, via Strata on **server-nike**) | Sergeant (OR-4) order 1, Lieutenant (OF-1b) order 1, Lieutenant-v order 1, Warrant Officer (OR-8) order 2, Warrant Officer-v order 2, Second Lieutenant (OF-1a) order 2 | One of two Strata instances. **Every** local rank carries a deployment on **both** hosts, weighted 65/35 (this host 65), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. One model serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
+| `swift-1.5-iq3_xxs` (Swift 1.5 Flash-Next, IQ3_XXS, via Strata on **server-nike**) | Sergeant (OR-4) order 1, Lieutenant (OF-1b) order 1, Lieutenant-v order 1, Warrant Officer (OR-8) order 2, Warrant Officer-v order 2, Second Lieutenant (OF-1a) order 2 | One of two Strata instances. In the NixOS proxy (server-nike) **every** local rank carries a deployment on **both** hosts, weighted 65/35 (this host 65), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
 | `swift-1.5-iq3_xxs` (the same file, via Strata on **laptop-p16**) | the same six rows at the same orders, weight 35 | The same logical engine's second half; the `-v` slots use it too. |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | Sergeant (OR-4) fallback | Answers only when the Strata engine is absent; it costs a model load. |
 
@@ -138,29 +138,44 @@ than 39.75% of a divergence no benchmark resolves. If it is ever switched:
 
 ## Reasoning effort and thinking budget (Strata)
 
-Strata accepts `reasoning_effort` on `POST /v1/chat/completions` with
-`none`, `low`, `medium`, `high`. **Its default is `high`**, and `xhigh` — the
-level the Qwen and Swift cards benchmark — is not in Strata's set. The proxy
-pins the level **per rank**, because the rank is the unit that declares what
-kind of work it does; the host and the agent are not.
+Strata accepts `reasoning_effort` on `POST /v1/chat/completions` and maps the
+client spelling onto the three levels the model template knows
+(`serve/frontend.py:199-202`, template `chat_template.jinja:46-54`):
+
+| Client sends | Reaches the model |
+|---|---|
+| `none`, `off`, `minimal`, `disabled`, `false` | `enable_thinking: false` |
+| `low` | `low` |
+| `medium` | `medium` |
+| `high`, `xhigh`, `max`, `maximum` | **`xhigh`** |
+| *(nothing)* | **`xhigh`** — the template's default |
+
+So `high` is a spelling of `xhigh`, and an *unpinned* deployment already runs at
+`xhigh`. The Swift card's `xhigh` row is therefore the baseline, not an
+unreachable setting. The proxy pins the level **per rank**, because the rank is
+the unit that declares what kind of work it does; the host and the agent are not.
 
 | Rank | Level | Why |
 |---|---|---|
-| Sergeant (OR-4) | `low` | Fast executor: subagents, file edits, one-shot gates. Speed is the rank's contract. |
+| Sergeant (OR-4) | `low` **on the Strata rows only** | Fast executor: subagents, file edits, one-shot gates. Speed is the rank's contract. The order-2 Studio row carries no effort key: different model, different control surface. |
 | Warrant Officer (OR-8) and `-v` | `low` **on the Strata rows only** | Those rows fire when the free cloud tier is exhausted or absent. At that point a shorter think beats 4.9 GPQA points. Order 1 (Hetzner) keeps the provider default. |
 | Second Lieutenant (OF-1a) | `low` **on the Strata rows only** | Fallback for a cloud primary. Same reasoning as the Warrant Officer. |
 | Lieutenant (OF-1b) and `-v` | **default `high` — no override** | The default model and the deep-reasoning rank. It carries most traffic, and the 4.9 points land here. |
 
 The dial, measured on the Swift 1.5 card (GPQA-D / mean thinking tokens):
-`xhigh` 89.60 / 7,823 · `low` 84.75 / 2,645. About 3× fewer thinking tokens for
-about 4.9 points. **`low` dominates `medium`** for this model (84.75 @ 2,645
-against 83.74 @ 2,483), so `medium` is never the right choice here.
+`xhigh` 89.60 / 7,823 · `low` 84.75 / 2,645 — a measured **2.96×** reduction in
+thinking tokens for 4.85 GPQA points, against the level an unpinned deployment
+already runs.
 
-The 3× is an **upper bound**: Strata's top level is `high` and the card's
-`xhigh` row is unreachable, so the real `high`→`low` saving is unmeasured.
-Measure it per host with one request: Strata streams `delta.reasoning_content`,
-so the thinking-token count moves visibly. If it does not move, the allowlist is
-missing (see the `drop_params` trap below), not the level.
+`low` is chosen over `medium` for quality, not for speed: `low` scores 1.01
+GPQA **higher** (84.75 against 83.74) at **162 more** thinking tokens (2,645
+against 2,483, +6.1%). It is not the cheaper of the two; a rank that cared only
+about latency would take `medium`.
+
+Measure the dial per host with one request: Strata streams
+`delta.reasoning_content`, so the thinking-token count moves visibly. If it does
+not move, the allowlist is missing (see the `drop_params` trap below) — that
+applies to the level only, not the budget.
 
 Sergeant also pins `temperature: 0.1` for deterministic execution. The Swift
 card's thinking recipe is `temperature 1.0`, so this is a deliberate deviation,
@@ -183,17 +198,42 @@ tokens.
 
 1. It is **per request, not per task** — a 20-turn session can spend 20× the
    ceiling. It bounds per-turn latency, not task cost.
-2. **`drop_params: true` silently eats the field.** LiteLLM gates
+2. **`drop_params: true` silently eats the LEVEL.** LiteLLM gates
    `reasoning_effort` per model; for an id it does not know
    (`swift-1.5-iq3_xxs`) it removes the parameter with no error and no warning.
    Every local row therefore lists
    `allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]`.
-   Without that allowlist both the level and the budget are dropped: the config
-   looks right and does nothing. Verified against the pinned LiteLLM 1.86.0 —
-   `get_optional_params` returns
-   `{'temperature': 0.1, 'stream': False, 'extra_body': {}}` without it, and
-   `{'reasoning_effort': 'low', 'extra_body': {'reasoning_budget_tokens': 4096}}`
-   with it.
+   **Only the level needs the allowlist.** `reasoning_budget_tokens` is not an
+   OpenAI parameter, so LiteLLM routes it into `extra_body` through
+   `add_provider_specific_params_to_optional_params` (`utils.py:4816-4846`),
+   gated only by `additional_drop_params` — it survives without any allowlist
+   entry. It is listed there anyway, which is harmless and keeps the row
+   self-describing. Verified against the pinned LiteLLM 1.86.0: with
+   `drop_params=True` and no allowlist, `get_optional_params` returns
+   `{'temperature': 0.1, 'stream': False, 'extra_body': {}}` — the level is
+   gone; with the allowlist it returns
+   `{'reasoning_effort': 'low', 'extra_body': {'reasoning_budget_tokens': 4096}}`.
+
+**Precedence is resolved, and the request wins.** LiteLLM merges the caller's
+parameters over the deployment's (`litellm/router.py`: `{**litellm_params, …,
+**kwargs}`), so a client that sends `reasoning_effort` overrides the rank's
+level, and a client that sends its own `reasoning_budget_tokens` overrides the
+row's — Strata lets the request's budget win over its own config
+(`serve/server.py:5070`). The level is a default; the budget is a ceiling. Do
+not assume a rank holds either against a caller that asks for another.
+
+**Eight cloud rows pin `reasoning_effort` and those pins are inert today.**
+`major`, `major-v`, `lieutenant-colonel`, `brigadier-general`,
+`brigadier-general-v`, `k3.1-pro`, `glm-5.3`, `glm-5.3-flash` are all `openai/`
+ids with a custom `api_base`, so the same silent drop applies and what reaches
+Z.ai and Kimi is their own default. The rows above that say "the proxy pins
+`reasoning_effort: high`" describe intent, not effect. Adding the allowlist
+would start sending the field to those providers for the first time: probe one
+provider before doing it.
+
+**KLD numbers are 512-token measurements.** The GSQ-RCO card measures divergence
+on 512-token windows, and only on text sets. Nothing here says how a tier
+behaves at the 262,144 tokens this fleet serves.
 
 **Do not set effort per agent on top of a rank.** Agents routed through
 `proxy/*` inherit the rank's level; a second `reasoningEffort` in the agent
