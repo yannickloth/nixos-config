@@ -52,7 +52,7 @@
 #     activation snippet and landed on the `chownSecret` helper; and a fix that inserted
 #     five comment lines above a unit script left the plan's "`:142-145`, the unit's
 #     script" citation pointing at a comment. Read the cited lines:
-#     sh /tmp/opencode/citation-content-probe.sh prints them all (a review aid, no verdict).
+#     sh scripts/citation-content-probe.sh file:LINE[-END] prints them (a review aid, no verdict).
 #     A fix that inserts lines into a file must re-measure every citation of that file.
 #   - It only sees the shapes above. "line 160 of some.nix" and ranges that continue onto
 #     the next line are invisible; that is why historical numbers are written as prose.

@@ -32,6 +32,10 @@ jobs:
           set -euo pipefail
           mapfile -t files < <(git ls-files '*.nix')
           echo "Parsing ${#files[@]} Nix files"
+          if [ "${#files[@]}" -lt 100 ]; then
+            echo "error: enumerated only ${#files[@]} Nix files - refusing to pass" >&2
+            exit 1
+          fi
           for f in "${files[@]}"; do
             nix-instantiate --parse "$f" >/dev/null
           done
@@ -47,11 +51,14 @@ jobs:
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@v23
 
+      # Pinned via the flake devShell (deadnix/statix come from the locked
+      # nixpkgs), not nixpkgs# (the runner's registry channel): the verdict must
+      # be a function of the commit, not of the day's cache.
       - name: statix
-        run: nix run nixpkgs#statix -- check .
+        run: nix develop --command statix check .
 
       - name: deadnix
-        run: nix run nixpkgs#deadnix -- --fail .
+        run: nix develop --command deadnix --fail .
 
   # Evaluation gate. Every NixOS host is evaluated to a toplevel drvPath, one
   # process at a time. No system closure is built.
@@ -78,7 +85,11 @@ jobs:
       - name: Evaluate every host
         run: |
           set -euo pipefail
-          hosts=(laptop-xps laptop-hera laptop-p16 desktop-leto server-nike)
+          mapfile -t hosts < <(nix eval --json .#nixosConfigurations --apply builtins.attrNames | tr -d '[]" ' | tr ',' '\n' | sed '/^$/d')
+          if [ "${#hosts[@]}" -lt 1 ]; then
+            echo "error: no hosts enumerated from nixosConfigurations" >&2
+            exit 1
+          fi
           for h in "${hosts[@]}"; do
             echo "::group::${h}"
             drv=$(nix eval --raw ".#nixosConfigurations.${h}.config.system.build.toplevel.drvPath")

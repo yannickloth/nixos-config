@@ -29,7 +29,7 @@ this repository.
   point at lines that exist in a file its name denotes (a tracked repo file, or a file of
   the pinned nixpkgs / activation-program / agenix sources); CI runs it as
   `checks.citations` with all three pins from the flake. It checks **length, not meaning**
-  - its Known-limits block says what it cannot see, and `sh /tmp/opencode/citation-content-probe.sh`
+  - its Known-limits block says what it cannot see, and `sh scripts/citation-content-probe.sh file:LINE[-END]`
   prints the cited lines for review. Historical line numbers are prose, never `file.nix:NNN`.
 - **Check syntax / lint**: `statix check` (exit 1 on warnings - repo-wide it is clean only file-by-file; scope the claim to the files you touched), `deadnix .`
   (exits 0 even when it reports dead code);
