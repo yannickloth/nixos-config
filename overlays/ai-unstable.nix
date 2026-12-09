@@ -5,12 +5,14 @@
 # standalone users/flake.nix (p16 on CachyOS) applies it to the adults only,
 # where the kids stay on stable nixpkgs.
 #
-# Example: the opencode / pi-coding-agent / jetbrains-toolbox / vscode you get
-# on a stable channel lag unstable by weeks-to-months. These move fast because
-# of built-in AI features, so they are pulled from nixos-unstable; netbeans is
-# here for the same version-lead reason (an IDE, no AI angle). hermes-agent,
-# magpie and deepseek-harness are not in nixpkgs at all and are packaged in-tree
-# (packages/hermes-agent, packages/magpie, packages/deepseek-harness).
+# Example: the opencode / jetbrains-toolbox / vscode you get on a stable
+# channel lag unstable by weeks-to-months. These move fast because of built-in
+# AI features, so they are pulled from nixos-unstable; netbeans is here for the
+# same version-lead reason (an IDE, no AI angle). pi-coding-agent, hermes-agent,
+# magpie and deepseek-harness are not taken from nixpkgs at all: unstable itself
+# trails their upstream releases (pi-coding-agent was 1.7.0 there while
+# upstream shipped 1.8.0), so they are packaged in-tree (packages/pi,
+# packages/hermes-agent, packages/magpie, packages/deepseek-harness).
 { unstablePkgs
 , hermesAgent
 , browseros
@@ -48,7 +50,15 @@ _final: _prev: {
   # Self-contained: it bundles its own agent server, so it does not follow the
   # CLI pin above.
   opencode-desktop = unstablePkgs.callPackage ../packages/opencode-desktop { };
-  inherit (unstablePkgs) pi-coding-agent;
+  # pi-coding-agent (pi.dev): packaged in-tree from upstream's per-platform
+  # release bundle (packages/pi). nixpkgs has it, but builds the monorepo from
+  # source and so trails upstream by a release (1.7.0 at the 2026-12-01 pin vs
+  # 1.8.0 upstream) — and pi's releases are what add harness capability: MCP
+  # support landed as a built-in extension only in 0.99.0 (pi CHANGELOG), which
+  # is why the stale npm-global 0.84.2 build on this host could not see the
+  # BrowserOS neo server at all. Swap back to `unstablePkgs.pi-coding-agent`
+  # (deleting packages/pi) only if nixpkgs starts tracking the current release.
+  pi-coding-agent = unstablePkgs.callPackage ../packages/pi { };
   # herdr (herdr.dev, herdrdev/herdr): Rust terminal multiplexer / runtime that
   # keeps several coding agents (opencode, claude, codex, ...) in the tabs and
   # panes of one persistent session. Not in the stable channel at all (nixos-26.05

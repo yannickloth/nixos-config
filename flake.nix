@@ -3,10 +3,11 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
-    # Fast-moving AI tooling (opencode, opencode-desktop, pi-coding-agent,
-    # herdr, jetbrains-toolbox, vscode) for all four family accounts
+    # Fast-moving AI tooling (opencode, opencode-desktop, herdr,
+    # jetbrains-toolbox, vscode) for all four family accounts
     # (users/ai-pkgs.nix) is overlaid from unstable on top of the stable
-    # base; see overlays/ai-unstable.nix.
+    # base; pi-coding-agent is newer than unstable carries, so it is packaged
+    # in-tree (packages/pi). See overlays/ai-unstable.nix.
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
     home-manager.url = "github:nix-community/home-manager/release-26.05";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";

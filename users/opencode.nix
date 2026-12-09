@@ -1020,6 +1020,41 @@ in
       providers = piProviders;
     };
 
+    # pi reads MCP servers from its own file (~/.pi/agent/mcp.json, or
+    # .pi/mcp.json in a trusted project): the mcp.servers table further up is
+    # opencode's file and reaches opencode only, which is why the BrowserOS neo
+    # endpoint was invisible to pi even though the entry existed. MCP itself is a
+    # built-in extension in pi (since 0.99.0, "Added codemode, tool search, and
+    # MCP support as built-in extensions"), so nothing has to be installed — only
+    # this file. Same endpoint, same gate and same JSON shape as the opencode
+    # entry, so the two harnesses cannot drift apart.
+    #
+    # `exposure = "direct"` is what makes the upstream browseros-neo skill
+    # usable as written: the skill tells the agent to call `run`, `snapshot`,
+    # `act`, `navigate` by name, which only works when the tools are declared to
+    # the model. pi's default (`codemode`) keeps them out of the tool list and
+    # reaches them from sandboxed JS scripts instead (docs/mcp.md, "Control tool
+    # exposure"), and `deferred` would require a tool_search round first. The
+    # cost is the 25 declared schemas (~18k tokens by the server's own
+    # tools/list); switch this line to "deferred" or "codemode" if that context
+    # is worth less than the skill's direct wording.
+    #
+    # A store symlink (not an activation write) for the same reason as
+    # models.json next door: this module is the only writer. pi's own writers are
+    # `/mcp` and `pi mcp add`, and both default to the project file (`-l` /
+    # .pi/mcp.json), so a declaratively managed global server only fails visibly
+    # if someone tries to save it globally — the honest outcome.
+    home.file.".pi/agent/mcp.json".text = (import ../lib).jsonFile {
+      "$schema" = "https://pi.dev/schemas/mcp.schema.json";
+      mcpServers = lib.optionalAttrs (config.browseros.enable or false) {
+        browseros-neo = {
+          url = "http://127.0.0.1:9010/mcp";
+          exposure = "direct";
+          description = "The user's BrowserOS neo browser (real, signed-in profile): tabs, snapshot/act, and browser automation scripts.";
+        };
+      };
+    };
+
     # disabled — Open Code Review's official OpenCode integration: native
     # ocr_review / ocr_health tools plus /ocr-review and /ocr-health slash
     # commands (plugins/open-code-review/opencode in alibaba/open-code-review,

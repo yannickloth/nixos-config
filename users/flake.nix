@@ -2,11 +2,12 @@
 #
 # Base is stable nixpkgs (nixos-26.05, matching the NixOS hosts' root
 # flake.nix). The adults (nicky, aeiuno) additionally get opencode,
-# opencode-desktop, pi-coding-agent, herdr, jetbrains-toolbox, netbeans
-# (installed for nicky only) and vscode overlaid from unstable nixpkgs
-# because those move fast (built-in AI features), plus the in-tree
-# hermes-agent, magpie and deepseek-harness packages. Kids (sven, aaron)
-# stay entirely on stable. See ../overlays/ai-unstable.nix.
+# opencode-desktop, herdr, jetbrains-toolbox, netbeans (installed for nicky
+# only) and vscode overlaid from unstable nixpkgs because those move fast
+# (built-in AI features), plus pi-coding-agent, hermes-agent, magpie and
+# deepseek-harness, which are packaged in-tree (packages/pi, ...) because not
+# even unstable tracks their current release. Kids (sven, aaron) stay entirely
+# on stable. See ../overlays/ai-unstable.nix.
 {
   description = "Standalone home-manager configs for each family user";
 
