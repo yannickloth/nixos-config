@@ -1081,7 +1081,8 @@ in
         in
         (import ../lib).jsonFile (baseConfig // {
           # Default model: the LiteLLM rank gateway's lieutenant rank
-          # (Swift 1.5 via Strata on laptop-p16). Same on every host.
+          # (Swift 1.5: IQ3_S on server-nike, IQ3_XXS on laptop-p16). Same on
+          # every host.
           model = "proxy/lieutenant";
         });
     };

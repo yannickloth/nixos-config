@@ -187,9 +187,14 @@ let
   # docs/litellm-proxy-design.md ("The configuration" + doc references).
   # Measured Strata throughput per engine: server-nike ~65-70 tok/s,
   # laptop-p16 ~35-40. The loopback row is this host's own engine, so its
-  # weight follows the host, not the file. CachyOS is the same machine as
-  # laptop-p16 (packages/litellm-proxy/home.nix), so its rows are all 35.
+  # weight and model follow the host, not the file: server-nike serves
+  # swift-1.5-iq3_s, laptop-p16 serves swift-1.5-iq3_xxs (one model per
+  # instance; docs/ai-ranks.md, "Local models"). CachyOS is the same machine
+  # as laptop-p16 (packages/litellm-proxy/home.nix), so its rows are all 35
+  # and IQ3_XXS.
   localStrataWeight = if config.networking.hostName == "laptop-p16" then "35" else "65";
+  localStrataModel =
+    if config.networking.hostName == "laptop-p16" then "swift-1.5-iq3_xxs" else "swift-1.5-iq3_s";
 
   proxyConfig = ''
     # =============================================================================
@@ -281,7 +286,7 @@ let
       # rank, and the measured 3x is not worth the answer quality there.
       - model_name: "sergeant"
         litellm_params:
-          model: openai/swift-1.5-iq3_s
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -373,7 +378,7 @@ let
           output_cost_per_token: 0
       - model_name: "warrant-officer"
         litellm_params:
-          model: openai/swift-1.5-iq3_s
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -436,7 +441,7 @@ let
           output_cost_per_token: 0
       - model_name: "warrant-officer-v"
         litellm_params:
-          model: openai/swift-1.5-iq3_s
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -508,7 +513,7 @@ let
           output_cost_per_token: 0
       - model_name: "second-lieutenant"
         litellm_params:
-          model: openai/swift-1.5-iq3_s
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -562,7 +567,7 @@ let
       # ladder.
       - model_name: "lieutenant"
         litellm_params:
-          model: openai/swift-1.5-iq3_s
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -606,7 +611,7 @@ let
       # itself (fast 429 -> the router falls through to the next vision rank).
       - model_name: "lieutenant-v"
         litellm_params:
-          model: openai/swift-1.5-iq3_s
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
