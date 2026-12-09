@@ -592,6 +592,7 @@ in
     magpie
     deepseek-harness
     freehand
+    dial # local-first sandboxed coding agent harness (overlays/ai-unstable.nix)
 
     jdk25 # Java 25
     elan # Lean theorem prover version manager

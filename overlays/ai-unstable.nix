@@ -81,6 +81,12 @@ _final: _prev: {
   # are `freehand`. Built in-tree from the sdist (standard Python, no native
   # deps beyond prompt_toolkit/rich/anthropic).
   freehand = unstablePkgs.callPackage ../packages/freehand { };
+  # Dial (KiidxAtlas/dial, https://dial.rootatlas.dev): local-first, sandboxed
+  # terminal coding agent harness. Not in nixpkgs at all, and upstream ships a
+  # self-contained static Linux build, so it is wrapped in-tree
+  # (packages/dial) from the release tarball. Installed by
+  # users/{nicky,aeiuno}/*-hm.nix; presence here installs nothing by itself.
+  dial = unstablePkgs.callPackage ../packages/dial { };
   # disabled — Open Code Review (ocr): Alibaba's AI code-review CLI. Not in
   # nixpkgs, and its npm wrapper downloads the Go binary at install time, so it
   # is built from the upstream source in-tree

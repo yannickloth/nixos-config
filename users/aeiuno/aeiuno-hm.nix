@@ -224,6 +224,7 @@
       magpie
       deepseek-harness
       freehand
+      dial # local-first sandboxed coding agent harness (overlays/ai-unstable.nix)
       #jellyfin-media-player
       #joplin-desktop
       kdePackages.dolphin

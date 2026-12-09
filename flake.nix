@@ -668,6 +668,10 @@
           # Exposed here for `nix build .#freehand` / `nix-update` and via
           # the overlay.
           freehand = unstablePkgs.callPackage ./packages/freehand { };
+          # Dial (packages/dial): local-first coding agent harness, wrapped
+          # from upstream's static release tarball (not in nixpkgs). Exposed
+          # here for `nix build .#dial` / `nix-update` and via the overlay.
+          dial = unstablePkgs.callPackage ./packages/dial { };
           # Microsoft Aptos font family; consumed via roles/fonts.nix and also
           # exposed here so `nix build .#aptos` works.
           aptos = pkgs.callPackage ./packages/aptos { };
