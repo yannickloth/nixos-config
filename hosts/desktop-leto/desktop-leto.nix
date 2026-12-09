@@ -162,10 +162,8 @@ in
   #       ASM1142 controller (good Linux xhci-pci support, avoid
   #       Fresco Logic which can be finicky on older kernels).
   # 2. GPU — NVIDIA GeForce GT 730 (GK208B, 2 GB GDDR5, ~49 W, no
-  #       external power) installed, driven by nouveau. Replaces the
-  #       headless iGPU-only setup. Kepler predates the proprietary
-  #       driver's Vulkan support, so Vulkan runs on mesa NVK (GT 730)
-  #       or ANV (iGPU) — enough for Unsloth Studio, but serious gaming
+  #       external power) installed, driven by the proprietary 470
+  #       branch. Replaces the headless iGPU-only setup; serious gaming
   #       or bigger LLM offload needs a more capable PCIe card.
   # 3. CPU — upgrade i7-4771 (3.5 GHz base / 3.9 GHz turbo) to a
   #       4.0 GHz+ Haswell part (e.g. i7-4960X 3.6/4.0 GHz or
@@ -186,57 +184,49 @@ in
   #       these cards target Xeon/E5 server platforms.
 
   # --- GPU / Display ---
-  # GeForce GT 730 (NVIDIA GK208B, nouveau) + Intel iGPU (i915, fallback).
-  # Both modules are auto-loaded by the kernel; enabling graphics is
-  # enough for both X11 and Wayland/Plasma. The proprietary NVIDIA driver
-  # is deliberately not used: it has no Vulkan support for Kepler, while
-  # nouveau + mesa NVK gives display, Vulkan, and 3D acceleration here.
+  # GeForce GT 730 (NVIDIA GK208B, Kepler) + Intel HD 4600 iGPU (i915).
+  #
+  # The proprietary 470 branch is the last one that supports Kepler. The
+  # kernel is pinned with it: 470.256.02 carries distribution patches up to
+  # Linux 7.0 only, and the kernel must come from the same nixpkgs evaluation
+  # as the driver. 470 is a legacy branch: `open` stays false and nixpkgs
+  # requires license acceptance, which the 580/595 branches do not.
+  # mkForce: hardware/intel_graphics.nix also defines this list (["modesetting"
+  # "fbdev"]), and list definitions concatenate. The nvidia module wants
+  # "nvidia" to be the only driver.
+  services.xserver.videoDrivers = lib.mkForce [ "nvidia" ];
+  boot.kernelPackages = lib.mkForce pkgs.linuxKernel.packages.linux_6_12;
+  nixpkgs.config.nvidia.acceptLicense = true;
+
   hardware.graphics.enable = true;
 
-  # kmscon renders through `drm3d`/`gltex` (OpenGL) when hwRender is on. On this
-  # box that keeps a GL context alive on the GT 730 and measured ~10-14 % of a
-  # core, on the same GPU that has to composite a 3840x2160 desktop — i.e. the
-  # text console competes with the session for the one weak GPU. The console is
-  # a recovery surface here (SSH/serial normally), so it does not need 3D.
-  services.kmscon.hwRender = lib.mkForce false;
+  hardware.nvidia = {
+    package = config.boot.kernelPackages.nvidiaPackages.legacy_470;
+    open = false;
 
-  # Pin the compositor to the iGPU (card1 = 8086:0412). Where the monitors
-  # actually are: the Samsung LU28R55 is on the GT 730's DisplayPort (card0,
-  # DP-1) and the AOC Q27G4ZR on the iGPU's HDMI-A-2 (card1). Only
-  # kwin_wayland reads this variable and the sessions below are forced to
-  # X11, so it is inert today; a Wayland session started with it would drive
-  # card1 and leave the Samsung (card0) unmanaged — nouveau on Kepler has no
-  # atomic mode setting, which is why Wayland is off on this host at all.
-  # It leaves the GT 730 (card0) for PRIME render-offload: Mesa's DRI_PRIME
-  # defaults to the iGPU, so DRI_PRIME=1 selects the GT 730 for OpenGL *and*
-  # Vulkan (docs.mesa3d.org).
-  environment.sessionVariables.KWIN_DRM_DEVICES = "/dev/dri/card1";
+    # KMS stays off. 470 provides no fbdev console, and an active nvidia-drm
+    # mode takes the display away from fbcon. With modeset=0 the firmware
+    # framebuffer (simpledrm/efifb) remains the console device, and X drives
+    # the card through the nvidia X driver, which does not need KMS.
+    modesetting.enable = false;
+    nvidiaSettings = true;
 
-  # Set the Steam package to use a Mesa-based PRIME config: every game
-  # launched from Steam (including Proton titles) gets DRI_PRIME=1, so
-  # rendering goes through the GT 730 (NVK) instead of the iGPU.
-  # MANGOHUD=1 adds the FPS overlay for visual verification.
-  #
-  # games/steam.nix is shared by all five hosts via environments/family-host.nix;
-  # this override is scoped to desktop-leto only. Other hosts use
-  # proprietary nvidia (which needs __NV_PRIME_RENDER_OFFLOAD instead).
-  # Verified: programs.steam.package.apply (nixpkgs
-  # nixos/modules/programs/steam.nix:41-88) merges prev.extraEnv, so
-  # the extraEnv from the steam.override survives.
+    # Kepler has no runtime D3 power management.
+    powerManagement.enable = false;
+  };
+
+  # MANGOHUD=1 adds the FPS overlay for visual verification. The former
+  # DRI_PRIME=1 selected the GT 730 for nouveau/NVK offload; with the
+  # proprietary driver as the only renderer it no longer applies.
   programs.steam.package = pkgs.steam.override {
     extraEnv = {
-      DRI_PRIME = "1";
       MANGOHUD = "1";
     };
   };
 
   # --- Session type: force X11 (greeter + Plasma) ---
-  # kwin_wayland cannot drive this GPU correctly: on nouveau/Kepler it logs
-  #   kwin_wayland_drm: drmSetClientCap for Atomic Mode Setting failed.
-  #   Using legacy mode on GPU "/dev/dri/card0"
-  # and renders the greeter as large green bands. The text console (kmscon on
-  # card0, driving the Samsung at 3840x2160@60) is fine, so this is purely the
-  # Wayland compositor path.
+  # The 470 branch predates GBM support (added in 495), so kwin_wayland
+  # cannot use it.
   # plasma6.nix forces sddm.wayland.enable = true and family-host's
   # xserver.nix sets defaultSession = "plasma" (the Wayland session), so both
   # are overridden here with mkForce — scoped to this host only. The X11
@@ -253,11 +243,17 @@ in
   # uses no effect passes at all, and is a login screen: nothing is lost.
   services.displayManager.sddm.theme = "maldives";
 
-  # Display modes are left to EDID negotiation: no setupCommands override.
-  # The Samsung LU28R55 on DP-1 advertises 3840x2160@60 as its preferred mode
-  # and the modesetting driver selects it ("Output DP-1 using initial mode
-  # 3840x2160"), so the greeter and the session inherit the panel's native
-  # mode, and a different monitor negotiates its own.
+  # kmscon needs a KMS device; 470 cannot render it with hwaccel (no GBM), and
+  # KMS is off here for the framebuffer console. Plain getty keeps tty2-tty6
+  # usable before and after X (SDDM owns tty1). Scoped to this host. This also
+  # settles the console's GL cost: with hwRender on, kmscon kept a context
+  # alive on the GT 730 at ~10-14 % of a core while the session composited
+  # 3840x2160, and there is no console left to pay for it.
+  services.kmscon.enable = lib.mkForce false;
+
+  # No display mode is forced and none is set up by the module: the Samsung
+  # LU28R55 on DP-1 advertises 3840x2160@60 as its preferred mode, so the
+  # greeter and the session inherit the panel's native mode.
   #
   # What was here before, and why it is gone: the greeter's X setup forced
   # `xrandr --output DP-1 --mode 2560x1440 --rate 120`, written when the AOC

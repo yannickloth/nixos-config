@@ -809,7 +809,7 @@
           };
 
           # Gigabyte GA-B85-HD3 (Socket 1150) + Intel Core i7-4771
-          # + NVIDIA GeForce GT 730 2GB (nouveau) + 16 GB RAM
+          # + NVIDIA GeForce GT 730 2GB (proprietary 470) + 16 GB RAM
           desktop-leto = mkHost {
             configModule = ./hosts/desktop-leto/desktop-leto-configuration.nix;
           };
