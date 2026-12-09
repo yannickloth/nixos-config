@@ -74,6 +74,28 @@ in
       defaultText = literalExpression ''"512f9cc15962b00b65b2cb35c429ed3134764f84"'';
       description = "Commit of browseros-ai/browseros the skill is taken from.";
     };
+
+    autostart = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Start BrowserOS neo in the desktop session (an XDG autostart entry), so
+        its MCP endpoint on 127.0.0.1 is already listening when an agent session
+        starts.
+
+        Why this is not cosmetic: MCP clients connect their configured servers
+        once, when the session starts, and give a server that is unreachable at
+        that moment no second chance. pi is the measured case: with the endpoint
+        down at startup, `tool_search` returns nothing for that server on every
+        later call in the same session - the failed connect is never retried,
+        whether the server is `direct`, `deferred`, or `codemode` (measured
+        2026-12-09 with a stub server that came up after startup: two successive
+        `tool_search` calls, both empty). Recovery is a manual
+        `/mcp reconnect browseros-neo` or `/reload`, so a browser that starts
+        later - or that the user closes and reopens mid-day - silently costs
+        every open session its neo tools.
+      '';
+    };
   };
 
   config = mkIf cfg.enable (mkMerge [
@@ -84,6 +106,26 @@ in
       # (default.nix extraInstallCommands), so no extra MIME configuration is
       # needed here.
     }
+
+    (mkIf cfg.autostart {
+      # XDG autostart rather than a systemd user unit: this module also deploys
+      # on standalone home-manager hosts (CachyOS laptop-p16), where
+      # graphical-session.target integration cannot be assumed. NoDisplay keeps
+      # it out of menus - the app has its own entry; this one exists only to
+      # start the process so its MCP endpoint is listening before an agent
+      # session connects (see the `autostart` option above for why that timing
+      # is load-bearing).
+      xdg.configFile."autostart/browseros-neo.desktop".text = ''
+        [Desktop Entry]
+        Type=Application
+        Name=BrowserOS neo (MCP endpoint)
+        Comment=Agent browser; must be running for pi/opencode to see its MCP tools
+        Exec=${cfg.package}/bin/${cfg.package.meta.mainProgram}
+        Terminal=false
+        NoDisplay=true
+        X-GNOME-Autostart-enabled=true
+      '';
+    })
 
     (mkIf cfg.installSkill {
       home.file = skillLinks;
