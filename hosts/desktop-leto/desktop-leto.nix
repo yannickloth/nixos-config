@@ -200,6 +200,13 @@ in
 
   hardware.graphics.enable = true;
 
+  # hardware/intel_graphics.nix force-sets the 64-bit extraPackages list, which
+  # discards the nvidia module's own entry and leaves /run/opengl-driver
+  # without libGLX_nvidia, libEGL_nvidia or the Vulkan ICD. A second mkForce
+  # definition concatenates with it (list types merge by concatenation), so the
+  # NVIDIA files return while the Intel VA-API entries stay.
+  hardware.graphics.extraPackages = lib.mkForce [ config.hardware.nvidia.package.out ];
+
   hardware.nvidia = {
     package = config.boot.kernelPackages.nvidiaPackages.legacy_470;
     open = false;
