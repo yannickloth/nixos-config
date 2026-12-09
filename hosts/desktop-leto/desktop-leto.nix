@@ -248,14 +248,13 @@ in
   services.displayManager.sddm.wayland.enable = lib.mkForce false;
   services.displayManager.defaultSession = lib.mkForce "plasmax11";
 
-  # Greeter theme. The default `breeze` defines its scene as 1600x900 scaled to
-  # the panel, over a 5120x2880 (8.3 MB) wallpaper, and keeps a 15-sample
-  # DropShadow on the clock (theme.conf sets showClock=true). At 3840x2160 on
-  # the GT 730 every hover across a widget re-runs those passes, and the cursor
-  # visibly stutters while the pointer sits on a control — the same class of
-  # cost as the session's blur/contrast effects. `maldives` ships with sddm,
-  # uses no effect passes at all, and is a login screen: nothing is lost.
-  services.displayManager.sddm.theme = "maldives";
+  # Greeter theme: leave it at the default. plasma6.nix sets "breeze", which
+  # declares QtVersion=6 and loads with the Qt6 greeter this package ships.
+  # The legacy bundled themes (maldives, elarun, maya) omit QtVersion, so
+  # SDDM 0.21 asks for an unversioned `sddm-greeter` that does not exist and
+  # silently falls back to the built-in theme — the greeter then looks unthemed
+  # (journal: "requires missing .../bin/sddm-greeter. Using fallback theme").
+  # Do not set services.displayManager.sddm.theme to one of those here.
 
   # kmscon needs a KMS device; 470 cannot render it with hwaccel (no GBM), and
   # KMS is off here for the framebuffer console. Plain getty keeps tty2-tty6
