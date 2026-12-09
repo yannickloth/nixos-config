@@ -342,22 +342,30 @@ in
   # impact on a desktop (the card stays at idle power ~15 W instead of ~10 W).
   boot.kernelParams = [ "amdgpu.runpm=0" ];
 
-  # mt7925e ships 802.11 power save enabled and it is a documented trigger for
-  # link drops and latency spikes on MT7925 (Ubuntu #2170180, openwrt/mt76 #1108).
-  # The NixOS wifi.powersave boolean has a mapping bug: `false` produces NM value
-  # 2 (enable) instead of 1 (disable) — see networkmanager.nix line:
-  #   "wifi.powersave" = if cfg.wifi.powersave then 3 else 2;
-  # Use settings to write the correct value directly.
-  networking.networkmanager.wifi.powersave = lib.mkForce false;
-  networking.networkmanager.settings.connection."wifi.powersave" = 1;
+  # Both Wi-Fi radios here are MediaTek MT7925: the PCIe one is mt7925e
+  # (wlp1s0) and the USB dongle is mt7925u (wlp0s20u12). Stock mt76 ships
+  # 802.11 power save enabled and handles PS badly: AP-side inactivity
+  # disconnects (reason=4), latency spikes, and a scan engine that wedges
+  # ("Reject scan trigger since one is already pending") until the interface
+  # is reset (Ubuntu #2170180, openwrt/mt76 #1108). Disable 802.11 PS on every
+  # radio; system suspend stays refused below, so there is no resume path left.
+  #
+  # NMSettingWirelessPowersave values (nm-settings-nmcli): default=0, ignore=1,
+  # disable=2, enable=3. nixos/modules/services/networking/networkmanager.nix:692
+  # maps false -> 2 and true -> 3, so the NixOS boolean is already correct.
+  # Do NOT add settings.connection."wifi.powersave": value 1 is "ignore", it
+  # wins over the option, and it leaves the driver default (on) in place.
+  networking.networkmanager.wifi.powersave = false;
 
-  # The mt7925e driver does not expose a module parameter for power save
-  # and the NM setting above only affects the [connection] section, not the
-  # driver. Use a udev rule matching by PCI vendor/device ID (14c3:7925)
-  # so it survives moving the card to any PCI slot.
+  # Belt and braces for the interval before NetworkManager activates a profile.
+  # Match the driver, not the interface name: predictable naming makes these
+  # wlp1s0 / wlp0s20u12, so the former KERNEL=="wlan*" rule never fired and
+  # both radios kept power save on. The USB Wi-Fi dongle needs its own rule —
+  # it has no PCI vendor/device attributes to match on.
   # Bluetooth part is combined below with the USB autosuspend rule.
   services.udev.extraRules = ''
-    ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlan*", ATTR{device/vendor}=="0x14c3", ATTR{device/device}=="0x7925", RUN+="${pkgs.iw}/bin/iw dev %k set power_save off"
+    ACTION=="add", SUBSYSTEM=="net", ENV{ID_NET_DRIVER}=="mt7925e", RUN+="${pkgs.iw}/bin/iw dev %k set power_save off"
+    ACTION=="add", SUBSYSTEM=="net", ENV{ID_NET_DRIVER}=="mt7925u", RUN+="${pkgs.iw}/bin/iw dev %k set power_save off"
     ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="13d3", ATTR{idProduct}=="3631", ATTR{power/control}="on"
   '';
 
