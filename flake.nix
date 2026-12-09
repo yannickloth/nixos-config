@@ -60,7 +60,16 @@
       system = "x86_64-linux";
       pkgs = import nixpkgs {
         inherit system;
-        config.allowUnfree = true;
+        config = {
+          allowUnfree = true;
+          # Required to build the proprietary NVIDIA driver. nvidia-x11's
+          # generic.nix substitutes a throw for `src` when acceptLicense is
+          # false *and* the branch has no open modules — which is exactly the
+          # Kepler branch, legacy_470 (470.256.02). Newer branches carry
+          # openSha256 and never hit it, which is why the Ampere hosts build
+          # without this. Inert for every other package.
+          nvidia.acceptLicense = true;
+        };
       };
       # Stable pkgs (nixpkgs) are the base for every user; only the AI tooling
       # list in overlays/ai-unstable.nix is swapped to unstable builds, and only

@@ -64,6 +64,16 @@ let
     inherit label;
     type = "sendreceive";
     rescanIntervalS = 3600;
+    # Do not apply permissions/ownership from the sending side. The pool syncs
+    # person folders authored on other machines, so files here arrive owned by
+    # uids this host may not have (or by other local users) and syncthing runs
+    # as `syncthing`, without CAP_FOWNER: each scan then fails with
+    #   chmod … operation not permitted
+    # and retries, which showed up as rescan bursts holding 76-94 % of a core
+    # on desktop-leto (2026-12-08) and stalling the desktop. Access here is
+    # carried by the setgid dirs and ACLs on /sync (see the module comments),
+    # not by synced modes, so nothing is lost by not syncing perms.
+    ignorePerms = true;
     versioning = {
       type = "staggered";
       params.maxAge = "31536000"; # 1 year

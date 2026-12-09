@@ -193,6 +193,13 @@ in
   # nouveau + mesa NVK gives display, Vulkan, and 3D acceleration here.
   hardware.graphics.enable = true;
 
+  # kmscon renders through `drm3d`/`gltex` (OpenGL) when hwRender is on. On this
+  # box that keeps a GL context alive on the GT 730 and measured ~10-14 % of a
+  # core, on the same GPU that has to composite a 3840x2160 desktop — i.e. the
+  # text console competes with the session for the one weak GPU. The console is
+  # a recovery surface here (SSH/serial normally), so it does not need 3D.
+  services.kmscon.hwRender = lib.mkForce false;
+
   # Pin the compositor to the iGPU (card1 = 8086:0412). Where the monitors
   # actually are: the Samsung LU28R55 is on the GT 730's DisplayPort (card0,
   # DP-1) and the AOC Q27G4ZR on the iGPU's HDMI-A-2 (card1). Only
@@ -236,6 +243,15 @@ in
   # Plasma session is "plasmax11".
   services.displayManager.sddm.wayland.enable = lib.mkForce false;
   services.displayManager.defaultSession = lib.mkForce "plasmax11";
+
+  # Greeter theme. The default `breeze` defines its scene as 1600x900 scaled to
+  # the panel, over a 5120x2880 (8.3 MB) wallpaper, and keeps a 15-sample
+  # DropShadow on the clock (theme.conf sets showClock=true). At 3840x2160 on
+  # the GT 730 every hover across a widget re-runs those passes, and the cursor
+  # visibly stutters while the pointer sits on a control — the same class of
+  # cost as the session's blur/contrast effects. `maldives` ships with sddm,
+  # uses no effect passes at all, and is a login screen: nothing is lost.
+  services.displayManager.sddm.theme = "maldives";
 
   # Display modes are left to EDID negotiation: no setupCommands override.
   # The Samsung LU28R55 on DP-1 advertises 3840x2160@60 as its preferred mode

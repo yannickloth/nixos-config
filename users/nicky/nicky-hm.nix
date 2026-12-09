@@ -1303,6 +1303,14 @@ in
       Service = {
         # Use full paths to be safe in systemd units
         ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/nestor";
+        # The `nestor` rclone remote is not deployed to this host (there is no
+        # rclone.conf in ~/.config/rclone, and no agenix secret for it yet), so
+        # every start fails with "didn't find section in config file" and
+        # Restart=on-failure retried it every 15 s — restart counter 104 on
+        # desktop-leto at 16:00 on 2026-12-08. A Condition (not a failed
+        # start) makes the unit skip silently until the config exists, and it
+        # starts working by itself once the file is there.
+        ConditionPathExists = "%h/.config/rclone/rclone.conf";
         ExecStart = ''
           ${pkgs.rclone}/bin/rclone mount nestor:/ /home/${config.home.username}/nestor \
           --vfs-cache-mode writes
