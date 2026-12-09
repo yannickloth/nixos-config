@@ -248,6 +248,50 @@ in
   services.displayManager.sddm.wayland.enable = lib.mkForce false;
   services.displayManager.defaultSession = lib.mkForce "plasmax11";
 
+  # The Wayland session is not merely unselected here: it is kept out of the
+  # greeter's session pool, so it cannot be picked at all. plasma6.nix installs
+  # `kdePackages.plasma-workspace.sessions` as the session package
+  # (services/desktop-managers/plasma6.nix:307), and that single output carries
+  # BOTH share/xsessions/plasmax11.desktop and share/wayland-sessions/plasma.desktop
+  # (kde/plasma/plasma-workspace/default.nix:100-101 moves both trees into
+  # $sessions). SDDM lists each tree by its own SessionDir key
+  # (services/display-managers/sddm.nix:92 for Wayland, :102 for X11), and both
+  # point into the pool built from services.displayManager.sessionPackages
+  # (services/display-managers/default.nix:11-35), so narrowing the package to
+  # its X11 half is what removes the entry: the Wayland pool is then empty.
+  #
+  # providedSessions must be restated, not inherited. The pool builder verifies
+  # every declared name against the package's own desktop files
+  # (services/display-managers/default.nix:22-25), derives sessionNames from it
+  # (:209) and checks defaultSession against that list (:192); the option type
+  # itself rejects a package without a non-empty providedSessions (:123-127).
+  # Declaring "plasma" here would fail the build; "plasmax11" is what this
+  # package now provides.
+  #
+  # mkForce is load-bearing, not stylistic: sessionPackages is types.listOf,
+  # which merges per element and concatenates across definitions, so a plain
+  # assignment would append this package to plasma6.nix's and leave
+  # plasma.desktop in the pool. mkForce discards the lower-priority definition,
+  # and that is what actually removes the entry.
+  #
+  # SDDM's own gate would not have hidden it either: its session model only
+  # skips the Wayland pool when /dev/dri is missing, and this host has /dev/dri
+  # (simpledrm + i915) even though the GT 730 itself exposes no DRM node.
+  #
+  # Scoped to this host: every other host still defaults to "plasma" (the
+  # Wayland session) and keeps its session package untouched.
+  services.displayManager.sessionPackages = lib.mkForce [
+    (
+      (pkgs.runCommandLocal "plasma-sessions-x11" { } ''
+        mkdir -p "$out/share"
+        cp -r ${pkgs.kdePackages.plasma-workspace.sessions}/share/xsessions "$out/share/xsessions"
+      '')
+      // {
+        providedSessions = [ "plasmax11" ];
+      }
+    )
+  ];
+
   # Greeter theme: leave it at the default. plasma6.nix sets "breeze", which
   # declares QtVersion=6 and loads with the Qt6 greeter this package ships.
   # The legacy bundled themes (maldives, elarun, maya) omit QtVersion, so
