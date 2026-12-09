@@ -201,11 +201,18 @@ in
   hardware.graphics.enable = true;
 
   # hardware/intel_graphics.nix force-sets the 64-bit extraPackages list, which
-  # discards the nvidia module's own entry and leaves /run/opengl-driver
+  # discards the nvidia module's own entries and leaves /run/opengl-driver
   # without libGLX_nvidia, libEGL_nvidia or the Vulkan ICD. A second mkForce
   # definition concatenates with it (list types merge by concatenation), so the
-  # NVIDIA files return while the Intel VA-API entries stay.
-  hardware.graphics.extraPackages = lib.mkForce [ config.hardware.nvidia.package.out ];
+  # NVIDIA files return while the Intel VA-API entries stay. The module pairs
+  # the driver's out with an EGL external-platform package (egl-wayland for
+  # 470); egl-wayland ships one JSON, so the module's priority reversal is
+  # unnecessary here. A third forced definition of this list would also
+  # concatenate; removing an entry requires editing hardware/intel_graphics.nix.
+  hardware.graphics.extraPackages = lib.mkForce [
+    config.hardware.nvidia.package.out
+    pkgs.egl-wayland
+  ];
 
   hardware.nvidia = {
     package = config.boot.kernelPackages.nvidiaPackages.legacy_470;
@@ -234,10 +241,10 @@ in
   # --- Session type: force X11 (greeter + Plasma) ---
   # The 470 branch predates GBM support (added in 495), so kwin_wayland
   # cannot use it.
-  # plasma6.nix forces sddm.wayland.enable = true and family-host's
-  # xserver.nix sets defaultSession = "plasma" (the Wayland session), so both
-  # are overridden here with mkForce — scoped to this host only. The X11
-  # Plasma session is "plasmax11".
+  # plasma6.nix defaults sddm.wayland.enable to true and desktop/xserver.nix
+  # sets defaultSession = "plasma" (the Wayland session), so both are
+  # overridden here with mkForce — scoped to this host only. The X11 Plasma
+  # session is "plasmax11".
   services.displayManager.sddm.wayland.enable = lib.mkForce false;
   services.displayManager.defaultSession = lib.mkForce "plasmax11";
 
@@ -410,12 +417,13 @@ in
   #     the card loads the current MT7925 patch image, so a kernel switch does not
   #     change it; nothing to pin there.
   #
-  # Nothing in this file pins a kernel: the hardening below (powersave off, no
-  # ASPM, BT out of autosuspend, sleep verbs refused) is version-independent and
-  # survives an update unchanged. Check the version with:
-  #   nix eval --raw .#nixosConfigurations.desktop-leto.pkgs.linuxKernel.packages.linux_zen.kernel.version
-  # If an update lands on 7.3.0/7.3.1, pin this host to linux_7_2 (or any attr
-  # >= 7.3.2) in mkHost until the next update.
+  # This host pins its kernel in the GPU section above (linux_6_12, for the 470
+  # driver). That is also safe for this card: 6.12 predates the 7.3.0/7.3.1
+  # regression. The hardening below (powersave off, no ASPM, BT out of
+  # autosuspend, sleep verbs refused) is version-independent. Check the version
+  # with:
+  #   nix eval --raw .#nixosConfigurations.desktop-leto.config.boot.kernelPackages.kernel.version
+  # If the pin ever moves to 7.3.0/7.3.1, stop: use >= 7.3.2 or <= 7.2.x.
 
   # --- Nix ---
   # 16 GB RAM -> 2 parallel builds leaves headroom for the desktop and
