@@ -49,8 +49,8 @@ in
   # system/boot/systemd/initrd.nix:195-196; evaluated true for this host) - and
   # in that path stage 1 writes one crypttab entry per LUKS device with the key
   # field "-" (luksroot.nix:590-611), which systemd-cryptsetup opens per
-  # device; the password cache makes the identical passphrase (root, swap and
-  # this volume share it per this file's opening comment) a single prompt -
+  # device; the password cache makes the identical passphrase (root and this
+  # volume share it per this file's opening comment) a single prompt -
   # provided they really do: the SWAP container's passphrase is not recorded
   # anywhere and was never measured, and a mismatch would fall through to a
   # second prompt per systemd-cryptsetup(8). The earlier three-prompt reading

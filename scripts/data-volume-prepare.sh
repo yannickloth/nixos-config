@@ -116,7 +116,7 @@ ls -la /data
 echo "-- preserved trees --"
 ls -la "$dest"
 echo
-echo "Stage 1 done. Next, from the repo root (plan section 5, items 5-7):"
+echo "Stage 1 done. Next, from the repo root (plan section 5, items 5-8):"
 echo "  # 5. apply as a boot entry; 6. CONFIRM THE BOOT DEFAULT; 7. reboot. 'boot' builds the generation,"
 echo "  #      installs it as the boot-loader default and does NOT activate"
 echo "  #      (switch-to-configuration-ng main.rs:110-116, :1847-1850, Boot exits"
