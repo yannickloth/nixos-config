@@ -475,8 +475,11 @@ in
     apiKey = "strata";
     # Force the service to serve this declarative config so the UI cannot
     # overwrite the API key (the UI writes into the run config, which then
-    # overrides the env var).
-    defaultConfig = "$HOME/.config/strata/run.json";
+    # overrides the env var). The path must be absolute: systemd does not
+    # expand $HOME in an Environment= value, and strata-server then reports
+    # "is not a file - ignored" and serves the newest `strata launch` config
+    # instead (measured on both hosts, 2026-12-09).
+    defaultConfig = "${config.home.homeDirectory}/.config/strata/run.json";
     # The declarative run config is installed by the file below. It must
     # match what `strata launch` writes, except `api_key` is always "strata"
     # so the UI cannot generate a random key and break the proxy.
@@ -857,205 +860,136 @@ in
     chmod 0600 "$HOME/.config/strata/api-key.env"
   '';
 
-  # Declarative Strata run config. The UI saves a random API key on every
-  # change, breaking the proxy. This config forces api_key back to "strata"
-  # on every activation so the service always serves a valid key.
-  # Paths are host-conditional: p16 uses /data/, server-nike uses ~/.local/share/.
+  # Declarative Strata run config — the file `strata-server` serves on both
+  # inference hosts (strata.defaultConfig below). The UI saves a random API
+  # key on every change, breaking the proxy; api_key is always "strata" here.
+  #
+  # One model per instance. server-nike serves swift-1.5-iq3_s across both
+  # RTX 3060 cards (layer split), and its 48 GiB hugepage pool covers that
+  # model's 46.84 GiB expert arena. laptop-p16 keeps swift-1.5-iq3_xxs: RAM
+  # is the scarce resource there, and an IQ3_S run misses the arena (see
+  # hosts/laptop-p16/laptop-p16.nix). The two hosts therefore serve different
+  # quants behind the same proxy ranks.
+  #
+  # The vision "exe" carries an engine version in its path; the server
+  # re-points it at the installed component on every start
+  # (serve/server_parts/http_api.py:739, with_current_reader), so the version
+  # written here only has to name the engine folder it was written against.
   home.file.".config/strata/run.json" = {
-    text = (import ../../lib).jsonFile {
-      exe = "component:strata-engine";
-      args = [
-        "--pack"
-        (
-          if isP16 then
-            "/data/Strata-data/packs/swift-iq3_xxs"
+    text = (import ../../lib).jsonFile (
+      let
+        strataData =
+          if isP16 then "/data/Strata-data" else "${config.home.homeDirectory}/.local/share/Strata-data";
+        strataRuntime =
+          if isP16 then "/data/strata" else "${config.home.homeDirectory}/.local/share/strata";
+        strataModel =
+          if isNike then
+            {
+              name = "swift-1.5-iq3_s";
+              pack = "swift-iq3_s";
+              dir = "swift-IQ3_S";
+              file = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf";
+              log = "iq3_s-256k.engine.log";
+            }
           else
-            "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs"
-        )
-        "--native"
-        (
-          if isP16 then
-            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+            {
+              name = "swift-1.5-iq3_xxs";
+              pack = "swift-iq3_xxs";
+              dir = "swift-IQ3_XXS";
+              file = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
+              log = "iq3_xxs-256k.engine.log";
+            };
+        strataModelFile = "${strataData}/models/${strataModel.dir}/${strataModel.file}";
+        strataArgs = [
+          "--pack"
+          "${strataData}/packs/${strataModel.pack}"
+          "--native"
+          strataModelFile
+          "--ple-gguf"
+          strataModelFile
+          "--expert-profile"
+          "${strataRuntime}/data/expert-profile.bin"
+          "--expert-cache"
+          "auto"
+          "--prefill"
+          "auto"
+          "--spec"
+          "4"
+          "--spec-min-p"
+          "0.5"
+          "--mtp"
+          "${strataData}/mtp/rt"
+          "--max-context"
+          "262144"
+          "--kv"
+          "int8"
+        ]
+        # What `strata launch` wrote on laptop-p16, and what its live engine
+        # receives (verified on the engine cmdline). server-nike's engine
+        # runs without these two flags.
+        ++ lib.optionals isP16 [
+          "--ple-io"
+          "ram"
+        ]
+        ++ [
+          "--kv-resident"
+          "32768"
+          "--vision"
+        ]
+        ++ lib.optionals isP16 [ "--prompt-cache-tail" ];
+      in
+      {
+        exe = "component:strata-engine";
+        args = strataArgs;
+        cwd = strataRuntime;
+        tokenizer = "${strataData}/packs/${strataModel.pack}/tokenizer";
+        model_name = strataModel.name;
+        log = "${config.home.homeDirectory}/.local/state/strata/launch/${strataModel.log}";
+        lib_dirs = [ ];
+        port = 8080;
+        # server-nike splits the model across both cards. gpu_roles keeps the
+        # launch UI's choice: card 0 takes the first layers, card 1 is Main and
+        # is staged last. laptop-p16 serves from its single card; every other
+        # host keeps the one-card default (this file is inert there, but the
+        # value stays host-neutral like the original).
+        gpu =
+          if isNike then
+            [
+              0
+              1
+            ]
           else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-        )
-        "--ple-gguf"
-        (
-          if isP16 then
-            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-        )
-        "--expert-profile"
-        (
-          if isP16 then
-            "/data/strata/data/expert-profile.bin"
-          else
-            "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin"
-        )
-        "--expert-cache"
-        "auto"
-        "--prefill"
-        "auto"
-        "--spec"
-        "4"
-        "--spec-min-p"
-        "0.5"
-        "--mtp"
-        (
-          if isP16 then
-            "/data/Strata-data/mtp/rt"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt"
-        )
-        "--max-context"
-        "262144"
-        "--kv"
-        "int8"
-        "--kv-resident"
-        "32768"
-        "--vision"
-      ];
-      cwd = if isP16 then "/data/strata" else "${config.home.homeDirectory}/.local/share/strata";
-      tokenizer =
-        if isP16 then
-          "/data/Strata-data/packs/swift-iq3_xxs/tokenizer"
-        else
-          "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs/tokenizer";
-      model_name = "swift-1.5-iq3_xxs";
-      log = "${config.home.homeDirectory}/.local/state/strata/launch/iq3_xxs-256k.engine.log";
-      lib_dirs = [ ];
-      port = 8080;
-      gpu = 0;
-      gpus_asked = true;
-      vision = {
-        exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.70-linux-x86_64-cuda/strata-vision";
-        mmproj =
-          if isP16 then
-            "/data/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
-        model =
-          if isP16 then
-            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
-        gpu = false;
-        max_tokens = 300;
-        threads = 12; # p16: 12 threads, server-nike: 6 threads
-      };
-      api_monitor = true;
-      idle_unload_s = 0;
-      env = {
-        STRATA_ADAPT_OVERLAP = "0";
-      };
-      args_written = [
-        "--pack"
-        (
-          if isP16 then
-            "/data/Strata-data/packs/swift-iq3_xxs"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs"
-        )
-        "--native"
-        (
-          if isP16 then
-            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-        )
-        "--ple-gguf"
-        (
-          if isP16 then
-            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-        )
-        "--expert-profile"
-        (
-          if isP16 then
-            "/data/strata/data/expert-profile.bin"
-          else
-            "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin"
-        )
-        "--expert-cache"
-        "auto"
-        "--prefill"
-        "auto"
-        "--spec"
-        "4"
-        "--spec-min-p"
-        "0.5"
-        "--mtp"
-        (
-          if isP16 then
-            "/data/Strata-data/mtp/rt"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt"
-        )
-        "--max-context"
-        "262144"
-        "--kv"
-        "int8"
-        "--kv-resident"
-        "32768"
-        "--vision"
-      ];
-      api_key = config.strata.apiKey; # always "strata"
-      open_browser = false;
-      args_derived = [
-        "--pack"
-        (
-          if isP16 then
-            "/data/Strata-data/packs/swift-iq3_xxs"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs"
-        )
-        "--native"
-        (
-          if isP16 then
-            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-        )
-        "--ple-gguf"
-        (
-          if isP16 then
-            "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-        )
-        "--expert-profile"
-        (
-          if isP16 then
-            "/data/strata/data/expert-profile.bin"
-          else
-            "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin"
-        )
-        "--expert-cache"
-        "auto"
-        "--prefill"
-        "auto"
-        "--spec"
-        "4"
-        "--spec-min-p"
-        "0.5"
-        "--mtp"
-        (
-          if isP16 then
-            "/data/Strata-data/mtp/rt"
-          else
-            "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt"
-        )
-        "--max-context"
-        "262144"
-        "--kv"
-        "int8"
-        "--kv-resident"
-        "32768"
-        "--vision"
-      ];
-    };
+            0;
+        gpus_asked = true;
+        vision = {
+          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.77-linux-x86_64-cuda/strata-vision";
+          mmproj = "${strataData}/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
+          model = strataModelFile;
+          gpu = false;
+          max_tokens = 300;
+          threads = if isNike then 16 else 12;
+        };
+        api_monitor = true;
+        idle_unload_s = 0;
+        env = {
+          STRATA_ADAPT_OVERLAP = "0";
+        };
+        # args_written and args_derived record what `strata --setup` last wrote;
+        # they carry the same engine arguments.
+        args_written = strataArgs;
+        args_derived = strataArgs;
+        api_key = config.strata.apiKey; # always "strata"
+        open_browser = false;
+      }
+      // lib.optionalAttrs isNike {
+        gpu_roles = {
+          "0" = "helper";
+          "1" = "main";
+        };
+        gpu_order = "as_given";
+        layer_split = "auto";
+      }
+    );
   };
 
   # agenix (home-manager module): decrypt nicky's personal API keys at activation

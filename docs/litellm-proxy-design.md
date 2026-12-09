@@ -145,12 +145,13 @@ tier, never a routine target.
 
 ### Local model policy
 
-One resident Strata model serves the whole local stack; the Studio Nemotron is
-sergeant's last-resort tier:
+One resident Strata model per instance serves the whole local stack; the Studio
+Nemotron is sergeant's last-resort tier:
 
 | Local model | Role |
 | --- | --- |
-| `swift-1.5-iq3_xxs` (Swift 1.5, served by Strata) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35; simple-shuffle makes a weighted pick inside the order tier |
+| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35; simple-shuffle makes a weighted pick inside the order tier |
+| `swift-1.5-iq3_xxs` (the same family, IQ3_XXS, served by Strata on **laptop-p16**) | the same six ranks at the same orders, weight 35. The quant differs per instance: server-nike's 48 GiB hugepage pool covers the IQ3_S arena, while laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models") |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | sergeant order 2 — only when the Strata engine cannot answer |
 
 **How the two-instance shuffle works.** LiteLLM has no cross-`model_name`

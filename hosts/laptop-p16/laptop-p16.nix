@@ -120,7 +120,7 @@ with lib;
   #   iq3_xxs  39.97 GiB = 20465 pages  (7 run logs, 128k and 256k contexts)
   #   iq3_s    46.84 GiB = 23983 pages  (Swift 1.5 and Qwen3.8-Flash-Next logs)
   # This host serves ONLY swift-1.5-iq3_xxs: the run config in
-  # users/nicky/nicky-hm.nix points at the IQ3_XXS shard on every host. 22528
+  # users/nicky/nicky-hm.nix points at the IQ3_XXS shard on this host. 22528
   # pages (44 GiB) therefore covers its 39.97 GiB arena with 4.03 GiB to spare.
   # It is 1455 pages (2.84 GiB) short of iq3_s ON PURPOSE: an IQ3_S run here
   # would read its experts from the file instead of the arena (3.6 tok/s
@@ -128,9 +128,8 @@ with lib;
   # of RAM free and ~55 GiB of swap in use. The 48 GiB pool it carried before
   # was sized for a tier it does not serve; the 4 GiB it returned here matters
   # more than headroom for a tier that lives on server-nike.
-  # server-nike keeps 24576 (48 GiB) because that host is the IQ3_S candidate
-  # (the shards are already staged there). Moving THIS host to IQ3_S means
-  # 25600 pages (50 GiB) AND proving the RAM first.
+  # server-nike keeps 24576 (48 GiB) because that host serves IQ3_S. Moving
+  # THIS host to IQ3_S means 25600 pages (50 GiB) AND proving the RAM first.
   # vm.nr_overcommit_hugepages stays 0: the arena must be fully covered at mmap
   # time. Only reserve it when nicky's home-manager profile actually enables
   # Strata on this host; a fixed pool is parked RAM that normal allocations

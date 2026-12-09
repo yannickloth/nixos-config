@@ -412,23 +412,31 @@ let
     };
   };
 
-  # The single resident Strata model, loaded on both engines (one model per
-  # engine — a swap costs a full load; see docs/litellm-proxy-design.md
-  # "Local model policy"). `strata launch` writes --max-context 262144 and
-  # the live GET /v1/models reports n_ctx 262144 on both hosts. Output 65536
-  # sits inside the shared window, same as the lieutenant rank card.
-  strataModels = {
-    "swift-1.5-iq3_xxs" = {
-      name = "swift-1.5-iq3_xxs @ Strata (local engine)";
-      attachment = true; # the same weights serve the proxy's lieutenant-v
-      # vision slot (pixel tests passed; live /v1/models reports
-      # input_modalities text+image), so the direct path keeps a vision slot
-      # while the gateway is down
+  # The resident Strata model, one per host (one model per engine — a swap
+  # costs a full load; see docs/litellm-proxy-design.md "Local model policy").
+  # server-nike serves swift-1.5-iq3_s: its 48 GiB hugepage pool covers that
+  # model's 46.84 GiB expert arena, and both RTX 3060 cards hold the layers.
+  # laptop-p16 keeps swift-1.5-iq3_xxs: RAM is the scarce resource there
+  # (hosts/laptop-p16/laptop-p16.nix). `strata launch` writes --max-context
+  # 262144 and the live GET /v1/models reports n_ctx 262144 on both hosts.
+  # Output 65536 sits inside the shared window, same as the lieutenant rank card.
+  strataModelCard =
+    id:
+    {
+      name = "${id} @ Strata (local engine)";
+      attachment = true; # both quants serve the proxy's vision slots (pixel
+      # tests passed; live /v1/models reports input_modalities text+image), so
+      # the direct path keeps a vision slot while the gateway is down
       limit = {
         context = 262144;
         output = 65536;
       };
     };
+  strataModelsNike = {
+    "swift-1.5-iq3_s" = strataModelCard "swift-1.5-iq3_s";
+  };
+  strataModelsP16 = {
+    "swift-1.5-iq3_xxs" = strataModelCard "swift-1.5-iq3_xxs";
   };
 
   # Unsloth Studio on server-nike — the sergeant rank's order-2 tier, kept as
@@ -746,7 +754,7 @@ let
         baseURL = "http://server-nike:8080/v1";
         apiKey = "strata";
       };
-      models = strataModels;
+      models = strataModelsNike;
     };
     strata-p16 = {
       package = "aisdk:@ai-sdk/openai-compatible";
@@ -754,7 +762,7 @@ let
         baseURL = "http://laptop-p16:8080/v1";
         apiKey = "strata";
       };
-      models = strataModels;
+      models = strataModelsP16;
     };
 
     # Unsloth Studio on this host — the sergeant rank's order-2 tier; a

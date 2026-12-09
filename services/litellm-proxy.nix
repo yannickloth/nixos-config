@@ -7,8 +7,9 @@
 # deployments when server-nike is unreachable, so server-nike is where the
 # global spend log and latency metrics live. Every other host reaches the
 # server-nike instance over Tailscale (http://server-nike:4000/v1). server-nike
-# hosts the proxy next to the swift-1.5 pool (two Strata instances: loopback on
-# server-nike, one Tailscale hop from laptop-p16).
+# hosts the proxy next to the swift-1.5 pool: two Strata instances, one per
+# host (server-nike serves swift-1.5-iq3_s, laptop-p16 serves
+# swift-1.5-iq3_xxs — see "Local model policy" in docs/litellm-proxy-design.md).
 # Three classes of model name:
 #   - the rank ladder of docs/ai-ranks.md. Every model of every ranked provider
 #     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API,
@@ -237,8 +238,11 @@ let
       # ---------------------------------------------------------------------------
       # Standing stack (local + free cloud): the auto-fallback ladder
       #
-      # One Strata model (swift-1.5-iq3_xxs) runs on two machines: server-nike
-      # (loopback, co-located with the proxy) and laptop-p16 (one Tailscale hop).
+      # One Strata model per instance: server-nike serves swift-1.5-iq3_s
+      # (loopback, co-located with the proxy) and laptop-p16 serves
+      # swift-1.5-iq3_xxs (one Tailscale hop). Same family, different quant:
+      # server-nike's 48 GiB hugepage pool covers the IQ3_S arena, and
+      # laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models").
       # LiteLLM has NO cross-model_name deployment reference: a model_name cannot
       # "use" another model_name's deployments. So every rank that uses Strata
       # carries the instance pair itself — two same-order deployments, one per
@@ -277,7 +281,7 @@ let
       # rank, and the measured 3x is not worth the answer quality there.
       - model_name: "sergeant"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/swift-1.5-iq3_s
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -369,7 +373,7 @@ let
           output_cost_per_token: 0
       - model_name: "warrant-officer"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/swift-1.5-iq3_s
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -432,7 +436,7 @@ let
           output_cost_per_token: 0
       - model_name: "warrant-officer-v"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/swift-1.5-iq3_s
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -504,7 +508,7 @@ let
           output_cost_per_token: 0
       - model_name: "second-lieutenant"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/swift-1.5-iq3_s
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -558,7 +562,7 @@ let
       # ladder.
       - model_name: "lieutenant"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/swift-1.5-iq3_s
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
@@ -602,7 +606,7 @@ let
       # itself (fast 429 -> the router falls through to the next vision rank).
       - model_name: "lieutenant-v"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/swift-1.5-iq3_s
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set

@@ -24,7 +24,7 @@ Research date: 2026-11-21. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-
 | OR-1 | **Private** | | | Sub-1B models. Space for tiny executors later. |
 | OR-2 | **Corporal** | | | 1–3B models. Space for smaller executors. |
 | OR-3 | **Corporal Chief** | | | 3–5B models. |
-| OR-4 | **Sergeant** | `swift-1.5-iq3_xxs` (primary) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata (local, server-nike) + Unsloth Studio | Fast executor. Faithful instruction following, subagent-level tasks. The primary tier serves the same resident weights as the Warrant Officer's local fallback; the Studio Nemotron answers only when Strata is absent. |
+| OR-4 | **Sergeant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata (local, both hosts) + Unsloth Studio | Fast executor. Faithful instruction following, subagent-level tasks. The primary tier is the same Strata pair the Warrant Officer uses as its local fallback; the Studio Nemotron answers only when Strata is absent. |
 
 ## Warrant Officers (OR-5 to OR-9)
 
@@ -33,15 +33,15 @@ Research date: 2026-11-21. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-
 | OR-5 | **First Sergeant** | | | 5–10B models. |
 | OR-6 | **First Sergeant Chief** | | | 10–15B models. |
 | OR-7 | **First Sergeant Major** | | | 15–20B models. |
-| OR-8 | **Warrant Officer** | `Qwen/Qwen3.6-35B-A3B-FP8` (cloud) · `swift-1.5-iq3_xxs` (local) | Hetzner (free cloud) + Strata (local) | Workhorse. One rank, two deployments — free-cloud primary, local Strata fallback. The two orders serve different models. Both are natively multimodal; the vision slot is the sibling rank `warrant-officer-v` (same two deployments). |
+| OR-8 | **Warrant Officer** | `Qwen/Qwen3.6-35B-A3B-FP8` (cloud) · `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) (local) | Hetzner (free cloud) + Strata (local) | Workhorse. One rank, two deployments — free-cloud primary, local Strata fallback. The two orders serve different models. Both are natively multimodal; the vision slot is the sibling rank `warrant-officer-v` (same two deployments). |
 | OR-9 | **Chief Warrant Officer** | | | Reserved. |
 
 ## Junior Officers (OF-1a to OF-2)
 
 | NATO | English | Model | Source | Purpose |
 |---|---|---|---|---|
-| OF-1a | **Second Lieutenant** | `Qwen3.8-27B` (primary) · `swift-1.5-iq3_xxs` (fallback) | Hetzner Inference (free cloud) + Strata (local) | `Qwen3.8-27B` is the dense 27B at ~28 tok/s; cleaner output than the abliterated siblings. Falls back to the resident Strata model when the free cloud is absent. **The fallback is not a 27B:** Swift 1.5 ships twice — `Swift-1.5-Qwen3.8-27B` and `Swift1.5-Qwen3.8-Flash-Next` — and only the second is deployed (177B params, IQ3_XXS, 75.97 GB). This rank therefore runs a larger model on its fallback than on its primary, which is why the fallback row is not the place to buy depth: it runs at `reasoning_effort: low`. |
-| OF-1b | **Lieutenant** | `swift-1.5-iq3_xxs` | Strata (local) | **Default model.** Deep reasoning, 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 384K the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Natively multimodal model; the vision slot is the sibling rank `lieutenant-v` (same model). |
+| OF-1a | **Second Lieutenant** | `Qwen3.8-27B` (primary) · `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) (fallback) | Hetzner Inference (free cloud) + Strata (local) | `Qwen3.8-27B` is the dense 27B at ~28 tok/s; cleaner output than the abliterated siblings. Falls back to the resident Strata model when the free cloud is absent. **The fallback is not a 27B:** Swift 1.5 ships twice — `Swift-1.5-Qwen3.8-27B` and `Swift1.5-Qwen3.8-Flash-Next` — and only the second is deployed (177B params; IQ3_S on server-nike, IQ3_XXS on laptop-p16). This rank therefore runs a larger model on its fallback than on its primary, which is why the fallback row is not the place to buy depth: it runs at `reasoning_effort: low`. |
+| OF-1b | **Lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata (local) | **Default model.** Deep reasoning, 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 384K the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Natively multimodal model; the vision slot is the sibling rank `lieutenant-v` (same model). |
 | OF-2 | **Captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `captain-v`. $0.15/$0.60 off-peak. |
 
 ## Senior Officers (OF-3 to OF-5)
@@ -121,20 +121,23 @@ Four ids over two serving deployments, all `max_model_len` 262144, all accepting
 
 | Model | Rank | Purpose |
 |---|---|---|
-| `swift-1.5-iq3_xxs` (Swift 1.5 Flash-Next, IQ3_XXS, via Strata on **server-nike**) | Sergeant (OR-4) order 1, Lieutenant (OF-1b) order 1, Lieutenant-v order 1, Warrant Officer (OR-8) order 2, Warrant Officer-v order 2, Second Lieutenant (OF-1a) order 2 | One of two Strata instances. In the NixOS proxy (server-nike) **every** local rank carries a deployment on **both** hosts, weighted 65/35 (this host 65), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
-| `swift-1.5-iq3_xxs` (the same file, via Strata on **laptop-p16**) | the same six rows at the same orders, weight 35 | The same logical engine's second half; the `-v` slots use it too. |
+| `swift-1.5-iq3_s` (Swift 1.5 Flash-Next, IQ3_S, via Strata on **server-nike**) | Sergeant (OR-4) order 1, Lieutenant (OF-1b) order 1, Lieutenant-v order 1, Warrant Officer (OR-8) order 2, Warrant Officer-v order 2, Second Lieutenant (OF-1a) order 2 | One of two Strata instances. In the NixOS proxy (server-nike) **every** local rank carries a deployment on **both** hosts, weighted 65/35 (this host 65), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
+| `swift-1.5-iq3_xxs` (the same model family, IQ3_XXS, via Strata on **laptop-p16**) | the same six rows at the same orders, weight 35 | The same logical engine's second half; the `-v` slots use it too. It keeps the smaller quant because laptop-p16 is RAM-bound: an IQ3_S run misses the expert arena there. |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | Sergeant (OR-4) fallback | Answers only when the Strata engine is absent; it costs a model load. |
 
-**Quant tier is the same on both hosts on purpose.** Each Strata run serves
-`Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS` (39.97 GiB expert arena; KLD 0.240139
-against Swift BF16). `server-nike` has the IQ3_S shards staged
-(46.84 GiB arena; KLD 0.144674, 39.75% lower) but does **not** serve them: a
-per-host fidelity tier would put two different quantizations behind one proxy
-model id, and the measured difference does not survive at task level — the
-GSQ-RCO card reports ~100% BF16 recovery at both tiers, and its own task
-averages do not order monotonically with KLD. One model identity is worth more
-than 39.75% of a divergence no benchmark resolves. If it is ever switched:
-`vm.nr_hugepages` rises to 25600 (50 GiB) on that host first.
+**Quant tier differs per host on purpose.** `server-nike` serves
+`Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` (46.84 GiB expert arena; KLD 0.144674
+against Swift BF16): its 48 GiB hugepage pool (`vm.nr_hugepages` 24576 covers
+the 23983-page arena) and its two RTX 3060 cards hold it. `laptop-p16` serves
+`...-IQ3_XXS` (39.97 GiB arena; KLD 0.240139): RAM is the scarce resource
+there, and its 44 GiB pool is 1455 pages short of the IQ3_S arena, so an IQ3_S
+run would read experts from the file (3.6 tok/s measured, against 67-70 tok/s
+when covered). The two hosts therefore put two quantizations behind one proxy
+rank. That is accepted because the GSQ-RCO card reports ~100% BF16 recovery at
+both tiers and its task averages do not order monotonically with KLD, so the
+quality difference does not resolve at task level — while the throughput cost
+of IQ3_S on laptop-p16 would be large. The earlier policy was one tier on both
+hosts; server-nike moved to IQ3_S on 2026-12-09.
 
 ## Reasoning effort and thinking budget (Strata)
 
@@ -252,11 +255,11 @@ inside a session.
 
 | Rank | Proxy name | Deployments (model @ backend, order) | Context | Notes |
 |---|---|---|---|---|
-| Sergeant (OR-4) | `sergeant` | 1: `swift-1.5-iq3_xxs` @ Strata (server-nike) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`, explicit-only; order 2 is last resort. |
-| Warrant Officer (OR-8) | `warrant-officer` | 1: `Qwen/Qwen3.6-35B-A3B-FP8` @ Hetzner · 2: `swift-1.5-iq3_xxs` @ Strata (server-nike) | 262144 / 262144 | free-cloud primary, local Strata fallback; different models per order, same window. |
+| Sergeant (OR-4) | `sergeant` | 1: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`, explicit-only; order 2 is last resort. |
+| Warrant Officer (OR-8) | `warrant-officer` | 1: `Qwen/Qwen3.6-35B-A3B-FP8` @ Hetzner · 2: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS) | 262144 / 262144 | free-cloud primary, local Strata fallback; different models per order, same window. |
 | Warrant Officer (vision) | `warrant-officer-v` | same deployments as `warrant-officer` | 262144 / 262144 | the `-v` slot carries vision (both deployments verified). |
-| Second Lieutenant (OF-1a) | `second-lieutenant` | 1: `Qwen3.8-27B` @ Hetzner · 2: `swift-1.5-iq3_xxs` @ Strata (server-nike) | 262144 / 262144 | free cloud primary; the resident local model is the fallback. |
-| Lieutenant (OF-1b) | `lieutenant` | `swift-1.5-iq3_xxs` @ Strata | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 384K. |
+| Second Lieutenant (OF-1a) | `second-lieutenant` | 1: `Qwen3.8-27B` @ Hetzner · 2: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS) | 262144 / 262144 | free cloud primary; the resident local model is the fallback. |
+| Lieutenant (OF-1b) | `lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16) | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 384K. |
 | Lieutenant (vision) | `lieutenant-v` | same deployment as `lieutenant` | 262144 | the `-v` slot carries vision (verified). |
 | Captain (OF-2) | `captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped. |
 | Captain (vision) | `captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models`. |
