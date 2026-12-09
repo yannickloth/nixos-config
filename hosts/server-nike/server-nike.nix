@@ -29,10 +29,11 @@ with lib;
     # boot-critical class that remains by design is a missing DISK.
     ../../roles/data-volume.nix
 
-    # Host delta (like laptop-xps and desktop-leto): sddm.wayland = false for
-    # the NVIDIA open driver — kwin_wayland spins on open NVIDIA KMS/drm-mode
-    # paths. family-host's xserver.nix enables Plasma + sddm; this corrects
-    # the NVIDIA bit.
+    # Plasma packages for the desktop stack. desktop/plasma.nix is
+    # packages-only and does not touch the display manager: after this import
+    # services.displayManager.sddm.wayland.enable is still true, so this host
+    # keeps Plasma's Wayland greeter. The X11-greeter override is desktop-leto's
+    # alone (its 470 branch has no GBM), not a host delta shared with this host.
     ../../desktop/plasma.nix
 
     # USB Wi-Fi dongles (two Realtek RTL8191SU/RTL8188SU sticks). Driven by
