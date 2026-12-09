@@ -262,11 +262,20 @@ in
   #
   # providedSessions must be restated, not inherited. The pool builder verifies
   # every declared name against the package's own desktop files
-  # (services/display-managers/default.nix:22-25), derives sessionNames from it
-  # (:209) and checks defaultSession against that list (:192); the option type
-  # itself rejects a package without a non-empty providedSessions (:123-127).
-  # Declaring "plasma" here would fail the build; "plasmax11" is what this
-  # package now provides.
+  # (services/display-managers/default.nix:22-25); it derives sessionNames from
+  # that same list (services/display-managers/default.nix:209), which the
+  # defaultSession assertion then checks (services/display-managers/default.nix:192);
+  # and the option type rejects a package whose providedSessions is empty
+  # (services/display-managers/default.nix:123-127). Declaring "plasma" here
+  # would fail the build; "plasmax11" is what this package now provides.
+  # The check runs one way only (declared -> file): if upstream ever ships a
+  # second *X11* session, it lands in the pool and is offered, which is fine —
+  # it just cannot be named by defaultSession.
+  #
+  # Capability is deliberately untouched: kwin (which ships kwin_wayland),
+  # plasma-workspace (startplasma-wayland) and qtwayland are in plasma6.nix's
+  # requiredPackages, so a user can still start Wayland from a TTY. What is
+  # gone is the greeter entry, i.e. the thing that dead-ended this host.
   #
   # mkForce is load-bearing, not stylistic: sessionPackages is types.listOf,
   # which merges per element and concatenates across definitions, so a plain
@@ -290,6 +299,22 @@ in
         providedSessions = [ "plasmax11" ];
       }
     )
+  ];
+
+  # Nothing above fails loudly if a future nixpkgs moves the Plasma session
+  # package to another option: the mkForce would keep evaluating and quietly
+  # stop removing anything. This turns "no Wayland session in the pool" into an
+  # evaluation-time property, checked against whatever the pool is built from.
+  assertions = [
+    {
+      assertion =
+        !(lib.any (p: lib.elem "plasma" p.providedSessions) config.services.displayManager.sessionPackages);
+      message = ''
+        desktop-leto: the session pool provides the "plasma" (Wayland) session
+        again. This host cannot run it (GT 730 on the proprietary 470 branch, no
+        GBM); extend the sessionPackages narrowing above.
+      '';
+    }
   ];
 
   # Greeter theme: leave it at the default. plasma6.nix sets "breeze", which

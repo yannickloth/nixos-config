@@ -40,9 +40,10 @@ with lib;
           # (true), i.e. the greeter itself runs on Wayland. Hosts that cannot
           # start a Wayland compositor turn it off in their own file —
           # desktop-leto does, because its GT 730 is on the proprietary 470
-          # branch (no GBM since 495). This is not a driver-class rule: the
-          # Ampere hosts also run proprietary modules but keep the Wayland
-          # greeter.
+          # branch (it predates the GBM API, added in 495). This is not a
+          # driver-class rule: the Ampere hosts also run proprietary modules but
+          # evaluate the Wayland greeter (laptop-p16 is not a NixOS target at
+          # runtime, only evaluated here).
         };
       };
       # gnome.gnome-keyring.enable = lib.mkForce false;
