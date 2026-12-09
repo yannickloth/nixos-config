@@ -184,7 +184,14 @@ let
     lightcraft = { roots = "none"; };
     pdfcraft = { };
     effectcraft = { };
-    anicraft = { roots = "none"; };
+    # filmcraft, lightcraft, cadcraft and gridcraft take no confinement flags (see
+    # their entries below), so they are `roots = "none"`. anicraft is not one of
+    # them: `anicraft-cli mcp` refuses to start without both
+    # --automation-read-root and --automation-write-root, so `roots = "none"`
+    # left that server dead in every session — and the only trace was the
+    # server's own stderr, which is why it went unnoticed. It takes the same
+    # automation confinement as the other editing apps.
+    anicraft = { };
     designcraft = { };
     figcraft = { };
     texturecraft = { roots = "short"; };
@@ -813,6 +820,171 @@ let
         })
       (attrNames providers)
   );
+  # The MCP servers this module configures — one definition, rendered into
+  # both opencode.json (opencode's shape) and ~/.pi/agent/mcp.json (pi's
+  # shape, see piMcpServers). Keeping the data here rather than writing the
+  # two files independently is what stops the harnesses from drifting apart.
+  mcpServers =
+    craftServers // optionalAttrs hasLocalInference {
+      # System One decision tools straight from local Unsloth Studio, so
+      # decisional prompts stay on this machine. Studio serves this
+      # itself: routes/systemone.py builds a FastMCP ("Unsloth
+      # Decisions") mounted at /mcp/decisions with stateless_http and
+      # json_response, exposing one tool, `decide(state, questions)`,
+      # whose schema documents the noul / choice / score question types.
+      # So there is no vendor client and no npx package to pin; the
+      # endpoint runs Laya on CPU (see packages/unsloth-studio/home.nix).
+      #
+      # Auth is the owner's Studio key — the same file
+      # setupOpenCodeKeys materializes as ~/.config/opencode/keys/unsloth.key.
+      # /mcp/decisions is wrapped in RequireStudioAuth, which calls
+      # security() directly and so bypasses keyless admission: a dummy
+      # bearer gets 401 (verified), the real key gets 200. oauth = false
+      # because this is a header credential, not an OAuth server.
+      #
+      # Tools surface as systemone_<tool> (here systemone_decide). If the
+      # connection reports 401, the `{file:}` substitution is not being
+      # applied inside headers on this OpenCode build; switch to
+      # "Bearer {env:UNSLOTH_API_KEY}" and export that variable.
+      systemone = {
+        type = "remote";
+        url = systemoneMcpURL;
+        oauth = false;
+        disabled = false;
+        headers = {
+          Authorization = "Bearer ${keyfile "unsloth"}";
+        };
+      };
+
+      # No Jev MCP here on purpose. The `@jkudish/jev-mcp` stdio server
+      # shipped 12 prompt decompositions (screen, verify, noul, find,
+      # rerank, classify, decide, compare, extract, audit, review, gate)
+      # over the same local System One primitive `systemone_decide`
+      # exposes raw — so it added a third-party `npx -y` package that
+      # executes JS against this state, and nothing the local plugin
+      # does not cover. Those workflows now live in the systemone plugin
+      # (llm-harness-plugins/systemone) against the local decision API.
+      # Do not re-add a hosted Jev client here: it would send local
+      # judgment prompts to a third party.
+    }
+      // optionalAttrs (
+        pkgs ? rea
+        # The AI-unstable overlay is fleet-wide (kids included — see
+        # users/ai-pkgs.nix), so pkgs ? rea alone no longer selects the
+        # adults. The reverse-engineering catalog is adult tooling; the
+        # kids' sessions stay LLM-only.
+        && lib.elem config.home.username [ "nicky" "aeiuno" ]
+      ) {
+      # REA (packages/rea): reverse-engineering toolkit (native binaries,
+      # JS/Electron, .NET, websites, ...) served over stdio MCP. Only
+      # registered for the adult accounts (nicky, aeiuno). Set
+      # disabled = false to hide its large tool catalog from every
+      # session.
+      rea = {
+        type = "local";
+        command = [ "${pkgs.rea}/bin/rea" "mcp" ];
+        disabled = false;
+      };
+    } // optionalAttrs (config.browseros.enable or false) {
+      # BrowserOS neo: agent-driven browser exposing a local MCP server
+      # (claw-server) on :9010. Agents drive the real browser (with the
+      # user's imported Chrome logins) over typed MCP tool calls.
+      browseros-neo = {
+        type = "remote";
+        url = "http://127.0.0.1:9010/mcp";
+        disabled = false;
+      };
+    } // optionalAttrs (config.libreofficeMcp.enable or false) {
+      # LibreOffice MCP (packages/libreoffice-mcp): the extension serves
+      # streamable HTTP from inside the running soffice process, so its
+      # tools act on the document the user has open, not on a copy.
+      # Upstream exposes /, /health (liveness only) and /mcp (the MCP
+      # endpoint) on the configured port; /health is not MCP.
+      #
+      # Local-only, by design: the server binds IPv4 loopback (the
+      # artifact pins Host=127.0.0.1) and upstream's tunnel support is
+      # left off. The URL spells out 127.0.0.1 rather than "localhost"
+      # because this host resolves localhost to ::1 first, which the
+      # server does not listen on — the numeric address makes client and
+      # socket agree without relying on Happy Eyeballs fallback.
+      #
+      # The generated cert has to reach Node-based MCP clients: the
+      # extension serves TLS with a self-signed cert (SAN localhost +
+      # 127.0.0.1, generated into ~/.config/libreoffice/mcp-certs on
+      # first start, which also keeps browser-origin requests out — the
+      # server sends Access-Control-Allow-Origin: *).
+      # packages/libreoffice-mcp/home.nix exports it as
+      # NODE_EXTRA_CA_CERTS, which is how opencode's Node fetch trusts
+      # it. Without that variable the connection fails with a
+      # self-signed certificate error, so a failed connection here
+      # usually means: env var missing (app started outside the HM
+      # session), LibreOffice closed, or the extension not loaded.
+      #
+      # The port comes from the same option that is patched into the
+      # extension (libreofficeMcp.port), never a hardcoded 8765, so two
+      # users on one host do not attach to each other's documents.
+      libreoffice = {
+        type = "remote";
+        url = "https://127.0.0.1:${toString config.libreofficeMcp.port}/mcp";
+        disabled = false;
+      };
+    };
+
+  # pi's MCP file takes pi's shape, not opencode's: a stdio server carries one
+  # `command` plus `args` (opencode puts everything in one command array), a
+  # remote server's `{file:...}` credential interpolation becomes pi's
+  # `!command` form (pi runs a leading "!" as a command and uses its stdout;
+  # opencode substitutes the file contents inline), and `exposure` is pi-only.
+  #
+  # Exposure policy, per pi's docs/mcp.md "Control tool exposure":
+  #   direct   — declared to the model like a built-in tool
+  #   deferred — loaded by tool_search on demand, then called directly
+  #   codemode — reachable only from codemode scripts (pi's default)
+  # BrowserOS neo is the one catalog the upstream browseros-neo skill drives by
+  # name (`run`, `snapshot`, `act`, ...), so it is declared directly; that costs
+  # its 25 schemas (~18k tokens by the server's own tools/list). Every other
+  # server here is a large catalog that matters only sometimes, so `deferred`
+  # keeps it out of the request until a task pulls the tools it needs — and pi
+  # activates tool_search by itself when such a server connects.
+  piMcpExposure = name: if name == "browseros-neo" then "direct" else "deferred";
+
+  piHeaderValue =
+    value:
+    let
+      parts = builtins.match "(.*)[{]file:([^}]*)[}](.*)" value;
+    in
+    if parts == null then
+      value
+    else
+      "!echo ${elemAt parts 0}\$(cat ${elemAt parts 1})${elemAt parts 2}";
+
+  piMcpServer =
+    entry:
+    let
+      # opencode stores the credential file inline ({file:...}); pi runs a
+      # leading "!" as a command instead.
+      headers = mapAttrs (_: piHeaderValue) (entry.headers or { });
+    in
+    {
+      enabled = !(entry.disabled or false);
+    }
+    // (
+      if entry ? command then
+        {
+          command = builtins.head entry.command;
+          args = builtins.tail entry.command;
+        }
+      else
+        { inherit (entry) url; }
+        // optionalAttrs (entry ? headers) { inherit headers; }
+    );
+
+  piMcpServers = listToAttrs (
+    map (serverName: {
+      name = serverName;
+      value = piMcpServer mcpServers.${serverName} // { exposure = piMcpExposure serverName; };
+    }) (attrNames mcpServers)
+  );
 in
 {
   options.opencode = {
@@ -896,112 +1068,7 @@ in
             # the apps are installed for all users (users/common-hm.nix) and run
             # locally with no GPU service or daemon behind them. Only the
             # inference-host servers stay gated.
-            mcp = {
-              servers = craftServers // optionalAttrs hasLocalInference {
-                # System One decision tools straight from local Unsloth Studio, so
-                # decisional prompts stay on this machine. Studio serves this
-                # itself: routes/systemone.py builds a FastMCP ("Unsloth
-                # Decisions") mounted at /mcp/decisions with stateless_http and
-                # json_response, exposing one tool, `decide(state, questions)`,
-                # whose schema documents the noul / choice / score question types.
-                # So there is no vendor client and no npx package to pin; the
-                # endpoint runs Laya on CPU (see packages/unsloth-studio/home.nix).
-                #
-                # Auth is the owner's Studio key — the same file
-                # setupOpenCodeKeys materializes as ~/.config/opencode/keys/unsloth.key.
-                # /mcp/decisions is wrapped in RequireStudioAuth, which calls
-                # security() directly and so bypasses keyless admission: a dummy
-                # bearer gets 401 (verified), the real key gets 200. oauth = false
-                # because this is a header credential, not an OAuth server.
-                #
-                # Tools surface as systemone_<tool> (here systemone_decide). If the
-                # connection reports 401, the `{file:}` substitution is not being
-                # applied inside headers on this OpenCode build; switch to
-                # "Bearer {env:UNSLOTH_API_KEY}" and export that variable.
-                systemone = {
-                  type = "remote";
-                  url = systemoneMcpURL;
-                  oauth = false;
-                  disabled = false;
-                  headers = {
-                    Authorization = "Bearer ${keyfile "unsloth"}";
-                  };
-                };
-
-                # No Jev MCP here on purpose. The `@jkudish/jev-mcp` stdio server
-                # shipped 12 prompt decompositions (screen, verify, noul, find,
-                # rerank, classify, decide, compare, extract, audit, review, gate)
-                # over the same local System One primitive `systemone_decide`
-                # exposes raw — so it added a third-party `npx -y` package that
-                # executes JS against this state, and nothing the local plugin
-                # does not cover. Those workflows now live in the systemone plugin
-                # (llm-harness-plugins/systemone) against the local decision API.
-                # Do not re-add a hosted Jev client here: it would send local
-                # judgment prompts to a third party.
-              }
-                // optionalAttrs (
-                  pkgs ? rea
-                  # The AI-unstable overlay is fleet-wide (kids included — see
-                  # users/ai-pkgs.nix), so pkgs ? rea alone no longer selects the
-                  # adults. The reverse-engineering catalog is adult tooling; the
-                  # kids' sessions stay LLM-only.
-                  && lib.elem config.home.username [ "nicky" "aeiuno" ]
-                ) {
-                # REA (packages/rea): reverse-engineering toolkit (native binaries,
-                # JS/Electron, .NET, websites, ...) served over stdio MCP. Only
-                # registered for the adult accounts (nicky, aeiuno). Set
-                # disabled = false to hide its large tool catalog from every
-                # session.
-                rea = {
-                  type = "local";
-                  command = [ "${pkgs.rea}/bin/rea" "mcp" ];
-                  disabled = false;
-                };
-              } // optionalAttrs (config.browseros.enable or false) {
-                # BrowserOS neo: agent-driven browser exposing a local MCP server
-                # (claw-server) on :9010. Agents drive the real browser (with the
-                # user's imported Chrome logins) over typed MCP tool calls.
-                browseros-neo = {
-                  type = "remote";
-                  url = "http://127.0.0.1:9010/mcp";
-                  disabled = false;
-                };
-              } // optionalAttrs (config.libreofficeMcp.enable or false) {
-                # LibreOffice MCP (packages/libreoffice-mcp): the extension serves
-                # streamable HTTP from inside the running soffice process, so its
-                # tools act on the document the user has open, not on a copy.
-                # Upstream exposes /, /health (liveness only) and /mcp (the MCP
-                # endpoint) on the configured port; /health is not MCP.
-                #
-                # Local-only, by design: the server binds IPv4 loopback (the
-                # artifact pins Host=127.0.0.1) and upstream's tunnel support is
-                # left off. The URL spells out 127.0.0.1 rather than "localhost"
-                # because this host resolves localhost to ::1 first, which the
-                # server does not listen on — the numeric address makes client and
-                # socket agree without relying on Happy Eyeballs fallback.
-                #
-                # The generated cert has to reach Node-based MCP clients: the
-                # extension serves TLS with a self-signed cert (SAN localhost +
-                # 127.0.0.1, generated into ~/.config/libreoffice/mcp-certs on
-                # first start, which also keeps browser-origin requests out — the
-                # server sends Access-Control-Allow-Origin: *).
-                # packages/libreoffice-mcp/home.nix exports it as
-                # NODE_EXTRA_CA_CERTS, which is how opencode's Node fetch trusts
-                # it. Without that variable the connection fails with a
-                # self-signed certificate error, so a failed connection here
-                # usually means: env var missing (app started outside the HM
-                # session), LibreOffice closed, or the extension not loaded.
-                #
-                # The port comes from the same option that is patched into the
-                # extension (libreofficeMcp.port), never a hardcoded 8765, so two
-                # users on one host do not attach to each other's documents.
-                libreoffice = {
-                  type = "remote";
-                  url = "https://127.0.0.1:${toString config.libreofficeMcp.port}/mcp";
-                  disabled = false;
-                };
-              };
-            };
+            mcp = { servers = mcpServers; };
           };
         in
         (import ../lib).jsonFile (baseConfig // {
@@ -1021,23 +1088,13 @@ in
     };
 
     # pi reads MCP servers from its own file (~/.pi/agent/mcp.json, or
-    # .pi/mcp.json in a trusted project): the mcp.servers table further up is
-    # opencode's file and reaches opencode only, which is why the BrowserOS neo
-    # endpoint was invisible to pi even though the entry existed. MCP itself is a
-    # built-in extension in pi (since 0.99.0, "Added codemode, tool search, and
-    # MCP support as built-in extensions"), so nothing has to be installed — only
-    # this file. Same endpoint, same gate and same JSON shape as the opencode
-    # entry, so the two harnesses cannot drift apart.
-    #
-    # `exposure = "direct"` is what makes the upstream browseros-neo skill
-    # usable as written: the skill tells the agent to call `run`, `snapshot`,
-    # `act`, `navigate` by name, which only works when the tools are declared to
-    # the model. pi's default (`codemode`) keeps them out of the tool list and
-    # reaches them from sandboxed JS scripts instead (docs/mcp.md, "Control tool
-    # exposure"), and `deferred` would require a tool_search round first. The
-    # cost is the 25 declared schemas (~18k tokens by the server's own
-    # tools/list); switch this line to "deferred" or "codemode" if that context
-    # is worth less than the skill's direct wording.
+    # .pi/mcp.json in a trusted project): opencode.json's mcp.servers is
+    # opencode's file and reaches opencode only, which is why every endpoint was
+    # invisible to pi even though the entries existed. MCP itself is a built-in
+    # extension in pi (since 0.99.0, "Added codemode, tool search, and MCP
+    # support as built-in extensions"), so nothing has to be installed — only
+    # this file. It is rendered from `mcpServers`, the same table opencode.json
+    # is built from (see piMcpServers), so the two harnesses cannot drift apart.
     #
     # A store symlink (not an activation write) for the same reason as
     # models.json next door: this module is the only writer. pi's own writers are
@@ -1046,13 +1103,7 @@ in
     # if someone tries to save it globally — the honest outcome.
     home.file.".pi/agent/mcp.json".text = (import ../lib).jsonFile {
       "$schema" = "https://pi.dev/schemas/mcp.schema.json";
-      mcpServers = lib.optionalAttrs (config.browseros.enable or false) {
-        browseros-neo = {
-          url = "http://127.0.0.1:9010/mcp";
-          exposure = "direct";
-          description = "The user's BrowserOS neo browser (real, signed-in profile): tabs, snapshot/act, and browser automation scripts.";
-        };
-      };
+      mcpServers = piMcpServers;
     };
 
     # disabled — Open Code Review's official OpenCode integration: native
