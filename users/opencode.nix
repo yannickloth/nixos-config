@@ -948,13 +948,27 @@ let
   #   direct   — declared to the model like a built-in tool
   #   deferred — loaded by tool_search on demand, then called directly
   #   codemode — reachable only from codemode scripts (pi's default)
-  # BrowserOS neo is the one catalog the upstream browseros-neo skill drives by
-  # name (`run`, `snapshot`, `act`, ...), so it is declared directly; that costs
-  # its 25 schemas (~18k tokens by the server's own tools/list). Every other
-  # server here is a large catalog that matters only sometimes, so `deferred`
-  # keeps it out of the request until a task pulls the tools it needs — and pi
-  # activates tool_search by itself when such a server connects.
-  piMcpExposure = name: if name == "browseros-neo" then "direct" else "deferred";
+  # Everything is `deferred`, because `direct` costs its whole schema set on every
+  # request — neo alone is 25 tools (~18k tokens by the server's own tools/list)
+  # — and a task that never touches the browser should not pay for it.
+  #
+  # Exposure does NOT decide whether a server that is down at session start is
+  # reachable later, contrary to what this comment claimed on 2026-12-09. Measure
+  # it, don't reason from "a dropped connection reconnects on the next call"
+  # (docs, "Diagnose connection problems"): that sentence covers a connection
+  # that was established and then dropped. A connect that was *refused* is never
+  # retried. Measured with a stub server (deferred, /tmp/fake_mcp.py, brought up
+  # after pi started): tool_search returned nothing on the first call and nothing
+  # on a second call 10s later, while the same stub was found immediately when it
+  # was up before the session started. `direct` behaves the same, only louder.
+  # The only recovery inside a live session is a manual `/mcp reconnect
+  # browseros-neo` (or `/reload`).
+  #
+  # What actually removes the race is the endpoint being up before the client
+  # connects: `browseros.autostart` (packages/browseros/home.nix) starts the
+  # browser with the desktop session for exactly this reason. If the browser is
+  # closed mid-day, the next session needs that one command.
+  piMcpExposure = "deferred";
 
   piHeaderValue =
     value:
@@ -990,7 +1004,9 @@ let
   piMcpServers = listToAttrs (
     map (serverName: {
       name = serverName;
-      value = piMcpServer mcpServers.${serverName} // { exposure = piMcpExposure serverName; };
+      value = piMcpServer mcpServers.${serverName} // {
+        exposure = piMcpExposure;
+      };
     }) (attrNames mcpServers)
   );
 in

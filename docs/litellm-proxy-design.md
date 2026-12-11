@@ -80,6 +80,16 @@ Unsloth engines. It also answers from the cloud providers directly. That
 traffic is the only part the central spend log cannot see. It is also exactly
 the traffic that a primary outage produces.
 
+This default-first rule is structural, not a property of the routing strategy.
+LiteLLM filters deployments to the lowest `order` tier **before** it applies
+`routing_strategy` (`router.py:10195`), so `least-busy` can never pick a local
+laptop-p16 row while the delegated row is healthy. Verified 2026-12-11 against
+the generated laptop-p16 config (33 model groups, 77 rows): every group carries
+exactly one `order: 0` row at `http://server-nike:4000/v1` with
+`num_retries: 0`, and no local row sits at order 0. `tests/unit.nix`
+(`testDelegationIsDefaultFirst`) asserts the same shape, so a later edit cannot
+quietly promote a local row above the delegation.
+
 Two operational notes:
 
 - The delegation authenticates with `LITELLM_MASTER_KEY`, which
@@ -102,17 +112,23 @@ Two operational notes:
 
 The two Strata engines do not run at the same speed: server-nike measures about
 65-70 tokens per second, laptop-p16 about 35-40. Each rank that uses Strata
-therefore carries a weight per deployment: `weight: 65` on the server-nike
-engine and `weight: 35` on the laptop-p16 engine. `simple-shuffle` makes a
-weighted pick inside the order tier, so the slower engine receives less work
-and both engines drain their queues together. The weights are constants
-measured on 2026-12-01. A hardware change needs a new measurement. The
-loopback row takes the weight of the host's own engine, so laptop-p16's NixOS
-instance labels its own engine 35, not 65.
+therefore carries a `weight` per deployment: `weight: 65` on the server-nike
+engine and `weight: 35` on the laptop-p16 engine. The weights are constants
+measured on 2026-12-01, kept for provenance only. The router runs
+`least-busy`: it picks the deployment with the fewest in-flight requests inside
+the order tier, so the free engine takes the call and the slower engine is
+chosen when the fast one is busy, not at a fixed 35 % rate. A weighted random
+pick (`simple-shuffle`, the setting before 2026-12-11) could not see queue
+depth and sent work to a saturated single-slot engine while the other idled;
+measured on 2026-12-11: request-duration p50 132 s, p95 273 s on the delegated
+rank rows, with both slots busy at once. The loopback row carries the host's own
+engine weight, so laptop-p16's NixOS instance labels its own engine 35, not 65.
 
-A weight must be present on every deployment of its order tier. LiteLLM reads
-the weight of the first deployment in the tier and gives a missing weight 0, so
-a partial weighting would starve the unweighted row.
+A weight is now provenance only: `least-busy` counts in-flight requests and never
+reads `weight`, so a row without one cannot be starved by a weighted peer. The
+values stay on every Strata row so the measured throughput of each engine is
+readable from the config, and so a future switch back to a weighted strategy
+would not silently give the other row 0.
 
 LiteLLM runs the cross-rank cascade only for a model group with more than one
 order level. The delegating host always has two levels, because delegation adds
@@ -150,15 +166,16 @@ Nemotron is sergeant's last-resort tier:
 
 | Local model | Role |
 | --- | --- |
-| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35; simple-shuffle makes a weighted pick inside the order tier |
+| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count) |
 | `swift-1.5-iq3_xxs` (the same family, IQ3_XXS, served by Strata on **laptop-p16**) | the same six ranks at the same orders, weight 35. The quant differs per instance: server-nike's 48 GiB hugepage pool covers the IQ3_S arena, while laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models") |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | sergeant order 2 — only when the Strata engine cannot answer |
 
-**How the two-instance shuffle works.** LiteLLM has no cross-`model_name`
+**How the two-instance pair works.** LiteLLM has no cross-`model_name`
 deployment reference: one model_name cannot reuse another's deployments. So
 each rank that uses Strata carries the instance pair itself — two same-`order`
-deployments (one per instance), each `max_parallel_requests: 1`. `simple-shuffle`
-makes a weighted pick inside the order tier (two in-flight slots), a failure on one
+deployments (one per instance), each `max_parallel_requests: 1`. `least-busy`
+picks the instance with fewer in-flight requests (two in-flight slots), a
+failure on one
 instance promotes the other mid-retry, and only when both fail does the rank's
 fallback chain fire. The `stream_timeout` on these rows (180 s) is the
 first-token budget and must cover the engine's lazy load (~130 s after an idle
@@ -225,8 +242,11 @@ their ids can carry images too; the rank names stay the recommended path.
 ## Routing behavior
 
 - **Priority is `litellm_params.order`**, not weights. Lower order is tried
-  first; `simple-shuffle` picks randomly only within the current order tier.
-  No `rpm`, `tpm` or `weight` knobs are used.
+  first; `least-busy` picks inside the current order tier by in-flight count.
+  No `rpm` or `tpm` knobs are used. `weight:` sits on the Strata rows for
+  provenance (65 / 35, measured throughput) and does not select a deployment —
+  measured 2026-12-11, a weighted lottery over two single-slot engines sent
+  work to the saturated one while the other idled.
 - **Intra-rank failover** is a same-`model_name` deployment list. The router
   retries within the tier, then moves to the next order tier. Multi-model ranks
   order their deployments subscription → pay-per-token → free cloud → local, so

@@ -251,12 +251,14 @@ let
       # LiteLLM has NO cross-model_name deployment reference: a model_name cannot
       # "use" another model_name's deployments. So every rank that uses Strata
       # carries the instance pair itself — two same-order deployments, one per
-      # instance, each max_parallel_requests: 1. simple-shuffle makes a
-      # *weighted* pick within the order tier (weight 65 on the server-nike
-      # engine, 35 on laptop-p16: measured ~65-70 vs ~35-40 tok/s, so the
-      # slower engine receives proportionally less work and both queues drain
-      # together). A failure on one instance promotes the other mid-retry, and
-      # only when both fail does the rank's fallback chain fire.
+      # instance, each max_parallel_requests: 1. The router picks with
+      # least-busy (see router_settings): the engine with fewer in-flight
+      # requests wins, which is what keeps an idle instance working while the
+      # other is saturated. The rows still carry `weight:` (65 server-nike, 35
+      # laptop-p16, measured ~65-70 vs ~35-40 tok/s) for provenance only —
+      # least-busy ignores weights, so the old weighted lottery is not what
+      # runs. A failure on one instance promotes the other mid-retry, and only
+      # when both fail does the rank's fallback chain fire.
       #
       # Keys: both engines accept the literal `strata` key (the STRATA_API_KEY
       # default). Verified 2026-12-01 on laptop-p16 over loopback and over the
@@ -555,7 +557,8 @@ let
 
       # Lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
       # The Strata instance pair at order 1 (see the standing-stack note):
-      # simple-shuffle picks between server-nike and laptop-p16.
+      # least-busy picks the instance with fewer in-flight requests, so the
+      # free engine takes the call instead of a weighted coin either way.
       # max_parallel_requests: 1 on each instance — each engine is single-slot:
       # a 429 from one promotes the other mid-retry (same order tier), not the
       # next rank. When both Strata instances fail, lieutenant falls through to
@@ -1313,13 +1316,21 @@ let
     # Router
     # -----------------------------------------------------------------------------
     router_settings:
-      # simple-shuffle (the recommended default): weighted random pick within
-      # the current order tier. The Strata rows carry a weight by engine
-      # (65 server-nike, 35 laptop-p16, measured ~65-70 vs ~35-40 tok/s), so the
-      # slower engine gets proportionally less work. No rpm/tpm anywhere; order
-      # stays a pure priority between tiers: local primary, redundant/cheaper
-      # tiers behind it.
-      routing_strategy: simple-shuffle
+      # least-busy: pick the deployment with the fewest in-flight requests in
+      # the current order tier. The two Strata engines are single-slot
+      # (`max_parallel_requests: 1` each), and a weighted random pick
+      # (simple-shuffle, the former setting) cannot see queue depth: it sent a
+      # request to the busy engine while the other sat free, because it
+      # weighted *throughput per engine* (65 / 35) rather than *availability*.
+      # Measured 2026-12-11 on the `delegate-lieutenant` rows: request-duration
+      # p50 132 s, p95 273 s; four parallel 16-token probes finished one in
+      # 139.6 s and three exceeded 300 s; both slots busy at the same moment.
+      # Two saturated single-slot engines under a lottery is what piled work on
+      # laptop-p16 while server-nike idled. The `weight:` values stay on the
+      # rows for provenance; least-busy does not read them.
+      # No rpm/tpm anywhere; order stays a pure priority between tiers: local
+      # primary, redundant/cheaper tiers behind it.
+      routing_strategy: least-busy
 
       # LiteLLM's own retry loop. `max_retries` in a request is IGNORED by the
       # proxy (the provider SDK is pinned to 0 to avoid double retries).
@@ -1338,9 +1349,10 @@ let
       # k3-256k and the 10K studio copy without burning a provider call).
       enable_pre_call_checks: true
 
-      # No session affinity for local Strata: the simple-shuffle distributes
-      # requests across server-nike + laptop-p16 without a pinning layer that
-      # would route every session to whichever instance served first.
+      # No session affinity for local Strata: least-busy spreads requests
+      # across server-nike + laptop-p16 by in-flight count, without a pinning
+      # layer that would route every session to whichever instance served
+      # first.
 
       # Cross-rank fallbacks — local + free-cloud only. Sergeant is deliberately
       # NOT in this chain: its swift-1.5 pool is the same Strata deployment

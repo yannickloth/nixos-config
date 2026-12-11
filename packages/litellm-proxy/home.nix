@@ -16,6 +16,14 @@
 # needed. This enables admin UI login, spend tracking, key management, and
 # budgets on the home-manager variant. The NixOS module
 # (services/litellm-proxy.nix) has its own PostgreSQL via the NixOS module.
+#
+# Delegation invariant (laptop-p16): with `delegateProxyBaseURL` set, EVERY
+# model group carries exactly one `order: 0` row pointing at the primary proxy,
+# above the local rows, and that row has `num_retries: 0`. LiteLLM filters to
+# the lowest order tier before it runs the routing strategy
+# (router.py:10195), so the primary answers by default whatever the strategy,
+# and the local rows answer only when the primary fails. Asserted in
+# tests/unit.nix (`testDelegationIsDefaultFirst`).
 { config, lib, pkgs, ... }:
 
 let
@@ -915,7 +923,13 @@ let
     # Router
     # -----------------------------------------------------------------------------
     router_settings:
-      routing_strategy: simple-shuffle
+      # least-busy, same as the primary instance: this host delegates every
+      # model to server-nike (order 0), so its own rows only answer when the
+      # primary is unreachable — but the delegated rows and the local fallback
+      # rows must not be chosen by a weighted lottery either. Measured
+      # 2026-12-11: the primary's two single-slot Strata engines were both
+      # saturated, so queue depth, not throughput weights, has to decide.
+      routing_strategy: least-busy
       num_retries: 2
       allowed_fails: 1
       cooldown_time: 5
