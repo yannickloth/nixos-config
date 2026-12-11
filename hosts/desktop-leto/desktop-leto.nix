@@ -36,6 +36,15 @@ let
     MINPWM=hwmon3/device/pwm1=0
     MAXPWM=hwmon3/device/pwm1=255
   '';
+
+  # The host's NVIDIA Vulkan ICD, resolved by the graphics tmpfiles rule at
+  # boot so it survives driver upgrades - see the "Vulkan ICD for the Steam
+  # container" note below. Two files because the loader cannot load a 64-bit
+  # ICD in a 32-bit process: 32-bit Proton/Wine games (and Lutris's wine) use
+  # their own loader, which reads the same variable. Each width ignores the
+  # other's json.
+  nvidiaIcd = "/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json";
+  nvidiaIcd32 = "/run/opengl-driver-32/share/vulkan/icd.d/nvidia_icd.json";
 in
 {
   imports = [
@@ -279,6 +288,42 @@ in
     # No prime block, unlike laptop-p16: that exists for Optimus laptops which
     # render on the dGPU but must output through the iGPU. Here the monitor is
     # plugged into the RTX 3050, so the iGPU is only a VA-API device.
+  };
+
+  # --- Vulkan ICD for the Steam container ---
+  # The Steam client and every Proton game run inside Valve's pressure-vessel
+  # container (~/.local/share/Steam/steamrt64/pv-runtime, steamrt3c), whose
+  # Vulkan search path is the runtime's own. On this host the ICDs live in
+  # /run/opengl-driver/share/vulkan/icd.d - a tmpfiles symlink
+  # (nixos/modules/hardware/graphics.nix:133-141) that the *host* loader finds
+  # because nixpkgs patches its default path. Nothing exports that directory
+  # into the container: it is not in XDG_DATA_DIRS and there is no
+  # /etc/vulkan/icd.d. With the proprietary 620 driver there is no Mesa NVK
+  # fallback for GA107 either, so inside the container the RTX disappears and
+  # Steam's GPU probe falls back to the Haswell iGPU.
+  # Measured 2026-12-11 with one client, minutes apart:
+  #   unset -> gpus { id 1 "Intel(R) HD Graphics 4600", MesaIntel },
+  #            default_gpu_id 1 - every Proton game crashed on that 1.6 GiB
+  #            device (Lode Runner Legacy died at launch);
+  #   set   -> gpus { id 1 "NVIDIA GeForce RTX 3050", 6.7 GB,
+  #            k_EGpuDriverId_NvidiaProprietary }, default_gpu_id 1 - the same
+  #            game runs.
+  # Both names are set because the container's loader predates VK_DRIVER_FILES,
+  # and both widths because a 32-bit loader cannot load the 64-bit ICD. This
+  # covers every launcher that runs in the session: Steam and its Proton games,
+  # and Lutris (a Nix package here, so it inherits these and its wine children
+  # inherit from it). Pointing at the single vendor ICD is deliberate: the RTX
+  # is the only renderer on this host (see the prime note above), so there is
+  # no device to fall back to.
+  environment.sessionVariables = {
+    VK_ICD_FILENAMES = [
+      nvidiaIcd
+      nvidiaIcd32
+    ];
+    VK_DRIVER_FILES = [
+      nvidiaIcd
+      nvidiaIcd32
+    ];
   };
 
   # No MANGOHUD=1 in the Steam environment: it drew the FPS overlay over every
