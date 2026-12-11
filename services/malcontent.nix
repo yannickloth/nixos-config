@@ -1,4 +1,9 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 with lib;
 
@@ -102,11 +107,20 @@ let
     DailySchedule=(${toString dailyStart}, ${toString dailyEnd})
   '';
 
+  # AllowUserInstallation must stay true while apps/flatpak.nix installs with
+  # `flatpak install --user`. With it false, every install by sven/aaron is
+  # refused at commit time - "Installing app/… is not allowed by the policy set
+  # by your administrator" - even for allowlisted ids: the pull succeeds, the
+  # install is denied (measured 2026-12-11, all 17 refs, 3-6 attempts each).
+  # It does not widen what a kid can RUN: AppFilter above still decides that and
+  # OarsFilter still applies. AllowSystemInstallation stays false.
   appFilterSection = ''
     [com.endlessm.ParentalControls.AppFilter]
     AppFilter=(true, [${concatMapStringsSep ", " (app: "'${app}'") allowlistApps}])
-    OarsFilter=('oars-1.1', {${concatStringsSep ", " (mapAttrsToList (section: value: "'${section}': '${value}'") oarsFilter)}})
-    AllowUserInstallation=false
+    OarsFilter=('oars-1.1', {${
+      concatStringsSep ", " (mapAttrsToList (section: value: "'${section}': '${value}'") oarsFilter)
+    }})
+    AllowUserInstallation=true
     AllowSystemInstallation=false
   '';
 in
@@ -129,43 +143,47 @@ in
     # Note: GUI edits to the managed keys themselves (app allowlist, OARS
     # filter, installation bans, schedule) are reset to the Nix config on
     # rebuild — the Nix config is the source of truth for those.
-    system.activationScripts.malcontent-kids = mkIf (config.users.users ? sven || config.users.users ? aaron) {
-      text =
-        let
-          # Java's single-file launcher derives the class name from the file
-          # basename, but the nix store path is <hash>-MalcontentMerge.java (a
-          # leading digit is not a valid class name). Stage a clean-named copy
-          # in a root-only scratch dir: /tmp is world-writable, so a pre-created
-          # file or symlink there would let an unprivileged user swap the source
-          # that root is about to execute.
-          javaDir = "/run/malcontent-kids";
-          javaFile = "${javaDir}/MalcontentMerge.java";
-          javaSrc = ''
-            ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root ${javaDir}
-            ${pkgs.coreutils}/bin/install -m 0600 -o root -g root ${./MalcontentMerge.java} ${javaFile}
-          '';
-          mkUser = user: ''
-            install -d -m 0700 -o root -g root /var/lib/AccountsService/users
-            cat > /var/lib/AccountsService/users/.${user}-malcontent <<'EOF'
-            [User]
-            SystemAccount=false
+    system.activationScripts.malcontent-kids =
+      mkIf (config.users.users ? sven || config.users.users ? aaron)
+        {
+          text =
+            let
+              # Java's single-file launcher derives the class name from the file
+              # basename, but the nix store path is <hash>-MalcontentMerge.java (a
+              # leading digit is not a valid class name). Stage a clean-named copy
+              # in a root-only scratch dir: /tmp is world-writable, so a pre-created
+              # file or symlink there would let an unprivileged user swap the source
+              # that root is about to execute.
+              javaDir = "/run/malcontent-kids";
+              javaFile = "${javaDir}/MalcontentMerge.java";
+              javaSrc = ''
+                ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root ${javaDir}
+                ${pkgs.coreutils}/bin/install -m 0600 -o root -g root ${./MalcontentMerge.java} ${javaFile}
+              '';
+              mkUser = user: ''
+                install -d -m 0700 -o root -g root /var/lib/AccountsService/users
+                cat > /var/lib/AccountsService/users/.${user}-malcontent <<'EOF'
+                [User]
+                SystemAccount=false
 
-            ${sessionLimitsSection}
-            ${appFilterSection}
-            EOF
-            ${pkgs.jdk25}/bin/java ${javaFile} /var/lib/AccountsService/users/.${user}-malcontent /var/lib/AccountsService/users/${user}
-            rm -f /var/lib/AccountsService/users/.${user}-malcontent
-            chmod 0600 /var/lib/AccountsService/users/${user}
-            chown root:root /var/lib/AccountsService/users/${user}
-          '';
-          users = (if config.users.users ? sven then [ "sven" ] else [ ]) ++ (if config.users.users ? aaron then [ "aaron" ] else [ ]);
-        in
-        ''
-          ${javaSrc}
-          ${lib.concatStringsSep "\n" (map mkUser users)}
-          ${pkgs.coreutils}/bin/rm -f ${javaFile}
-        '';
-    };
+                ${sessionLimitsSection}
+                ${appFilterSection}
+                EOF
+                ${pkgs.jdk25}/bin/java ${javaFile} /var/lib/AccountsService/users/.${user}-malcontent /var/lib/AccountsService/users/${user}
+                rm -f /var/lib/AccountsService/users/.${user}-malcontent
+                chmod 0600 /var/lib/AccountsService/users/${user}
+                chown root:root /var/lib/AccountsService/users/${user}
+              '';
+              users =
+                (if config.users.users ? sven then [ "sven" ] else [ ])
+                ++ (if config.users.users ? aaron then [ "aaron" ] else [ ]);
+            in
+            ''
+              ${javaSrc}
+              ${lib.concatStringsSep "\n" (map mkUser users)}
+              ${pkgs.coreutils}/bin/rm -f ${javaFile}
+            '';
+        };
 
     # Enforce session time limits at login for sven/aaron via pam_malcontent.
     # It must be attached to every entry point to a session: `login` covers the
