@@ -37,13 +37,13 @@ with lib;
           autoNumlock = true;
           enable = true;
           # Nothing here pins sddm.wayland: it keeps plasma6.nix's default
-          # (true), i.e. the greeter itself runs on Wayland. Hosts that cannot
-          # start a Wayland compositor turn it off in their own file —
-          # desktop-leto does, because its GT 730 is on the proprietary 470
-          # branch (it predates the GBM API, added in 495). This is not a
-          # driver-class rule: the Ampere hosts also run proprietary modules but
-          # evaluate the Wayland greeter (laptop-p16 is not a NixOS target at
-          # runtime, only evaluated here).
+          # (true), i.e. the greeter itself runs on Wayland. A host that has
+          # reasons of its own to keep the greeter on X11 turns it off in its
+          # own file — desktop-leto does, as a preference carried over from the
+          # Kepler era; the 620 open modules it runs now can do either. This is
+          # not a driver-class rule: the Ampere hosts run proprietary modules
+          # (laptop-p16 is not a NixOS target at runtime, only evaluated here)
+          # and evaluate the Wayland greeter.
         };
       };
       # gnome.gnome-keyring.enable = lib.mkForce false;

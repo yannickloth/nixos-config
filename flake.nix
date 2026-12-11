@@ -63,12 +63,13 @@
         inherit system;
         config = {
           allowUnfree = true;
-          # Required to build the proprietary NVIDIA driver. nvidia-x11's
+          # License acceptance for NVIDIA's proprietary driver. nvidia-x11's
           # generic.nix substitutes a throw for `src` when acceptLicense is
-          # false *and* the branch has no open modules — which is exactly the
-          # Kepler branch, legacy_470 (470.256.02). Newer branches carry
-          # openSha256 and never hit it, which is why the Ampere hosts build
-          # without this. Inert for every other package.
+          # false *and* the branch carries no open modules; every branch this
+          # flake uses now has them (620 on desktop-leto, 595 on the other
+          # Ampere hosts), so the throw is never reached there. Kept as the
+          # explicit acceptance of the unfree license. Inert for every other
+          # package.
           nvidia.acceptLicense = true;
         };
       };
@@ -814,9 +815,14 @@
           };
 
           # Gigabyte GA-B85-HD3 (Socket 1150) + Intel Core i7-4771
-          # + NVIDIA GeForce GT 730 2GB (proprietary 470) + 16 GB RAM
+          # + NVIDIA GeForce RTX 3050 6GB (open 620 modules) + 16 GB RAM.
+          # Kernel and driver come from the unstable pin's linux_zen set, i.e.
+          # from one evaluation: the newest driver in the stable pin (595.71.05)
+          # does not compile against stable zen 7.3.4. Unlike server-nike this
+          # host has no out-of-tree module forcing an older kernel.
           desktop-leto = mkHost {
             configModule = ./hosts/desktop-leto/desktop-leto-configuration.nix;
+            kernelPackages = unstablePkgs.linuxKernel.packages.linux_zen;
           };
 
           # Dell Precision Tower 5810 (Xeon E5-1650 v3) + RTX 3060 12GB.

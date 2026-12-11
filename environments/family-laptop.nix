@@ -9,9 +9,10 @@
 #     (laptop-firewall.nix, nix-serve on Tailscale only). server-nike, an
 #     inference server that must never sleep, skips this layer on purpose.
 #   - hardware/intel_graphics.nix: VA-API/Vulkan stack for hosts with an
-#     Intel iGPU. It mkForces hardware.graphics.extraPackages to the Intel
-#     media drivers, so a host without an iGPU (server-nike: RTX 3060 only)
-#     must not import it.
+#     Intel iGPU. It adds the Intel media drivers to
+#     hardware.graphics.extraPackages (a plain list, so a co-installed NVIDIA
+#     module's entries still concatenate), and a host without an iGPU
+#     (server-nike: RTX 3060 only) must not import it.
 #
 # Timezone: roles/base.nix defaults to Europe/Luxembourg — no environment
 # pins its own, so there is a single source and no mkForce conflict.

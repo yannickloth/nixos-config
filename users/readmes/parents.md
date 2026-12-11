@@ -47,8 +47,9 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 - **AI chat (Unsloth Studio):** http://localhost:8888 — one instance per machine
   that runs it, as nicky's user service, and it survives logout. Everyone on that
   machine uses the same instance. It runs on laptop-hera, laptop-xps, laptop-p16 and
-  server-nike; **desktop-leto does not run it** (its GT 730 + 16 GiB make local
-  inference marginal, and nothing there consumed it). The shared LLM provider
+  server-nike; **desktop-leto does not run it** (16 GiB of RAM plus the RTX
+  3050's 6 GB make local inference marginal, and nothing there consumed it).
+  The shared LLM provider
   keys live in
   `/etc/secrets/opencode-keys.env` (see the README in `/etc/secrets`).
 - **Syncthing:** web UI at http://this-host:8384, synced data lives in `/sync`,

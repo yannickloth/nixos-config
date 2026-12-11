@@ -94,10 +94,11 @@ in
     }
     # Unsloth Studio is off on this host: it is enabled for nicky on every
     # family host (users/nicky/nicky-hm.nix), and desktop-leto had it pinned to
-    # the native Vulkan backend (the GT 730 has no ROCm/CUDA path and the
-    # container backend has no Vulkan passthrough) with nothing consuming it —
-    # no models in /data/unsloth, the API published on loopback only. Inference
-    # lives on server-nike and laptop-p16. Turning it off here also drops this
+    # the native Vulkan backend with nothing consuming it — no models in
+    # /data/unsloth, the API published on loopback only. The RTX 3050 6GB added
+    # a CUDA path (the GT 730 had none), but 6 GB of VRAM next to 16 GB of RAM
+    # is still thin for local inference, and inference lives on server-nike and
+    # laptop-p16. Turning it off here also drops this
     # host's dependency on the podman graphroot in /data.
     {
       home-manager.users.nicky.unsloth-studio.enable = lib.mkForce false;
@@ -161,10 +162,11 @@ in
   #       cheap cards are unreliable. Choose an ASMedia ASM2142 or
   #       ASM1142 controller (good Linux xhci-pci support, avoid
   #       Fresco Logic which can be finicky on older kernels).
-  # 2. GPU — NVIDIA GeForce GT 730 (GK208B, 2 GB GDDR5, ~49 W, no
-  #       external power) installed, driven by the proprietary 470
-  #       branch. Replaces the headless iGPU-only setup; serious gaming
-  #       or bigger LLM offload needs a more capable PCIe card.
+  # 2. GPU — NVIDIA GeForce RTX 3050 6GB (GA107, Ampere, 70 W, no external
+  #       power) installed, driven by the open 620 modules as the primary GPU.
+  #       It replaced a GT 730, whose 470 branch had neither GBM nor KMS. 6 GB
+  #       of VRAM is the ceiling for local LLM work here; the RAM note below
+  #       still applies.
   # 3. CPU — upgrade i7-4771 (3.5 GHz base / 3.9 GHz turbo) to a
   #       4.0 GHz+ Haswell part (e.g. i7-4960X 3.6/4.0 GHz or
   #       i7-4771 itself at 3.5/3.9 — the 4771 already has the
@@ -184,138 +186,145 @@ in
   #       these cards target Xeon/E5 server platforms.
 
   # --- GPU / Display ---
-  # GeForce GT 730 (NVIDIA GK208B, Kepler) + Intel HD 4600 iGPU (i915).
+  # NVIDIA GeForce RTX 3050 6GB (GA107, Ampere, 70 W, slot-powered) is the
+  # primary/display GPU; the Intel HD 4600 iGPU (i915) stays as a second DRM
+  # device for VA-API only. The card replaced a GT 730 (Kepler), so Kepler's
+  # last branch (proprietary 470) and the linux_6_12 pin it forced are both
+  # gone — see the kernel note below.
   #
-  # The proprietary 470 branch is the last one that supports Kepler. The
-  # kernel is pinned with it: 470.256.02 carries distribution patches up to
-  # Linux 7.0 only, and the kernel must come from the same nixpkgs evaluation
-  # as the driver. 470 is a legacy branch: `open` stays false and nixpkgs
-  # requires license acceptance, which the 580/595 branches do not.
-  # mkForce: hardware/intel_graphics.nix also defines this list (["modesetting"
-  # "fbdev"]), and list definitions concatenate. The nvidia module wants
-  # "nvidia" to be the only driver.
+  # "nvidia" is the ONLY X driver, and that is what makes the NVIDIA Screen
+  # screen 0. Two facts, checked against the pinned sources rather than assumed:
+  #   - services.xserver.videoDrivers only turns names it knows into X drivers;
+  #     unknown ones are dropped there on purpose because another module may
+  #     resolve them (nixos/modules/services/x11/xserver.nix:852-867). "nvidia"
+  #     is one of those: the NVIDIA module appends its own Device/Screen
+  #     (nixos/modules/hardware/video/nvidia.nix:643 sets
+  #     `display = !offloadCfg.enable`, so it is a display device).
+  #   - List options concatenate. Listing "modesetting"/"fbdev" as well (as this
+  #     host did while the monitor hung off the iGPU) puts their Screens first
+  #     and the NVIDIA Screen after them. X has exactly one screen 0 and cannot
+  #     pick the GPU that has the monitor, so with the monitor on the RTX 3050
+  #     that order would leave screen 0 blank.
+  # mkForce: hardware/intel_graphics.nix defines ["modesetting" "fbdev"] and
+  # list definitions concatenate; mkForce replaces that with this single entry.
   services.xserver.videoDrivers = lib.mkForce [ "nvidia" ];
-  boot.kernelPackages = lib.mkForce pkgs.linuxKernel.packages.linux_6_12;
+
+  # One rule: kernel and driver come from ONE nixpkgs evaluation. Here that is
+  # the unstable pin's linux_zen set (flake.nix, desktop-leto). It is not a
+  # preference: the newest driver in the stable pin (595.71.05) does not compile
+  # against that pin's zen (7.3.4) — the module build dies in kernel-open
+  # ("Makefile:59: modules Error 2") — while the unstable set pairs zen 7.3.6
+  # with 620.73.04, built against it. That is what retired the old linux_6_12
+  # pin, which existed only because 470.256.02 carries distribution patches up
+  # to Linux 7.0.
   nixpkgs.config.nvidia.acceptLicense = true;
 
   hardware.graphics.enable = true;
 
-  # hardware/intel_graphics.nix force-sets the 64-bit extraPackages list, which
-  # discards the nvidia module's own entries and leaves /run/opengl-driver
-  # without libGLX_nvidia, libEGL_nvidia or the Vulkan ICD. A second mkForce
-  # definition concatenates with it (list types merge by concatenation), so the
-  # NVIDIA files return while the Intel VA-API entries stay. The module pairs
-  # the driver's out with an EGL external-platform package (egl-wayland for
-  # 470); egl-wayland ships one JSON, so the module's priority reversal is
-  # unnecessary here. A third forced definition of this list would also
-  # concatenate; removing an entry requires editing hardware/intel_graphics.nix.
+  # hardware/intel_graphics.nix force-sets the 64-bit list to the Intel media
+  # stack, and a forced definition discards the NVIDIA module's own entries. A
+  # second forced definition concatenates with the first (list options merge by
+  # concatenation at equal priority) and restores exactly what the NVIDIA module
+  # contributes for a >=595 driver: the driver's userspace plus the EGL external
+  # platforms it pairs with it (nixos/modules/hardware/video/nvidia.nix:470-511),
+  # and nvidia-vaapi-driver, which videoAcceleration turns on by default (:705).
+  # The 32-bit list is not forced in that file, so lib32 arrives on its own.
   hardware.graphics.extraPackages = lib.mkForce [
     config.hardware.nvidia.package.out
     pkgs.egl-wayland
+    pkgs.egl-gbm
+    pkgs.egl-wayland2
+    pkgs.egl-x11
+    pkgs.nvidia-vaapi-driver
   ];
 
   hardware.nvidia = {
-    package = config.boot.kernelPackages.nvidiaPackages.legacy_470;
-    open = false;
+    # Same shape as laptop-p16's block (hosts/laptop-p16/hardware-configuration.nix),
+    # with one difference: the driver is selected by `branch` rather than by
+    # `package`, because the kernel — and with it the nvidiaPackages set —
+    # comes from the unstable pin. `branch` resolves against
+    # config.boot.kernelPackages.nvidiaPackages
+    # (nixos/modules/hardware/video/nvidia.nix:18, :301-340), so the driver
+    # cannot drift away from the kernel it is built for.
+    branch = "production";
 
-    # KMS stays off. 470 provides no fbdev console, and an active nvidia-drm
-    # mode takes the display away from fbcon. With modeset=0 the firmware
-    # framebuffer (simpledrm/efifb) remains the console device, and X drives
-    # the card through the nvidia X driver, which does not need KMS.
-    modesetting.enable = false;
+    # Open kernel modules: GA107 is Turing-class or newer, where nixpkgs calls
+    # them the suggested choice (nvidia.nix:419-420) and NVIDIA is retiring the
+    # proprietary ones. The userspace driver is still NVIDIA's proprietary blob
+    # — nothing here selects nouveau.
+    open = true;
+
+    # Desktop card: no dynamic boost (a laptop power-balancing mechanism).
+    dynamicBoost.enable = false;
+    gsp.enable = true; # GPU System Processor; required by the open modules.
+
+    # Required: gives the DRM/GBM device a Wayland compositor needs and, from
+    # 545 on, the driver's own framebuffer console (nvidia.nix:801-805).
+    modesetting.enable = true;
+
+    # Enable the Nvidia settings menu, accessible via `nvidia-settings`.
     nvidiaSettings = true;
 
-    # Kepler has no runtime D3 power management.
-    powerManagement.enable = false;
-  };
-
-  # MANGOHUD=1 adds the FPS overlay for visual verification. The former
-  # DRI_PRIME=1 selected the GT 730 for nouveau/NVK offload; with the
-  # proprietary driver as the only renderer it no longer applies.
-  programs.steam.package = pkgs.steam.override {
-    extraEnv = {
-      MANGOHUD = "1";
+    # Never sleep the GPU. This host refuses suspend outright (services.logind
+    # AllowSuspend = false below), so there is no resume path for
+    # PreserveVideoMemoryAllocations to serve either.
+    powerManagement = {
+      enable = false;
+      finegrained = false;
     };
+
+    videoAcceleration = true; # nvidia-vaapi-driver: VA-API over NVDEC.
+
+    # No prime block, unlike laptop-p16: that exists for Optimus laptops which
+    # render on the dGPU but must output through the iGPU. Here the monitor is
+    # plugged into the RTX 3050, so the iGPU is only a VA-API device.
   };
 
-  # --- Session type: force X11 (greeter + Plasma) ---
-  # The 470 branch predates GBM support (added in 495), so kwin_wayland
-  # cannot use it.
-  # plasma6.nix defaults sddm.wayland.enable to true and desktop/xserver.nix
-  # sets defaultSession = "plasma" (the Wayland session), so both are
-  # overridden here with mkForce — scoped to this host only. The X11 Plasma
-  # session is "plasmax11".
+  # No MANGOHUD=1 in the Steam environment: it drew the FPS overlay over every
+  # game launched on this host, and the overlay is only wanted while measuring.
+  # MangoHud stays installed (games/games.nix), so it is opt-in per game with
+  # the launch option `mangohud %command%`. There is no DRI_PRIME either: the
+  # RTX 3050 is the only renderer, so offload selection has nothing to select.
+  # programs.steam.package is deliberately left at the module default.
+
+  # --- Session type: X11 greeter, X11 Plasma by default, Wayland offered ---
+  # Both renderers work on the 620 open modules (GBM + KMS), so neither
+  # override is a driver constraint any more — they keep this host's status quo.
+  # sddm.wayland.enable does not merely pick a renderer: it writes
+  # DisplayServer=wayland (nixos/modules/services/display-managers/sddm.nix:67),
+  # i.e. the greeter itself becomes a kwin_wayland client; plasma6.nix
+  # mkDefaults it to true. Drop this line and the defaultSession line below to
+  # take the fleet's Wayland defaults instead.
   services.displayManager.sddm.wayland.enable = lib.mkForce false;
+
+  # desktop/xserver.nix sets defaultSession = "plasma" (the Wayland session);
+  # this host keeps logging in to "plasmax11", so the name takes mkForce. The
+  # Wayland session stays in the pool and can still be picked per login.
   services.displayManager.defaultSession = lib.mkForce "plasmax11";
 
-  # The Wayland session is not merely unselected here: it is kept out of the
-  # greeter's session pool, so it cannot be picked at all. plasma6.nix installs
-  # `kdePackages.plasma-workspace.sessions` as the session package
-  # (services/desktop-managers/plasma6.nix:307), and that single output carries
-  # BOTH share/xsessions/plasmax11.desktop and share/wayland-sessions/plasma.desktop
-  # (kde/plasma/plasma-workspace/default.nix:100-101 moves both trees into
-  # $sessions). SDDM lists each tree by its own SessionDir key
-  # (services/display-managers/sddm.nix:92 for Wayland, :102 for X11), and both
-  # point into the pool built from services.displayManager.sessionPackages
-  # (services/display-managers/default.nix:11-35), so narrowing the package to
-  # its X11 half is what removes the entry: the Wayland pool is then empty.
+  # The session pool is deliberately left as plasma6.nix defines it
+  # (nixos/modules/services/desktop-managers/plasma6.nix:307): one
+  # kdePackages.plasma-workspace.sessions output carrying BOTH
+  # share/xsessions/plasmax11.desktop and share/wayland-sessions/plasma.desktop.
+  # SDDM lists each tree by its own SessionDir key (sddm.nix:92 Wayland, :102
+  # X11), so both entries appear; the pool builder verifies every declared name
+  # against those files
+  # (nixos/modules/services/display-managers/default.nix:21-30).
   #
-  # providedSessions must be restated, not inherited. The pool builder verifies
-  # every declared name against the package's own desktop files
-  # (services/display-managers/default.nix:22-25); it derives sessionNames from
-  # that same list (services/display-managers/default.nix:209), which the
-  # defaultSession assertion then checks (services/display-managers/default.nix:192);
-  # and the option type rejects a package whose providedSessions is empty
-  # (services/display-managers/default.nix:123-127). Declaring "plasma" here
-  # would fail the build; "plasmax11" is what this package now provides.
-  # The check runs one way only (declared -> file): if upstream ever ships a
-  # second *X11* session, it lands in the pool and is offered, which is fine —
-  # it just cannot be named by defaultSession.
+  # This host used to force an X11-only pool (mkForce plus a synthetic
+  # runCommandLocal carrying just share/xsessions, with an assertion that
+  # "plasma" could never be provided). That existed for the GT 730, where
+  # Wayland could not start at all. Both the narrowing and the assertion are
+  # gone: the RTX 3050 on the 620 modules provides the GBM/KMS path a Wayland
+  # session needs.
   #
-  # Capability is deliberately untouched: kwin (which ships kwin_wayland),
-  # plasma-workspace (startplasma-wayland) and qtwayland are in plasma6.nix's
-  # requiredPackages, so a user can still start Wayland from a TTY. What is
-  # gone is the greeter entry, i.e. the thing that dead-ended this host.
-  #
-  # mkForce is load-bearing, not stylistic: sessionPackages is types.listOf,
-  # which merges per element and concatenates across definitions, so a plain
-  # assignment would append this package to plasma6.nix's and leave
-  # plasma.desktop in the pool. mkForce discards the lower-priority definition,
-  # and that is what actually removes the entry.
-  #
-  # SDDM's own gate would not have hidden it either: its session model only
-  # skips the Wayland pool when /dev/dri is missing, and this host has /dev/dri
-  # (simpledrm + i915) even though the GT 730 itself exposes no DRM node.
-  #
-  # Scoped to this host: every other host still defaults to "plasma" (the
-  # Wayland session) and keeps its session package untouched.
-  services.displayManager.sessionPackages = lib.mkForce [
-    (
-      (pkgs.runCommandLocal "plasma-sessions-x11" { } ''
-        mkdir -p "$out/share"
-        cp -r ${pkgs.kdePackages.plasma-workspace.sessions}/share/xsessions "$out/share/xsessions"
-      '')
-      // {
-        providedSessions = [ "plasmax11" ];
-      }
-    )
-  ];
-
-  # Nothing above fails loudly if a future nixpkgs moves the Plasma session
-  # package to another option: the mkForce would keep evaluating and quietly
-  # stop removing anything. This turns "no Wayland session in the pool" into an
-  # evaluation-time property, checked against whatever the pool is built from.
-  assertions = [
-    {
-      assertion =
-        !(lib.any (p: lib.elem "plasma" p.providedSessions) config.services.displayManager.sessionPackages);
-      message = ''
-        desktop-leto: the session pool provides the "plasma" (Wayland) session
-        again. This host cannot run it (GT 730 on the proprietary 470 branch, no
-        GBM); extend the sessionPackages narrowing above.
-      '';
-    }
-  ];
+  # Endgame, so the next reader does not have to rediscover it: Plasma 6.8
+  # (2026-10-14) has no X11 session, 6.7 is the last release that ships one, and
+  # KDE supports the 6.6 LTS X11 session into early 2029
+  # (community.kde.org/Plasma/Wayland_Known_Significant_Issues). This pin is
+  # Plasma 6.6.6, so both sessions are fine here. When the pin moves past 6.7,
+  # "plasmax11" and the greeter override disappear from nixpkgs, and this host
+  # logs in to Wayland like the rest of the fleet.
 
   # Greeter theme: leave it at the default. plasma6.nix sets "breeze", which
   # declares QtVersion=6 and loads with the Qt6 greeter this package ships.
@@ -325,30 +334,28 @@ in
   # (journal: "requires missing .../bin/sddm-greeter. Using fallback theme").
   # Do not set services.displayManager.sddm.theme to one of those here.
 
-  # kmscon needs a KMS device; 470 cannot render it with hwaccel (no GBM), and
-  # KMS is off here for the framebuffer console. Plain getty keeps tty2-tty6
-  # usable before and after X (SDDM owns tty1). Scoped to this host. This also
-  # settles the console's GL cost: with hwRender on, kmscon kept a context
-  # alive on the GT 730 at ~10-14 % of a core while the session composited
-  # 3840x2160, and there is no console left to pay for it.
+  # kmscon would work now the RTX 3050 provides both KMS and GL, so this is a
+  # console preference and no longer the driver constraint it used to be: plain
+  # getty keeps tty2-tty6 usable before and after X (SDDM owns tty1) and leaves
+  # the GPU to the session instead of holding a GL context for a console that is
+  # rarely used. Revisit by dropping this line and letting desktop/console.nix
+  # apply (hwRender = true).
   services.kmscon.enable = lib.mkForce false;
 
-  # No display mode is forced and none is set up by the module: the Samsung
-  # LU28R55 on DP-1 advertises 3840x2160@60 as its preferred mode, so the
-  # greeter and the session inherit the panel's native mode.
+  # No display mode is forced. The monitor is the Samsung S27E500 (1920x1080,
+  # 60 Hz) plugged into the RTX 3050, and the nvidia driver inherits the panel's
+  # preferred mode over EDID, so the greeter and the session run at 1920x1080.
   #
   # What was here before, and why it is gone: the greeter's X setup forced
   # `xrandr --output DP-1 --mode 2560x1440 --rate 120`, written when the AOC
-  # (2560x1440) hung off this port and flickered at 60 Hz. Two things made it
-  # wrong for the Samsung. First, it is no longer this port's monitor: the AOC
-  # moved to the iGPU's HDMI-A-2. Second, the `--rate 120` did not fail as the
-  # trailing `|| true` assumed — xrandr resolves a named mode first and then
-  # picks the *nearest* refresh rate (find_mode_for_output in xrandr.c), so
-  # with no 120 Hz mode on the Samsung it silently applied 2560x1440@60 and
-  # left the greeter at 2/3 of the panel, dimmed behind the monitor's "best
-  # mode is 4K 60 Hz" notice. Forcing a mode here can only under-drive the
-  # panel; if a specific refresh is ever needed again, put it in the per-user
-  # KScreen config instead (System Settings → Display), which survives this.
+  # (2560x1440) hung off the GT 730 and flickered at 60 Hz. The `--rate 120`
+  # did not fail as the trailing `|| true` assumed — xrandr resolves a named
+  # mode first and then picks the *nearest* refresh rate (find_mode_for_output
+  # in xrandr.c), so with no 120 Hz mode it silently applied the panel's 60 Hz
+  # mode and left the greeter at 2/3 of the panel, dimmed behind the monitor's
+  # "best mode is 4K 60 Hz" notice. Forcing a mode here can only under-drive a
+  # panel; if a specific refresh is ever needed, put it in the per-user KScreen
+  # config (System Settings → Display), which survives this.
 
   # --- Fan control ---
   # The stock Intel cooler on the i7-4771 is the loudest part of the box.
@@ -381,8 +388,8 @@ in
 
   # --- PSU ---
   # CoolerMaster RS460-PSAP-I3 · 460 W peak / 400 W continuous · +12 V rail
-  # 300 W (25 A). Peak system draw: i7-4771 (84 W) + GT 730 (49 W) +
-  # rest (~50 W) ≈ 183 W on the +12 V rail — the 400 W continuous rating
+  # 300 W (25 A). Peak system draw: i7-4771 (84 W) + RTX 3050 (70 W) +
+  # rest (~50 W) ≈ 204 W on the +12 V rail — the 400 W continuous rating
   # has ample headroom, and even an ~250 W 8 GB card would still fit.
   # The real bottleneck for LLM work is the RAM: 16 GB is the practical
   # cap here (slots 3/4 dead, see above). 7B models at 4-bit quantized
@@ -493,13 +500,13 @@ in
   #     the card loads the current MT7925 patch image, so a kernel switch does not
   #     change it; nothing to pin there.
   #
-  # This host pins its kernel in the GPU section above (linux_6_12, for the 470
-  # driver). That is also safe for this card: 6.12 predates the 7.3.0/7.3.1
-  # regression. The hardening below (powersave off, no ASPM, BT out of
+  # The kernel now comes from the GPU section above: the unstable pin's zen,
+  # currently 7.3.6, paired with the 620 driver. That is above the 7.3.2 fix
+  # (c182bfe944eb), so the rule holds; a future pin that lands on 7.3.0 or 7.3.1
+  # is still a stop. The hardening below (powersave off, no ASPM, BT out of
   # autosuspend, sleep verbs refused) is version-independent. Check the version
   # with:
   #   nix eval --raw .#nixosConfigurations.desktop-leto.config.boot.kernelPackages.kernel.version
-  # If the pin ever moves to 7.3.0/7.3.1, stop: use >= 7.3.2 or <= 7.2.x.
 
   # --- Nix ---
   # 16 GB RAM -> 2 parallel builds leaves headroom for the desktop and
