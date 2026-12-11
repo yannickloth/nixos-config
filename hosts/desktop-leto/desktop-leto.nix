@@ -225,10 +225,11 @@ in
   # stack, and a forced definition discards the NVIDIA module's own entries. A
   # second forced definition concatenates with the first (list options merge by
   # concatenation at equal priority) and restores exactly what the NVIDIA module
-  # contributes for a >=595 driver: the driver's userspace plus the EGL external
-  # platforms it pairs with it (nixos/modules/hardware/video/nvidia.nix:470-511),
-  # and nvidia-vaapi-driver, which videoAcceleration turns on by default (:705).
-  # The 32-bit list is not forced in that file, so lib32 arrives on its own.
+  # contributes here: the driver's userspace, the EGL external platforms it
+  # selects by version — egl-wayland, egl-gbm from 495, plus egl-wayland2 and
+  # egl-x11 from 560 (nvidia.nix:470-482) — and nvidia-vaapi-driver, which
+  # videoAcceleration turns on by default (:705). The 32-bit list is not forced
+  # in that file, so lib32 arrives on its own.
   hardware.graphics.extraPackages = lib.mkForce [
     config.hardware.nvidia.package.out
     pkgs.egl-wayland
@@ -244,7 +245,7 @@ in
     # `package`, because the kernel — and with it the nvidiaPackages set —
     # comes from the unstable pin. `branch` resolves against
     # config.boot.kernelPackages.nvidiaPackages
-    # (nixos/modules/hardware/video/nvidia.nix:18, :301-340), so the driver
+    # (nixos/modules/hardware/video/nvidia.nix:13, :301-340), so the driver
     # cannot drift away from the kernel it is built for.
     branch = "production";
 
@@ -265,9 +266,9 @@ in
     # Enable the Nvidia settings menu, accessible via `nvidia-settings`.
     nvidiaSettings = true;
 
-    # Never sleep the GPU. This host refuses suspend outright (services.logind
-    # AllowSuspend = false below), so there is no resume path for
-    # PreserveVideoMemoryAllocations to serve either.
+    # Never sleep the GPU. This host refuses suspend outright
+    # (systemd.sleep.settings.Sleep.AllowSuspend = false below), so there is no
+    # resume path for PreserveVideoMemoryAllocations to serve either.
     powerManagement = {
       enable = false;
       finegrained = false;
@@ -386,6 +387,14 @@ in
   boot.loader.efi.canTouchEfiVariables = true;
   boot.loader.systemd-boot.configurationLimit = 5;
 
+  # The console, and with it the LUKS passphrase prompt, is drawn from the
+  # initrd's firmware framebuffer — boot.initrd.kernelModules carries no NVIDIA
+  # module, so nothing in this file can move it. With the monitor on the RTX
+  # 3050, the board's initial display output must be the add-in slot (PEG). If
+  # it is left on the iGPU, the prompt is invisible while the cable is on the
+  # 3050: typing the passphrase still boots, and SDDM appears once nvidia-drm
+  # loads. BIOS setting, not expressible here.
+
   # --- PSU ---
   # CoolerMaster RS460-PSAP-I3 · 460 W peak / 400 W continuous · +12 V rail
   # 300 W (25 A). Peak system draw: i7-4771 (84 W) + RTX 3050 (70 W) +
@@ -419,7 +428,9 @@ in
   boot.kernelParams = [ "amdgpu.runpm=0" ];
 
   # Both Wi-Fi radios here are MediaTek MT7925: the PCIe one is mt7925e
-  # (wlp1s0) and the USB dongle is mt7925u (wlp0s20u12). Stock mt76 ships
+  # (now wlp3s0 — it was wlp1s0 until the GPU swap renumbered the PCI
+  # devices; that is exactly why nothing here matches on the interface name)
+  # and the USB dongle is mt7925u (wlp0s20u12). Stock mt76 ships
   # 802.11 power save enabled and handles PS badly: AP-side inactivity
   # disconnects (reason=4), latency spikes, and a scan engine that wedges
   # ("Reject scan trigger since one is already pending") until the interface
@@ -435,8 +446,10 @@ in
 
   # Belt and braces for the interval before NetworkManager activates a profile.
   # Match the driver, not the interface name: predictable naming makes these
-  # wlp1s0 / wlp0s20u12, so the former KERNEL=="wlan*" rule never fired and
-  # both radios kept power save on. The USB Wi-Fi dongle needs its own rule —
+  # wlp3s0 / wlp0s20u12 (the PCIe index follows the slot, so a hardware change
+  # renames it — it read wlp1s0 until the GPU went in), so the former
+  # KERNEL=="wlan*" rule never fired and both radios kept power save on. The
+  # USB Wi-Fi dongle needs its own rule —
   # it has no PCI vendor/device attributes to match on.
   # Bluetooth part is combined below with the USB autosuspend rule.
   services.udev.extraRules = ''

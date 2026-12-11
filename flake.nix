@@ -765,7 +765,8 @@
 
           # One host: its configuration module + any host-only modules, on top
           # of commonModules. `kernelPackages` defaults to the stable nixpkgs
-          # zen kernel; p16 overrides it to the unstable zen set, hera to XanMod
+          # zen kernel; p16 and desktop-leto override it to the unstable zen set
+          # (their NVIDIA drivers are too new for the stable zen), hera to XanMod
           # for its Pascal + legacy driver, and server-nike overrides it inside
           # the host file (mkForce), because its NVIDIA driver must come from the
           # same evaluation as the kernel. When bumping any host's kernel, also

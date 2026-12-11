@@ -21,7 +21,9 @@
       # forced definition also discards OTHER modules' entries for this option,
       # so the NVIDIA module's own additions (its userspace, the EGL external
       # platforms, nvidia-vaapi-driver) never reach /run/opengl-driver on a host
-      # with a dGPU. hosts/desktop-leto re-adds them with a second forced
+      # with a dGPU — laptop-hera and laptop-p16 are in that state today (their
+      # evaluated list is the Intel five and nothing else; measured, not
+      # assumed). hosts/desktop-leto re-adds them with a second forced
       # definition (list options concatenate at equal priority); any new NVIDIA
       # host must do the same, or this file must stop forcing the list — which
       # first requires deciding what laptop-xps should get from nixos-hardware.
