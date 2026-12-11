@@ -114,9 +114,11 @@ measured on 2026-12-11: request-duration p50 132 s, p95 273 s on the delegated
 rank rows, with both slots busy at once. The loopback row carries the host's own
 engine weight, so laptop-p16's NixOS instance labels its own engine 35, not 65.
 
-A weight must be present on every deployment of its order tier. LiteLLM reads
-the weight of the first deployment in the tier and gives a missing weight 0, so
-a partial weighting would starve the unweighted row.
+A weight is now provenance only: `least-busy` counts in-flight requests and never
+reads `weight`, so a row without one cannot be starved by a weighted peer. The
+values stay on every Strata row so the measured throughput of each engine is
+readable from the config, and so a future switch back to a weighted strategy
+would not silently give the other row 0.
 
 LiteLLM runs the cross-rank cascade only for a model group with more than one
 order level. The delegating host always has two levels, because delegation adds
