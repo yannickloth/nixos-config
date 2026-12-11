@@ -80,6 +80,16 @@ Unsloth engines. It also answers from the cloud providers directly. That
 traffic is the only part the central spend log cannot see. It is also exactly
 the traffic that a primary outage produces.
 
+This default-first rule is structural, not a property of the routing strategy.
+LiteLLM filters deployments to the lowest `order` tier **before** it applies
+`routing_strategy` (`router.py:10195`), so `least-busy` can never pick a local
+laptop-p16 row while the delegated row is healthy. Verified 2026-12-11 against
+the generated laptop-p16 config (33 model groups, 77 rows): every group carries
+exactly one `order: 0` row at `http://server-nike:4000/v1` with
+`num_retries: 0`, and no local row sits at order 0. `tests/unit.nix`
+(`testDelegationIsDefaultFirst`) asserts the same shape, so a later edit cannot
+quietly promote a local row above the delegation.
+
 Two operational notes:
 
 - The delegation authenticates with `LITELLM_MASTER_KEY`, which

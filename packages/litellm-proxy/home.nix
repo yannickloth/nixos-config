@@ -16,6 +16,14 @@
 # needed. This enables admin UI login, spend tracking, key management, and
 # budgets on the home-manager variant. The NixOS module
 # (services/litellm-proxy.nix) has its own PostgreSQL via the NixOS module.
+#
+# Delegation invariant (laptop-p16): with `delegateProxyBaseURL` set, EVERY
+# model group carries exactly one `order: 0` row pointing at the primary proxy,
+# above the local rows, and that row has `num_retries: 0`. LiteLLM filters to
+# the lowest order tier before it runs the routing strategy
+# (router.py:10195), so the primary answers by default whatever the strategy,
+# and the local rows answer only when the primary fails. Asserted in
+# tests/unit.nix (`testDelegationIsDefaultFirst`).
 { config, lib, pkgs, ... }:
 
 let

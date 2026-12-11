@@ -241,6 +241,42 @@ in
     ];
   };
 
+  # The requirement the delegating host must keep: by default it delegates EVERY model to the primary,
+  # and answers locally only when the primary fails. Structural shape of that promise:
+  #   * one order-0 row per model name, all pointing at the primary proxy;
+  #   * no local row is promoted to order 0, and no local order changes;
+  #   * the delegated row fails fast (num_retries 0) so a dead primary costs one attempt, then local;
+  #   * every delegated row precedes the local rows in the document (so a reader sees the default first).
+  testDelegationIsDefaultFirst = {
+    expr =
+      let
+        out = delegation.apply {
+          proxyConfig = "model_list:\n  - model_name: \"a\"\n    litellm_params:\n      order: 1\n  - model_name: \"b\"\n    litellm_params:\n      order: 1\n  - model_name: \"a\"\n    litellm_params:\n      order: 2\n  max_fallbacks: ${delegation.fromCap}\n";
+          delegateProxyBaseURL = "http://server-nike:4000/v1";
+        };
+        count = sep: builtins.length (builtins.filter builtins.isString (builtins.split sep out)) - 1;
+        beforeFirstLocal = builtins.head (builtins.split "order: 1" out);
+      in
+      [
+        (count "  - model_name: ")
+        (count "order: 0")
+        (count "api_base: http://server-nike:4000/v1")
+        (count "num_retries: 0")
+        (count "order: 1")
+        (count "order: 2")
+        (builtins.match ".*PRIMARY-PROXY DELEGATION.*" beforeFirstLocal != null)
+      ];
+    expected = [
+      5
+      2
+      2
+      2
+      2
+      1
+      true
+    ];
+  };
+
   # The cap explanation must land on both module paths.
   testDelegationHeaderLands = {
     expr =
