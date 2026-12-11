@@ -915,7 +915,13 @@ let
     # Router
     # -----------------------------------------------------------------------------
     router_settings:
-      routing_strategy: simple-shuffle
+      # least-busy, same as the primary instance: this host delegates every
+      # model to server-nike (order 0), so its own rows only answer when the
+      # primary is unreachable — but the delegated rows and the local fallback
+      # rows must not be chosen by a weighted lottery either. Measured
+      # 2026-12-11: the primary's two single-slot Strata engines were both
+      # saturated, so queue depth, not throughput weights, has to decide.
+      routing_strategy: least-busy
       num_retries: 2
       allowed_fails: 1
       cooldown_time: 5
