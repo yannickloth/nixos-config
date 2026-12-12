@@ -290,17 +290,15 @@ in
     # plugged into the RTX 3050, so the iGPU is only a VA-API device.
   };
 
-  # --- Vulkan ICD for the Steam container ---
+  # --- Vulkan ICD for the Steam container, SCOPED TO STEAM ---
   # The Steam client and every Proton game run inside Valve's pressure-vessel
   # container (~/.local/share/Steam/steamrt64/pv-runtime, steamrt3c), whose
   # Vulkan search path is the runtime's own. On this host the ICDs live in
   # /run/opengl-driver/share/vulkan/icd.d - a tmpfiles symlink
   # (nixos/modules/hardware/graphics.nix:133-141) that the *host* loader finds
-  # because nixpkgs patches its default path. Nothing exports that directory
-  # into the container: it is not in XDG_DATA_DIRS and there is no
-  # /etc/vulkan/icd.d. With the proprietary 620 driver there is no Mesa NVK
-  # fallback for GA107 either, so inside the container the RTX disappears and
-  # Steam's GPU probe falls back to the Haswell iGPU.
+  # because nixpkgs patches its default path. With the proprietary 620 driver
+  # there is no Mesa NVK fallback for GA107, so without the RTX ICD named
+  # explicitly Steam's GPU probe falls back to the Haswell iGPU.
   # Measured 2026-12-11 with one client, minutes apart:
   #   unset -> gpus { id 1 "Intel(R) HD Graphics 4600", MesaIntel },
   #            default_gpu_id 1 - every Proton game crashed on that 1.6 GiB
@@ -309,21 +307,58 @@ in
   #            k_EGpuDriverId_NvidiaProprietary }, default_gpu_id 1 - the same
   #            game runs.
   # Both names are set because the container's loader predates VK_DRIVER_FILES,
-  # and both widths because a 32-bit loader cannot load the 64-bit ICD. This
-  # covers every launcher that runs in the session: Steam and its Proton games,
-  # and Lutris (a Nix package here, so it inherits these and its wine children
-  # inherit from it). Pointing at the single vendor ICD is deliberate: the RTX
-  # is the only renderer on this host (see the prime note above), so there is
-  # no device to fall back to.
-  environment.sessionVariables = {
-    VK_ICD_FILENAMES = [
-      nvidiaIcd
-      nvidiaIcd32
-    ];
-    VK_DRIVER_FILES = [
-      nvidiaIcd
-      nvidiaIcd32
-    ];
+  # and both widths because a 32-bit loader cannot load the 64-bit ICD.
+  #
+  # The scope is Steam, not the session. This was environment.sessionVariables
+  # until 2026-12-12, and that was the bug: it hid the Intel iGPU from EVERY
+  # Vulkan client in the session, Steam's container included but not alone.
+  # Plasma's About page enumerates the DRM GPUs and asks Vulkan for each one's
+  # name; with a single device visible it cannot pair them and prints the RTX
+  # twice, with "GPU count mismatch (from vulkan). Missing vulkan drivers or no
+  # hardware support? 1 2" in the journal. Measured 2026-12-12,
+  # kinfocenter-vulkan-helper: with the variables -> [{RTX 3050, type 2}];
+  # without -> {RTX 3050, type 2}, {Intel HD Graphics 4600 (HSW GT2), type 1},
+  # {llvmpipe, type 4}, and kinfocenter then logs no mismatch at all.
+  # The container does not need the session-wide form: pressure-vessel builds
+  # its own ICD list under /usr/lib/pressure-vessel/overrides from /run/host and
+  # nvidia_icd.json is in it with or without these variables (measured).
+  # programs.steam.package's extraEnv is the documented hook for exactly this -
+  # see the option's own example (nixos/modules/programs/steam.nix:41-89) - and
+  # pkgs/by-name/st/steam/package.nix:121-123 exports it with `set -a` inside
+  # the FHS env, so Steam and every child it launches inherit it. `apply` there
+  # merges this with the module's own extraEnv rather than dropping either
+  # (steam.nix:58-66).
+  #
+  # VK_LOADER_DRIVERS_SELECT is set here for the same reason, and it is the one
+  # that was actually stopping games. The Steam process on this host is started
+  # with VK_LOADER_DRIVERS_SELECT=*intel* in its environment. It is set by
+  # nothing in this repo, /etc, environment.d, profile.d, the systemd --user
+  # manager, Plasma's own processes (measured 2026-12-12) or Steam's own
+  # scripts, so it cannot be removed at its source; it is neutralised here,
+  # inside the one environment this host owns. Next to the single-vendor ICD
+  # above it is fatal: the loader only loads manifests matching the filter,
+  # "intel" matches none of them, and Vulkan ends up with no driver at all.
+  # Measured 2026-12-12, same container, same game:
+  #   VK_LOADER_DRIVERS_SELECT=*intel*  + the NVIDIA ICD ->
+  #     "vkCreateInstance: Found no drivers!" / ERROR_INCOMPATIBLE_DRIVER;
+  #     AoE2 DE died at launch, before any window;
+  #   VK_LOADER_DRIVERS_SELECT=*nvidia* + the NVIDIA ICD ->
+  #     the RTX enumerates, and the game reaches its own window.
+  # "*nvidia*" matches the pinned ICD by manifest name and by library_path
+  # (…-nvidia-x11-620…/lib/libGLX_nvidia.so.0).
+  # The inherited DRI_PRIME=pci-0000_00_02_0 (the iGPU) is deliberately left
+  # alone: measured 2026-12-12 it is inert on this host's GLX/NVIDIA path -
+  # glxinfo reports the RTX with it set, empty or unset - so overriding it
+  # would be an unmeasured change to a variable that is not hurting.
+  # Lutris no longer inherits them: it runs Wine on the host, where both devices
+  # are visible and the RTX is enumerated first - the state every other Vulkan
+  # application on this host is in.
+  programs.steam.package = pkgs.steam.override {
+    extraEnv = {
+      VK_ICD_FILENAMES = "${nvidiaIcd}:${nvidiaIcd32}";
+      VK_DRIVER_FILES = "${nvidiaIcd}:${nvidiaIcd32}";
+      VK_LOADER_DRIVERS_SELECT = "*nvidia*";
+    };
   };
 
   # No MANGOHUD=1 in the Steam environment: it drew the FPS overlay over every
@@ -331,7 +366,9 @@ in
   # MangoHud stays installed (games/games.nix), so it is opt-in per game with
   # the launch option `mangohud %command%`. There is no DRI_PRIME either: the
   # RTX 3050 is the only renderer, so offload selection has nothing to select.
-  # programs.steam.package is deliberately left at the module default.
+  # programs.steam.package is overridden only to scope the Vulkan ICD to the
+  # Steam container (see the block above); every other option stays the module
+  # default.
 
   # --- Session type: X11 greeter, X11 Plasma by default, Wayland offered ---
   # Both renderers work on the 620 open modules (GBM + KMS), so neither
