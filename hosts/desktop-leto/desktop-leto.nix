@@ -292,13 +292,16 @@ in
 
   # --- Vulkan ICD for the Steam container, SCOPED TO STEAM ---
   # The Steam client and every Proton game run inside Valve's pressure-vessel
-  # container (~/.local/share/Steam/steamrt64/pv-runtime, steamrt3c), whose
-  # Vulkan search path is the runtime's own. On this host the ICDs live in
+  # container (~/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4, steamrt4
+  # - the runtime in use here; ~/.local/share/Steam/steamrt64/pv-runtime/steamrt3c
+  # exists on disk too). On this host the ICDs live in
   # /run/opengl-driver/share/vulkan/icd.d - a tmpfiles symlink
-  # (nixos/modules/hardware/graphics.nix:133-141) that the *host* loader finds
-  # because nixpkgs patches its default path. With the proprietary 620 driver
-  # there is no Mesa NVK fallback for GA107, so without the RTX ICD named
-  # explicitly Steam's GPU probe falls back to the Haswell iGPU.
+  # (nixos/modules/hardware/graphics.nix:133-141) that the host loader finds
+  # because nixpkgs makes it the loader's SYSCONFDIR
+  # (pkgs/by-name/vu/vulkan-loader/package.nix:53). The pinned Mesa (26.1.8)
+  # does ship an NVK ICD - nouveau_icd.x86_64.json is in that directory - but
+  # NVK cannot bind the device while the proprietary 620 driver owns it, so the
+  # RTX is invisible to the loader unless its own ICD is named explicitly.
   # Measured 2026-12-11 with one client, minutes apart:
   #   unset -> gpus { id 1 "Intel(R) HD Graphics 4600", MesaIntel },
   #            default_gpu_id 1 - every Proton game crashed on that 1.6 GiB
@@ -306,53 +309,71 @@ in
   #   set   -> gpus { id 1 "NVIDIA GeForce RTX 3050", 6.7 GB,
   #            k_EGpuDriverId_NvidiaProprietary }, default_gpu_id 1 - the same
   #            game runs.
-  # Both names are set because the container's loader predates VK_DRIVER_FILES,
-  # and both widths because a 32-bit loader cannot load the 64-bit ICD.
+  # Both widths are named because a 32-bit loader cannot load the 64-bit ICD,
+  # and both variable names because VK_ICD_FILENAMES is the deprecated alias
+  # that older launch options still set. The container's loader is not the
+  # reason: steamrt4 ships libvulkan 1.4.309 (measured), and VK_DRIVER_FILES has
+  # existed since 1.3.204.
   #
   # The scope is Steam, not the session. This was environment.sessionVariables
   # until 2026-12-12, and that was the bug: it hid the Intel iGPU from EVERY
   # Vulkan client in the session, Steam's container included but not alone.
-  # Plasma's About page enumerates the DRM GPUs and asks Vulkan for each one's
-  # name; with a single device visible it cannot pair them and prints the RTX
-  # twice, with "GPU count mismatch (from vulkan). Missing vulkan drivers or no
-  # hardware support? 1 2" in the journal. Measured 2026-12-12,
+  # Plasma's About page (kcms/about-distro in kinfocenter 6.6.6) does not pair
+  # devices: it compares the DRM GPU count with the Vulkan list after dropping
+  # entries named llvmpipe, and on a mismatch it discards the Vulkan list and
+  # resolves every row through the OpenGL helper with __NV_PRIME_RENDER_OFFLOAD,
+  # which is why both read NVIDIA. Journal: "GPU count mismatch (from vulkan).
+  # Missing vulkan drivers or no hardware support? 1 2". Measured 2026-12-12,
   # kinfocenter-vulkan-helper: with the variables -> [{RTX 3050, type 2}];
   # without -> {RTX 3050, type 2}, {Intel HD Graphics 4600 (HSW GT2), type 1},
-  # {llvmpipe, type 4}, and kinfocenter then logs no mismatch at all.
-  # The container does not need the session-wide form: pressure-vessel builds
-  # its own ICD list under /usr/lib/pressure-vessel/overrides from /run/host and
-  # nvidia_icd.json is in it with or without these variables (measured).
+  # {llvmpipe, type 4}, and kinfocenter then logs no mismatch.
+  # The container does not need the session-wide form either: pressure-vessel
+  # builds its own ICD list under /usr/lib/pressure-vessel/overrides from
+  # /run/host, and nvidia_icd.json is in the list it generates on this host.
   # programs.steam.package's extraEnv is the documented hook for exactly this -
   # see the option's own example (nixos/modules/programs/steam.nix:41-89) - and
   # pkgs/by-name/st/steam/package.nix:121-123 exports it with `set -a` inside
   # the FHS env, so Steam and every child it launches inherit it. `apply` there
   # merges this with the module's own extraEnv rather than dropping either
-  # (steam.nix:58-66).
+  # (steam.nix:58-67).
   #
-  # VK_LOADER_DRIVERS_SELECT is set here for the same reason, and it is the one
-  # that was actually stopping games. The Steam process on this host is started
-  # with VK_LOADER_DRIVERS_SELECT=*intel* in its environment. It is set by
-  # nothing in this repo, /etc, environment.d, profile.d, the systemd --user
-  # manager, Plasma's own processes (measured 2026-12-12) or Steam's own
-  # scripts, so it cannot be removed at its source; it is neutralised here,
-  # inside the one environment this host owns. Next to the single-vendor ICD
-  # above it is fatal: the loader only loads manifests matching the filter,
-  # "intel" matches none of them, and Vulkan ends up with no driver at all.
+  # VK_LOADER_DRIVERS_SELECT, and the real cause. The Steam process here starts
+  # with VK_LOADER_DRIVERS_SELECT=*intel* and DRI_PRIME=pci-0000_00_02_0 in its
+  # environment (measured in the environment of the steam FHS wrapper under
+  # /proc). That pair is switcheroo-control's environment string for the
+  # INTEGRATED device. This repo enables switcheroo-control (games/games.nix:49),
+  # and `switcherooctl list` reports, measured 2026-12-12:
+  #   Device 0  RTX 3050 -> __GLX_VENDOR_LIBRARY_NAME=nvidia
+  #                         __NV_PRIME_RENDER_OFFLOAD=1
+  #                         __VK_LAYER_NV_optimus=NVIDIA_only
+  #                         VK_LOADER_DRIVERS_SELECT=*nvidia*
+  #   Device 1  iGPU     -> DRI_PRIME=pci-0000_00_02_0
+  #                         VK_LOADER_DRIVERS_SELECT=*intel*
+  # So Steam is launched down the integrated path even though its desktop entry
+  # asks for the discrete one (steam.desktop: PrefersNonDefaultGPU=true,
+  # X-KDE-RunOnDiscreteGpu=true). Next to the single-vendor ICD above that filter
+  # is fatal: the loader only loads manifests whose FILE NAME matches the
+  # pattern, "intel" matches none of them, and Vulkan ends up with no driver.
   # Measured 2026-12-12, same container, same game:
-  #   VK_LOADER_DRIVERS_SELECT=*intel*  + the NVIDIA ICD ->
-  #     "vkCreateInstance: Found no drivers!" / ERROR_INCOMPATIBLE_DRIVER;
-  #     AoE2 DE died at launch, before any window;
-  #   VK_LOADER_DRIVERS_SELECT=*nvidia* + the NVIDIA ICD ->
-  #     the RTX enumerates, and the game reaches its own window.
-  # "*nvidia*" matches the pinned ICD by manifest name and by library_path
-  # (…-nvidia-x11-620…/lib/libGLX_nvidia.so.0).
-  # The inherited DRI_PRIME=pci-0000_00_02_0 (the iGPU) is deliberately left
-  # alone: measured 2026-12-12 it is inert on this host's GLX/NVIDIA path -
-  # glxinfo reports the RTX with it set, empty or unset - so overriding it
-  # would be an unmeasured change to a variable that is not hurting.
-  # Lutris no longer inherits them: it runs Wine on the host, where both devices
-  # are visible and the RTX is enumerated first - the state every other Vulkan
-  # application on this host is in.
+  #   *intel*  + the NVIDIA ICD -> "vkCreateInstance: Found no drivers!" /
+  #     ERROR_INCOMPATIBLE_DRIVER; AoE2 DE died at launch, before any window;
+  #   *nvidia* + the NVIDIA ICD -> the RTX enumerates and the game reaches its
+  #     own window.
+  # This pin is a default, not a lock: it wins against the inherited environment,
+  # but a per-game launch option - or a launcher that sets the variable itself,
+  # e.g. `switcherooctl launch` - is applied afterwards and wins over it. The
+  # cause is switcheroo-control handing Steam the iGPU, and this host has no iGPU
+  # display path to offload to (services.xserver.videoDrivers = [ "nvidia" ],
+  # no prime block), so disabling switcherooControl here would remove the cause
+  # and let this pin go.
+  #
+  # DRI_PRIME is deliberately left alone: measured 2026-12-12 it is inert on this
+  # host's GLX/NVIDIA path - glxinfo reports the RTX with it set, empty or unset
+  # - so overriding it would be an unmeasured change to a variable that is not
+  # hurting.
+  # Lutris does not inherit any of this: it runs Wine on the host, where Vulkan
+  # offers the RTX, the iGPU and llvmpipe (vulkaninfo --summary, measured). It is
+  # exposed to the same switcheroo environment if launched down the iGPU path.
   programs.steam.package = pkgs.steam.override {
     extraEnv = {
       VK_ICD_FILENAMES = "${nvidiaIcd}:${nvidiaIcd32}";
@@ -364,8 +385,9 @@ in
   # No MANGOHUD=1 in the Steam environment: it drew the FPS overlay over every
   # game launched on this host, and the overlay is only wanted while measuring.
   # MangoHud stays installed (games/games.nix), so it is opt-in per game with
-  # the launch option `mangohud %command%`. There is no DRI_PRIME either: the
-  # RTX 3050 is the only renderer, so offload selection has nothing to select.
+  # the launch option `mangohud %command%`. No DRI_PRIME is set here: the RTX is
+  # the only GPU wired to the display, so offload has nothing useful to select -
+  # although switcheroo-control still injects DRI_PRIME for the iGPU (see above).
   # programs.steam.package is overridden only to scope the Vulkan ICD to the
   # Steam container (see the block above); every other option stays the module
   # default.
@@ -409,13 +431,15 @@ in
   # "plasmax11" and the greeter override disappear from nixpkgs, and this host
   # logs in to Wayland like the rest of the fleet.
 
-  # Greeter theme: leave it at the default. plasma6.nix sets "breeze", which
-  # declares QtVersion=6 and loads with the Qt6 greeter this package ships.
-  # The legacy bundled themes (maldives, elarun, maya) omit QtVersion, so
-  # SDDM 0.21 asks for an unversioned `sddm-greeter` that does not exist and
-  # silently falls back to the built-in theme — the greeter then looks unthemed
-  # (journal: "requires missing .../bin/sddm-greeter. Using fallback theme").
-  # Do not set services.displayManager.sddm.theme to one of those here.
+  # Greeter theme: this host does not pick one. plasma6.nix sets "breeze", which
+  # declares QtVersion=6 and loads with the Qt6 greeter this package ships; with
+  # kid accounts present services/malcontent.nix overrides it to "breeze-kids"
+  # (a copy of Breeze plus the parental-control login notice). Either way, do not
+  # set services.displayManager.sddm.theme to a legacy bundled theme (maldives,
+  # elarun, maya): those omit QtVersion, so SDDM 0.21 asks for an unversioned
+  # `sddm-greeter` that does not exist and silently falls back to the built-in
+  # theme — the greeter then looks unthemed (journal: "requires missing
+  # .../bin/sddm-greeter. Using fallback theme").
 
   # kmscon would work now the RTX 3050 provides both KMS and GL, so this is a
   # console preference and no longer the driver constraint it used to be: plain
