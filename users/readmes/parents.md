@@ -159,6 +159,13 @@ per host.
   midnight (24:00 local); malcontent blocks re-login until the next window. Their screens also
   auto-lock after 10 min on AC / 5 min on battery
   (`services/session-limit-reminder.sh`, `services/malcontent.nix`).
+  A refused login outside the window is explained on the login screen:
+  SDDM 0.21 re-emits PAM's failure text only as an information message, which
+  the Breeze theme does not display (it shows only its own "Login Failed"), so
+  the `breeze-kids` greeter theme — a copy of Breeze with one added block —
+  prints "Kids are not allowed to use the computer between midnight and 06:00"
+  next to "Login Failed" when the attempt falls in that window. The window in
+  that text is generated from the same values as the malcontent keyfile.
 - **Grants:** the kids can ask you to allow an app, or to install new software.
   For flatpak apps, grant/revoke through the parental-controls allowlist (no
   rebuild); for native software, edit the config and rebuild with

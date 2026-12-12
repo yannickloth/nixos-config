@@ -199,6 +199,101 @@ let
     ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root /var/lib/AccountsService/users
     ${lib.concatStringsSep "\n" (map mkKidKeyfile kidUsers)}
   '';
+
+  # --- greeter notice ---------------------------------------------------------
+  # A refused login must say why, and nothing in the stack does it on its own:
+  # pam_malcontent raises PAM_ERROR_MSG; sddm-helper sends it as Msg::ERROR
+  # (src/helper/HelperApp.cpp, 0.21.0); the daemon re-emits it only as
+  # DaemonMessages::InformationMessage (src/daemon/Display.cpp, slotAuthError),
+  # which the greeter turns into the `informationMessage` signal - and this
+  # theme's Main.qml handles loginFailed, not informationMessage, while its own
+  # notice is the hardcoded string "Login Failed". So the theme states the rule
+  # in the footer area it already uses, gated on the same local window the
+  # keyfile enforces.
+  #
+  # The gate is the window itself, not the PAM text: malcontent's string is
+  # translated (gettext) and a wrong password at those hours is refused before
+  # the account phase runs at all, while the rule holds either way.
+  kidsNotice =
+    "Kids are not allowed to use the computer between "
+    + (if dailyEnd >= 24 * 60 * 60 then "midnight" else lockAt)
+    + " and ${startHm}";
+
+  # One QML statement per string, indented here: Nix strips the common
+  # indentation of an indented string, which would flatten a QML block pasted
+  # whole and lose the 4-space level the theme uses.
+  qmlIndent = lines: lib.concatStringsSep "\n" (map (l: if l == "" then "" else "    ${l}") lines);
+
+  kidsNoticeQml = qmlIndent [
+    ""
+    "// nixos-config: parental-control notice (services/malcontent.nix)."
+    "// sddm 0.21 re-emits PAM's failure text only as informationMessage, which"
+    "// this theme does not render, and its own loginFailed notice is the fixed"
+    "// string \"Login Failed\". State the rule instead; the window is injected at"
+    "// build time from the same values that produce the accountsservice keyfile."
+    "readonly property real kidsWindowStart: ${toString dailyStart}"
+    "readonly property real kidsWindowEnd: ${toString dailyEnd}"
+    ""
+    "// A function, not a property: a binding on new Date() would be evaluated"
+    "// once when the greeter starts, and a greeter outlives the 06:00 boundary"
+    "// (screen locked overnight)."
+    "function kidsWindowClosed() {"
+    "    const d = new Date()"
+    "    const secs = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()"
+    "    return secs < root.kidsWindowStart || secs >= root.kidsWindowEnd"
+    "}"
+    ""
+    "// Stock breeze clears a notice after 3s; this one has to stay readable."
+    "Component.onCompleted: notificationResetTimer.interval = 20000"
+    ""
+    "Connections {"
+    "    target: sddm"
+    ""
+    "    function onLoginFailed() {"
+    "        if (!root.kidsWindowClosed())"
+    "            return"
+    "        // Defer: the theme's own handler sets \"Login Failed\" later in the"
+    "        // file, and the daemon emits LoginFailed twice for one PAM refusal"
+    "        // (Display::slotAuthError and slotAuthenticationFinished), so append"
+    "        // the reason once only."
+    "        Qt.callLater(function() {"
+    "            const reason = \"${kidsNotice}\""
+    "            if (root.notificationMessage.indexOf(reason) !== -1)"
+    "                return"
+    "            root.notificationMessage ="
+    "                root.notificationMessage ? root.notificationMessage + \" • \" + reason : reason"
+    "        })"
+    "    }"
+    "}"
+    ""
+  ];
+
+  # Copy of Plasma's Breeze theme with only that block added: the greeter
+  # (Breeze) is what this host logs in through, so the delta has to live where
+  # sddm reads themes (/run/current-system/sw/share/sddm/themes). The block is
+  # inserted from a file (sed's `r`) rather than as a shell argument - the QML
+  # contains apostrophes and quotes - and the build asserts both that the anchor
+  # is present and that the block landed, so a Plasma update that renames the
+  # property fails here instead of shipping a theme without the notice.
+  kidsNoticeQmlFile = pkgs.writeText "kids-notice.qml" kidsNoticeQml;
+
+  sddmThemeKids = pkgs.runCommand "sddm-theme-breeze-kids" { } ''
+    ${pkgs.coreutils}/bin/install -d $out/share/sddm/themes
+    cp -r ${pkgs.kdePackages.plasma-desktop}/share/sddm/themes/breeze \
+      $out/share/sddm/themes/breeze-kids
+    chmod -R u+w $out/share/sddm/themes/breeze-kids
+
+    substituteInPlace $out/share/sddm/themes/breeze-kids/metadata.desktop \
+      --replace-fail 'Name=Breeze' 'Name=Breeze (kids)' \
+      --replace-fail 'Theme-Id=breeze' 'Theme-Id=breeze-kids'
+
+    ${pkgs.gnugrep}/bin/grep -qx '    property string notificationMessage' \
+      $out/share/sddm/themes/breeze-kids/Main.qml
+    ${pkgs.gnused}/bin/sed -i \
+      '/^    property string notificationMessage$/r ${kidsNoticeQmlFile}' \
+      $out/share/sddm/themes/breeze-kids/Main.qml
+    ${pkgs.gnugrep}/bin/grep -q 'nixos-config: parental-control notice' $out/share/sddm/themes/breeze-kids/Main.qml
+  '';
 in
 {
   config = {
@@ -208,7 +303,13 @@ in
     # DST timer) runs ${pkgs.jdk25}/bin/java (MalcontentMerge.java).
     # system.activationScripts only guarantee a fixed tool set, so declare the
     # JDK here to keep it in the system closure even if apps/java.nix changes.
-    environment.systemPackages = [ pkgs.jdk25 ];
+    # The greeter theme rides along for the same reason: sddm reads themes from
+    # /run/current-system/sw/share/sddm/themes (sddm.nix:76 ThemeDir).
+    environment.systemPackages = [ pkgs.jdk25 ] ++ optional (kidUsers != [ ]) sddmThemeKids;
+
+    # Only host sections that actually have kid accounts get the notice; the
+    # rest of the fleet keeps Plasma's stock Breeze theme.
+    services.displayManager.sddm.theme = mkIf (kidUsers != [ ]) "breeze-kids";
 
     # Seed sven's and aaron's parental-control restrictions into the accountsservice
     # per-user keyfile. The daemon reads this on startup and reloads when it changes.
