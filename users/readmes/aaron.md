@@ -18,7 +18,7 @@ delete or change it**. Source of truth: `users/readmes/aaron.md`.
 
 ## Family rules (set up by the system)
 
-- You can use the computer between **06:00 and 22:00**
+- You can use the computer between **06:00 and midnight**
 - You can only run the apps and games your parents chose (parental controls)
 - The internet is filtered so you stay safe
 - You can chat with the family AI assistant for fun questions about animals,
@@ -45,9 +45,9 @@ family, so leave them where they are.
 ## Screen-time reminder
 
 A pop-up will tell you **30, 15 and 5 minutes** before your time is up at
-22:00. Click OK and save your game!
+midnight. Click OK and save your game!
 
-At **22:00** the computer logs you out for the night — so remember to save!
+At **midnight** the computer logs you out for the night — so remember to save!
 
 ## Your files
 

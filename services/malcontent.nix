@@ -8,19 +8,27 @@
 with lib;
 
 let
-  # Daily schedule for sven and aaron: allowed 06:00-22:00 (school hours are
-  # unrestricted because they are at school anyway). Seconds since midnight.
+  # Daily schedule for sven and aaron, in LOCAL wall-clock time: allowed
+  # 06:00-24:00 (school hours are unrestricted because they are at school
+  # anyway). Seconds since local midnight.
   dailyStart = 6 * 60 * 60;
-  dailyEnd = 22 * 60 * 60;
+  dailyEnd = 24 * 60 * 60;
+
+  # HH:MM rendering of a seconds-since-midnight boundary. 24:00 stays "24:00"
+  # (not "00:00"): the reminder script resolves it as tomorrow's midnight, while
+  # GNU date reads a bare 00:00 as today's, i.e. already past.
+  formatHm =
+    secs:
+    let
+      h = secs / 3600;
+      m = (secs - h * 3600) / 60;
+    in
+    "${if h < 10 then "0" else ""}${toString h}:${if m < 10 then "0" else ""}${toString m}";
+
+  startHm = formatHm dailyStart;
 
   # Lock time as HH:MM, derived from the daily schedule above.
-  lockAt =
-    let
-      h = dailyEnd / 3600;
-      m = (dailyEnd - h * 3600) / 60;
-      mm = if m == 0 then "00" else toString m;
-    in
-    "${toString h}:${mm}";
+  lockAt = formatHm dailyEnd;
 
   # Kid-safe flatpak app IDs sven and aaron may run. Malcontent only enforces app
   # filtering for flatpak apps. Native kid games are gated by per-binary
@@ -99,13 +107,19 @@ let
     "money-gambling" = "none";
   };
 
-  # GVariant text-format values (g_variant_print output) as stored by
-  # accountsservice in the per-user keyfile.
-  sessionLimitsSection = ''
-    [com.endlessm.ParentalControls.SessionLimits]
-    LimitType=1
-    DailySchedule=(${toString dailyStart}, ${toString dailyEnd})
-  '';
+  # DailySchedule lands in the accountsservice keyfile as UTC seconds since
+  # midnight, NOT local ones. malcontent 0.13.1 builds "now" with
+  # g_date_time_new_from_unix_utc() and compares its hour/minute against the
+  # stored pair (libmalcontent/session-limits.c,
+  # mct_session_limits_check_time_remaining), and pam_malcontent's account hook
+  # turns "outside the window" into PAM_AUTH_ERR (pam/pam_malcontent.c) — which
+  # SDDM reports as a failed login, indistinguishable from a wrong password.
+  # Writing dailyStart/dailyEnd verbatim therefore made the rule 06:00-24:00 UTC:
+  # 07:00-01:00 local in CET, 08:00-02:00 in CEST. Measured 2026-12-12 06:53
+  # CET (05:53 UTC): sven's SDDM login was refused while `su - sven` worked
+  # (/etc/pam.d/su has no malcontent rule).
+  # The script below converts the local boundaries at write time, and a daily
+  # timer re-runs it, so the rule stays local across DST changes.
 
   # AllowUserInstallation must stay true while apps/flatpak.nix installs with
   # `flatpak install --user`. With it false, every install by sven/aaron is
@@ -123,15 +137,77 @@ let
     AllowUserInstallation=true
     AllowSystemInstallation=false
   '';
+
+  # The kids this policy applies to, one entry per account that exists here.
+  kidUsers =
+    (if config.users.users ? sven then [ "sven" ] else [ ])
+    ++ (if config.users.users ? aaron then [ "aaron" ] else [ ]);
+
+  # Java's single-file launcher derives the class name from the file basename,
+  # but the nix store path is <hash>-MalcontentMerge.java (a leading digit is
+  # not a valid class name). Stage a clean-named copy in a root-only scratch
+  # dir: /tmp is world-writable, so a pre-created file or symlink there would
+  # let an unprivileged user swap the source that root is about to execute.
+  javaDir = "/run/malcontent-kids";
+  javaFile = "${javaDir}/MalcontentMerge.java";
+
+  # GNU date rejects hour 24, so a 24:00 boundary is spelt as tomorrow 00:00.
+  endDateSpec = if dailyEnd >= 24 * 60 * 60 then "tomorrow 00:00" else "today ${lockAt}";
+
+  mkKidKeyfile = user: ''
+    {
+      cat <<EOF
+    [User]
+    SystemAccount=false
+
+    [com.endlessm.ParentalControls.SessionLimits]
+    LimitType=1
+    DailySchedule=($start_utc, $end_utc)
+
+    EOF
+      cat <<'EOF'
+    ${appFilterSection}
+    EOF
+    } > /var/lib/AccountsService/users/.${user}-malcontent
+    ${pkgs.jdk25}/bin/java ${javaFile} /var/lib/AccountsService/users/.${user}-malcontent /var/lib/AccountsService/users/${user}
+    ${pkgs.coreutils}/bin/rm -f /var/lib/AccountsService/users/.${user}-malcontent
+    ${pkgs.coreutils}/bin/chmod 0600 /var/lib/AccountsService/users/${user}
+    ${pkgs.coreutils}/bin/chown root:root /var/lib/AccountsService/users/${user}
+  '';
+
+  # One script, two callers: the activation script, and a daily systemd timer
+  # that redoes the local-to-UTC conversion so the rule survives DST without a
+  # rebuild. Idempotent: MalcontentMerge.java rewrites only the keys we own.
+  malcontentKidsSetup = pkgs.writeShellScript "malcontent-kids-setup" ''
+    set -eu
+
+    # Convert the local boundaries to the UTC time of day malcontent stores: the
+    # epoch of a local boundary, modulo 86400, IS that boundary's UTC
+    # seconds-since-midnight, so no manual UTC-offset arithmetic is needed and
+    # the answer follows the live tzdata (including DST).
+    start_utc=$(( $(${pkgs.coreutils}/bin/date -d "today ${startHm}" +%s) % 86400 ))
+    end_utc=$(( $(${pkgs.coreutils}/bin/date -d "${endDateSpec}" +%s) % 86400 ))
+    if [ "$end_utc" -le "$start_utc" ]; then
+      echo "malcontent-kids: local window ${startHm}-${lockAt} maps to UTC (''${start_utc}, ''${end_utc}), which malcontent rejects (it needs start < end)" >&2
+      exit 1
+    fi
+
+    ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root ${javaDir}
+    ${pkgs.coreutils}/bin/install -m 0600 -o root -g root ${./MalcontentMerge.java} ${javaFile}
+    trap '${pkgs.coreutils}/bin/rm -f ${javaFile}' EXIT
+
+    ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root /var/lib/AccountsService/users
+    ${lib.concatStringsSep "\n" (map mkKidKeyfile kidUsers)}
+  '';
 in
 {
   config = {
     services.malcontent.enable = mkDefault true;
 
-    # Explicit dependency: the malcontent-kids activation script below runs
-    # ${pkgs.jdk25}/bin/java (MalcontentMerge.java). system.activationScripts
-    # only guarantee a fixed tool set, so declare the JDK here to keep it in the
-    # system closure even if apps/java.nix changes.
+    # Explicit dependency: the malcontent-kids setup script (activation + daily
+    # DST timer) runs ${pkgs.jdk25}/bin/java (MalcontentMerge.java).
+    # system.activationScripts only guarantee a fixed tool set, so declare the
+    # JDK here to keep it in the system closure even if apps/java.nix changes.
     environment.systemPackages = [ pkgs.jdk25 ];
 
     # Seed sven's and aaron's parental-control restrictions into the accountsservice
@@ -143,46 +219,32 @@ in
     # Note: GUI edits to the managed keys themselves (app allowlist, OARS
     # filter, installation bans, schedule) are reset to the Nix config on
     # rebuild — the Nix config is the source of truth for those.
-    system.activationScripts.malcontent-kids =
+    system.activationScripts.malcontent-kids = mkIf (
+      config.users.users ? sven || config.users.users ? aaron
+    ) { text = "${malcontentKidsSetup}"; };
+
+    # The stored schedule is UTC, the rule is local: re-run the same script once
+    # a day so the DST switchover shifts the window back to 06:00-24:00 local
+    # without waiting for the next rebuild. 03:10 local is after both
+    # switchovers (02:00->03:00 in March, 03:00->02:00 in October);
+    # Persistent=true covers a machine that was off at that hour.
+    systemd.services.malcontent-schedule =
       mkIf (config.users.users ? sven || config.users.users ? aaron)
         {
-          text =
-            let
-              # Java's single-file launcher derives the class name from the file
-              # basename, but the nix store path is <hash>-MalcontentMerge.java (a
-              # leading digit is not a valid class name). Stage a clean-named copy
-              # in a root-only scratch dir: /tmp is world-writable, so a pre-created
-              # file or symlink there would let an unprivileged user swap the source
-              # that root is about to execute.
-              javaDir = "/run/malcontent-kids";
-              javaFile = "${javaDir}/MalcontentMerge.java";
-              javaSrc = ''
-                ${pkgs.coreutils}/bin/install -d -m 0700 -o root -g root ${javaDir}
-                ${pkgs.coreutils}/bin/install -m 0600 -o root -g root ${./MalcontentMerge.java} ${javaFile}
-              '';
-              mkUser = user: ''
-                install -d -m 0700 -o root -g root /var/lib/AccountsService/users
-                cat > /var/lib/AccountsService/users/.${user}-malcontent <<'EOF'
-                [User]
-                SystemAccount=false
-
-                ${sessionLimitsSection}
-                ${appFilterSection}
-                EOF
-                ${pkgs.jdk25}/bin/java ${javaFile} /var/lib/AccountsService/users/.${user}-malcontent /var/lib/AccountsService/users/${user}
-                rm -f /var/lib/AccountsService/users/.${user}-malcontent
-                chmod 0600 /var/lib/AccountsService/users/${user}
-                chown root:root /var/lib/AccountsService/users/${user}
-              '';
-              users =
-                (if config.users.users ? sven then [ "sven" ] else [ ])
-                ++ (if config.users.users ? aaron then [ "aaron" ] else [ ]);
-            in
-            ''
-              ${javaSrc}
-              ${lib.concatStringsSep "\n" (map mkUser users)}
-              ${pkgs.coreutils}/bin/rm -f ${javaFile}
-            '';
+          description = "Recompute sven/aaron parental-control schedule in UTC";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${malcontentKidsSetup}";
+          };
+        };
+    systemd.timers.malcontent-schedule =
+      mkIf (config.users.users ? sven || config.users.users ? aaron)
+        {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "*-*-* 03:10:00";
+            Persistent = true;
+          };
         };
 
     # Enforce session time limits at login for sven/aaron via pam_malcontent.

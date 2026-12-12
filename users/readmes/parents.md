@@ -156,7 +156,7 @@ per host.
   `/var/lib/AccountsService/users/<kid>` (or delete that file) and rebuild.
 - **Screen-time enforcement:** sven/aaron get a pop-up warning at 30/15/5
   minutes before the daily lock, then the session is **forced to log out** at
-  22:00; malcontent blocks re-login until the next window. Their screens also
+  midnight (24:00 local); malcontent blocks re-login until the next window. Their screens also
   auto-lock after 10 min on AC / 5 min on battery
   (`services/session-limit-reminder.sh`, `services/malcontent.nix`).
 - **Grants:** the kids can ask you to allow an app, or to install new software.
@@ -231,7 +231,7 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
 
 ## Kid accounts (aaron, sven)
 
-- Parental controls via malcontent: login window 06:00–22:00, flatpak
+- Parental controls via malcontent: login window 06:00–24:00 local time, flatpak
   allowlist, OARS content-rating filter (no sexual / narcotics / gambling)
 - Kid-safe DNS applies machine-wide where configured
 - AI chat is available to them through Unsloth Studio

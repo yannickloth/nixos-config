@@ -20,7 +20,7 @@ NixOS flake.
 
 ## Family rules (set up by the system)
 
-- You can only log in between **06:00 and 22:00** each day
+- You can only log in between **06:00 and midnight** each day
 - The apps you can run are limited to a safe list (parental controls)
 - The internet is filtered by the family-safe DNS
 - You can chat with the family AI assistant for fun, school-related questions.
@@ -29,10 +29,10 @@ NixOS flake.
 ## Screen-time reminder
 
 A pop-up will appear **30, 15 and 5 minutes** before your time runs out at
-22:00, so you can save your game and finish up. You have to click OK to close
+midnight, so you can save your game and finish up. You have to click OK to close
 it.
 
-When the clock reaches **22:00** the computer logs you out for the night — so
+When the clock reaches **midnight** the computer logs you out for the night — so
 save your work before then!
 
 ## Email

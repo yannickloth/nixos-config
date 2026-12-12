@@ -6,7 +6,7 @@
 # Each per-kid file keeps only the account identity plus that kid's own extras.
 #
 # The policy side is already symmetric and lives on the system: malcontent
-# allowlist + the 06:00-22:00 session limit (services/malcontent.nix), the
+# allowlist + the 06:00-24:00 local session limit (services/malcontent.nix), the
 # never-a-wheel-member assertion (security/kids.nix), the Tor port block
 # (services/tor.nix), the kid Firefox policies (users/kid-firefox-policies.nix),
 # the rw ACLs on /sync/<name>, /sync/FileDrop and the roms
