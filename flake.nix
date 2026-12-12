@@ -826,7 +826,7 @@
             kernelPackages = unstablePkgs.linuxKernel.packages.linux_zen;
           };
 
-          # Dell Precision Tower 5810 (Xeon E5-1650 v3) + RTX 3060 12GB.
+          # Dell Precision Tower 5810 (Xeon E5-2699C v4) + 2× RTX 3060 12GB.
           # Kernel and driver are chosen in the host file (linux_6_12 with its
           # own nvidia_x11): the newest zen kernel in the unstable set has no
           # driver built against it in the pinned stable nixpkgs, which is what

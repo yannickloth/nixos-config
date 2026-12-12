@@ -235,7 +235,7 @@ with lib;
   # the Belgian-Luxembourg border; same UTC offset as Brussels). No host pins
   # its own — single source, no mkForce conflict.
 
-  # Dell 5810: 2× Xeon E5-2699C v4 (Broadwell-EP, 22C/44T) — parallel
+  # Dell 5810: Xeon E5-2699C v4 (Broadwell-EP, 22C/44T, single socket) — parallel
   # builds with all cores.
   roles.nix.maxJobs = 16;
   roles.nix.cores = 0;

@@ -128,9 +128,9 @@ in
   #
 
   # --- Motherboard ---
-  # Gigabyte GA-B85-HD3 · Socket 1150 · Intel B85 · Q3 2014
+  # Gigabyte GA-B85-HD3 · Socket 1150 · Intel B85 · first sold Q2 2013 (Jun)
   # --------------------------------------------------------
-  # CPU   │ Intel Core i7-4771 (Haswell-R, Q4 2014) — 4C/8T, 3.5 GHz
+  # CPU   │ Intel Core i7-4771 (Haswell, Q3 2013) — 4C/8T, 3.5 GHz
   #       │ Base 3.5 / Turbo 3.9, AVX2, 8 MB L3, HD Graphics 4600
   #       │ EOL: peak of socket 1150; no CPU upgrade path
   # RAM   │ 2×8 GB TimTec DDR3 1600 MHz CL11-11-11-28, 1.5 V

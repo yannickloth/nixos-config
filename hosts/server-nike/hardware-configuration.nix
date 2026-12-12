@@ -2,7 +2,8 @@
 # Values transcribed from the running system (lsblk, /etc/nixos, /sys).
 #
 # Dell Precision Tower 5810 hardware (serial J35FZG2):
-# - CPU: 2× Xeon E5-2699C v4 (Broadwell-EP, dual-socket, 22C/44T total, 2.2 GHz)
+# - CPU: 1× Xeon E5-2699C v4 (Broadwell-EP, 22C/44T, 2.2 GHz). The T5810 is a
+#   single-socket board and lscpu confirms Socket(s) 1 / Core(s) per socket 22.
 # - GPU: NVIDIA RTX 3060 12GB (Ampere sm_86), two cards, per lspci + dmesg:
 #   Slot 1 (physical PCIe x8): GA104, 10de:2487 (01:00.0, Gigabyte
 #     "GeForce RTX 3060", full-size card; x8 link at 8.0 GT/s via
