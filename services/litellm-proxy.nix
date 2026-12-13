@@ -1536,6 +1536,10 @@ in
             + "--host 0.0.0.0 --port ${toString cfg.port} "
             + "--use_prisma_db_push";
           Environment = [
+            # Use httpx instead of LiteLLM 1.86.0's default AiohttpTransport.
+            # aiohttp resolves names with aiodns/c-ares, which bypasses NSS and
+            # fails on MagicDNS names such as laptop-p16.
+            "DISABLE_AIOHTTP_TRANSPORT=True"
             # Writable UI copy: LiteLLM restructures exported HTML routes
             # (e.g. login.html -> login/index.html) on first start.
             "LITELLM_UI_PATH=/var/lib/litellm/ui"

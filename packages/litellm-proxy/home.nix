@@ -29,9 +29,9 @@
 let
   cfg = config.litellm-proxy;
 
-  # Derives /tmp/litellm-proxy.env from the shared opencode-keys secret plus
-  # the PostgreSQL role password. Writes: all LITELLM_* keys, including
-  # LITELLM_MASTER_KEY and DATABASE_URL.
+  # Derives $XDG_RUNTIME_DIR/litellm-proxy.env from the shared opencode-keys
+  # secret plus the PostgreSQL role password. Writes: all LITELLM_* keys,
+  # including LITELLM_MASTER_KEY and DATABASE_URL.
   # Uses pkgs.writeText (not writeShellApplication) so the Python code
   # stays in a .py file and is invoked with python3 — avoiding the bash
   # wrapper mangling Python f-string syntax like {var}.
@@ -57,7 +57,7 @@ let
         print("litellm-proxy: opencode-keys secret not found at " + str(candidates), file=sys.stderr)
         sys.exit(1)
 
-    DST = "/tmp/litellm-proxy.env"
+    DST = os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000") + "/litellm-proxy.env"
     DB_PW_FILE = os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000") + "/agenix/pg-nicky-password"
 
     # env var -> base URL under which the key is stored in the secret
@@ -1010,7 +1010,9 @@ in
     # evaluates.
     home.packages = [ pkgs.postgresql_18 ];
 
-    # Derive /tmp/litellm-proxy.env from the shared opencode-keys secret.
+    # Derive %t/litellm-proxy.env ($XDG_RUNTIME_DIR/litellm-proxy.env) from the
+    # shared opencode-keys secret. /run/user/<uid> is not cleaned by
+    # systemd-tmpfiles, unlike /tmp.
     # The secret is decrypted by home-manager's agenix module into
     # $HOME/.ssh/agenix_<user>. On nicky's host, that's
     # $HOME/.ssh/agenix_opencode_keys.env (the secret name from
@@ -1057,8 +1059,12 @@ in
         ExecStart =
           "${pkgs.litellm}/bin/litellm --config ${pkgs.writeText "litellm-config.yaml" configText} "
           + "--host 0.0.0.0 --port ${toString cfg.port}";
-        EnvironmentFile = [ "/tmp/litellm-proxy.env" ];
+        EnvironmentFile = [ "%t/litellm-proxy.env" ];
         Environment = [
+          # Use httpx instead of LiteLLM 1.86.0's default AiohttpTransport.
+          # aiohttp resolves names with aiodns/c-ares, which bypasses NSS and
+          # fails on MagicDNS names such as server-nike (lib/litellm-delegation.nix).
+          "DISABLE_AIOHTTP_TRANSPORT=True"
           # Serve the restructured UI (flat → nested routes via activation
           # script) from the home-manager state directory.
           "LITELLM_UI_PATH=${litellmHomeDir}"

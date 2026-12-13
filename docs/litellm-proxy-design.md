@@ -107,6 +107,14 @@ Two operational notes:
   wait is the cost of a correct failover during a slow primary. Resolution
   stays on MagicDNS and adds no static host entry. A down tailnet then fails
   the name early. It does not hold a stale address.
+- Both proxy units set `DISABLE_AIOHTTP_TRANSPORT=True`. LiteLLM 1.86.0
+  defaults to `AiohttpTransport` (`litellm/__init__.py`,
+  `llms/custom_httpx/http_handler.py`), which resolves names with
+  `aiodns`/c-ares instead of system `getaddrinfo`. c-ares bypasses NSS and
+  fails on MagicDNS short names; on Tailscale FQDNs it also aborts when the
+  empty `AAAA` answer (`NODATA`) accompanies a valid `A` record. The router
+  then drops every delegated row to the local fallback. `httpx` uses system
+  `getaddrinfo` and resolves MagicDNS names on both CachyOS and NixOS.
 
 ## Load distribution across the Strata engines
 
@@ -374,7 +382,10 @@ The store never contains a key. `litellm-proxy-env.service` (root oneshot):
 The proxy unit sets `EnvironmentFile=/run/litellm-proxy.env`, so every
 `LITELLM_*` variable is exported to the LiteLLM process, and the store config
 references them through LiteLLM's `os.environ/VAR` resolver. No secret is ever
-written into the Nix store or into a second config file.
+written into the Nix store or into a second config file. The home-manager
+(CachyOS) unit writes `%t/litellm-proxy.env`
+(`$XDG_RUNTIME_DIR/litellm-proxy.env`, mode 0600) instead of `/tmp`, so
+`systemd-tmpfiles` cannot remove the env file while the proxy runs.
 
 The same secret entry under `http://server-nike:4000/v1` is
 the master key. `setupOpenCodeKeys` materializes it as
