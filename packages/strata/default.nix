@@ -1,4 +1,4 @@
-# Strata 0.2.29 — NixOS packaging.
+# Strata 0.2.31 — NixOS packaging.
 #
 # Upstream 0.2.16 restructured the repo (Terminal → terminal/, Engine → engine/),
 # and 0.2.16+ ships the engine as a versioned "component" with a per-file
@@ -16,16 +16,15 @@
 # lives in the runtime directory, untouched by Nix.
 #
 # Since Strata 0.2.0 the tree holds three separately versioned products: the
-# engine (0.1.77), the Terminal (0.2.29, `strata.py` + `strata_cli`), and the
-# desktop app (0.2.29). The engine is versioned apart from the app. The desktop
+# engine (0.1.80), the Terminal (0.2.31, `strata.py` + `strata_cli`), and the
+# desktop app (0.2.31). The engine is versioned apart from the app. The desktop
 # AppImage is packaged separately (desktop.nix) and version-locked to the
 # Terminal in the flake declaration (home.nix).
 #
-# 0.2.29 version split. Upstream labels the app and the Terminal 0.2.29, and
-# Control 0.1.77. The engine source in this tag declares 0.1.77
-# (engine/CMakeLists.txt), so this package labels its built engine 0.1.77
-# (the signed feed's prebuilt Control tarballs already carry 0.1.78, a
-# post-tag patch ahead of this source build).
+# 0.2.31 version split. Upstream labels the app and the Terminal 0.2.31, and
+# Control 0.1.80. The engine source in this tag declares 0.1.80
+# (engine/CMakeLists.txt), so this package labels its built engine 0.1.80.
+# The release's prebuilt Qwen4 shape packages on the feed are 0.1.79.
 #
 # Pictures (the strata-vision encoder) are a build-time choice only:
 # `visionEncoder` says whether the package BUILDS and ships the encoder. Whether
@@ -64,7 +63,7 @@
 #   engine is a SEPARATE component (components/shapes/<shape>/engine/...,
 #   strata-hy4 0.1.67) which this package does not build; the Terminal and the
 #   app fetch it from the signed feed when a Hy4-Flash pack is chosen. The
-#   Qwen 125B keeps the Strata engine built here (0.1.77). Nothing else
+#   Qwen 125B keeps the Strata engine built here (0.1.80). Nothing else
 #   changes for this package: same run-config keys, same --expert-cache rule,
 #   same component manifest schema.
 # - Component model: the engine is an installed component (~/.local/share/strata/
@@ -97,17 +96,17 @@
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.29"; # App and Terminal 0.2.29; engine 0.1.77
-    hash = "sha256-R6x4TS2vj+8aZYD5hf2Jh5QJ5G9BGKelgNyRwxhM6f0=";
+    rev = "v0.2.31"; # App and Terminal 0.2.31; engine 0.1.80
+    hash = "sha256-9XWH0Hj7WRucXzm3M3JuyCMvqMCgtbUNTCkvkLPzrWY=";
   }
 ,
 }:
 
 let
-  version = "0.2.29";
-  engineVersion = "0.1.77";
+  version = "0.2.31";
+  engineVersion = "0.1.80";
   # The component folder name upstream's package_engine.py builds:
-  #   f"{version}-{platform}-{backend}"  (0.1.77-linux-x86_64-cuda)
+  #   f"{version}-{platform}-{backend}"  (0.1.80-linux-x86_64-cuda)
   componentDirName = "${engineVersion}-linux-x86_64-cuda";
 
   # The engine build's own id (read_manifest requires a non-empty one).
@@ -206,7 +205,7 @@ let
   # below must match what tools/packaging/package_engine.py produces:
   #
   #   {"schema_version": 2, "id": "strata-engine", "name": "strata-engine",
-  #    "version": "0.1.77", "platform": "linux-x86_64", "backend": "cuda",
+  #    "version": "0.1.80", "platform": "linux-x86_64", "backend": "cuda",
   #    "archs": ["sm_86", "compute_86"], "min_driver": {"nvidia": "575.51"},
   #    "build_id": "...", "entrypoint": "strata",
   #    "files": [{"path": ..., "sha256": ..., "bytes": ...}, ...],

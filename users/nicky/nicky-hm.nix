@@ -963,7 +963,7 @@ in
             0;
         gpus_asked = true;
         vision = {
-          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.77-linux-x86_64-cuda/strata-vision";
+          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.80-linux-x86_64-cuda/strata-vision";
           mmproj = "${strataData}/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
           model = strataModelFile;
           gpu = false;
