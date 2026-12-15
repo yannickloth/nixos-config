@@ -1,4 +1,13 @@
-# Standalone home-manager configs for each family user.
+# Standalone home-manager configs for the users deployed standalone on
+# laptop-p16 (CachyOS).
+#
+# Only nicky and aeiuno have accounts there. The kids (sven, aaron) are
+# NixOS-only: their homes come from the NixOS hosts instead
+# (hosts/*/*-configuration.nix -> home-manager.users.{sven,aaron} ->
+# users/{sven,aaron}/*-hm.nix), so they deliberately have no output here. Do
+# not re-add them: mkHome hardcodes commonHm.isCachyOS = true, so an output
+# built here would claim to be CachyOS and switch on the CachyOS-only branches
+# (strata host tuning, /usr/bin/podman, user-level postgres) on a NixOS host.
 #
 # Base is stable nixpkgs (nixos-26.05, matching the NixOS hosts' root
 # flake.nix). The adults (nicky, aeiuno) additionally get opencode,
@@ -6,10 +15,9 @@
 # only) and vscode overlaid from unstable nixpkgs because those move fast
 # (built-in AI features), plus pi-coding-agent, hermes-agent, magpie and
 # deepseek-harness, which are packaged in-tree (packages/pi, ...) because not
-# even unstable tracks their current release. Kids (sven, aaron) stay entirely
-# on stable. See ../overlays/ai-unstable.nix.
+# even unstable tracks their current release. See ../overlays/ai-unstable.nix.
 {
-  description = "Standalone home-manager configs for each family user";
+  description = "Standalone home-manager configs for the users on CachyOS (laptop-p16)";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
@@ -77,11 +85,10 @@
       };
 
       homeConfigurations = {
-        # Default targets. nicky is deployed on laptop-p16 (CachyOS).
+        # The users that actually exist on CachyOS. See the header for why the
+        # kids have no output here.
         nicky = mkHome "nicky" "laptop-p16" adultPkgs;
         aeiuno = mkHome "aeiuno" "laptop-p16" adultPkgs;
-        sven = mkHome "sven" "laptop-p16" stablePkgs;
-        aaron = mkHome "aaron" "laptop-p16" stablePkgs;
       };
 
       checks = {
@@ -102,8 +109,6 @@
               cat > $out <<EOF
               ${builtins.unsafeDiscardStringContext homeConfigurations.nicky.activationPackage.drvPath}
               ${builtins.unsafeDiscardStringContext homeConfigurations.aeiuno.activationPackage.drvPath}
-              ${builtins.unsafeDiscardStringContext homeConfigurations.sven.activationPackage.drvPath}
-              ${builtins.unsafeDiscardStringContext homeConfigurations.aaron.activationPackage.drvPath}
               EOF
             '';
 
