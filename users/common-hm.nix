@@ -28,13 +28,13 @@
     description = "Enable shared developer tools common to nicky and aeiuno.";
   };
 
-  # Whether psd (browser profiles in RAM) should be active. Set per-host based
-  # on the host having >= 48 GiB RAM (see roles/psd.nix). When disabled, the
+  # Whether psd (browser profiles in RAM) should be active. Set by
+  # roles/psd.nix; disabled on all hosts since 2026-12-15. When disabled, the
   # profile-sync-daemon package is not installed and profiles stay on disk.
   options.commonHm.enablePsd = lib.mkOption {
     type = lib.types.bool;
     default = false;
-    description = "Enable profile-sync-daemon (browser profiles in RAM) on >= 48 GiB hosts.";
+    description = "Enable profile-sync-daemon (browser profiles in RAM). Disabled on all hosts since 2026-12-15 (see roles/psd.nix).";
   };
 
   # Host this home-manager config is built for. Used to gate host-specific
@@ -379,8 +379,9 @@
         enable = true;
         indicator = true;
       };
-      # psd (profiles in RAM) is enabled per-host via commonHm.enablePsd, which
-      # is determined at build time from the host's actual RAM (>= 48 GiB).
+      # psd (profiles in RAM) is enabled per-host via commonHm.enablePsd
+      # (roles/psd.nix). Disabled on all hosts since 2026-12-15: profiles
+      # stay on disk.
       psd = lib.mkIf config.commonHm.enablePsd {
         enable = true;
       };

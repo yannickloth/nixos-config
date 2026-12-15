@@ -109,8 +109,12 @@ with lib;
   # Syncthing device name for this host (see services/syncthing/pool.nix).
   services.syncthing.self = "laptop-p16";
 
-  # 128 GiB RAM -> run browser profiles in RAM.
-  roles.psd.enable = true;
+  # Browser profiles stay on disk. psd was disabled on ALL hosts on
+  # 2026-12-15: during a Strata load this host runs with ~3 GiB of RAM free
+  # (see the hugepage block below), and a tmpfs copy of the Firefox profiles
+  # competes with exactly that. The knob stays, so one line re-enables this
+  # host (see roles/psd.nix).
+  roles.psd.enable = false;
 
   # Strata's expert arena uses MAP_HUGETLB|MAP_HUGE_2MB and needs the whole mmap
   # covered (all-or-nothing, else it falls back to 4 KiB pages).

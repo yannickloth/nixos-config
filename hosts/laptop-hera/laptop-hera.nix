@@ -163,8 +163,11 @@ with lib;
     '';
   };
 
-  # 64 GiB RAM -> run browser profiles in RAM.
-  roles.psd.enable = true;
+  # Browser profiles stay on disk. psd was disabled on ALL hosts on
+  # 2026-12-15: profiles in tmpfs pin RAM that inference arenas and hugepage
+  # pools need, and on small hosts RAM is scarce anyway. The knob stays, so
+  # one line re-enables this host (see roles/psd.nix).
+  roles.psd.enable = false;
 
   # 64 GiB RAM -> /tmp in RAM. Volatile by nature, so no cleanOnBoot wipe
   # (deleting psd's tens of thousands of small profile files was slow at boot).
