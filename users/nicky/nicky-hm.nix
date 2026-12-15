@@ -598,7 +598,16 @@ in
     elan # Lean theorem prover version manager
 
     rclone # Used to mount nestor shares
-    fuse3 # provides fusermount3, used by the nestor-mount unit below
+    # fuse3 is deliberately NOT in home.packages. It is not needed: the
+    # nestor-mount unit below names the privileged helper directly, and each OS
+    # already ships one — NixOS from programs.fuse (on by default, setuid
+    # wrappers in /run/wrappers/bin, which PAM puts *first* in PATH) and
+    # CachyOS from the pacman fuse3 (/usr/bin/fusermount3, setuid root). A Nix
+    # store fusermount3 can never be setuid, and on CachyOS
+    # ~/.nix-profile/bin precedes /usr/bin in PATH, so `fusermount3` resolved
+    # to it and every unmount failed with EPERM. That is what shredded the
+    # Firefox profiles on 2026-12-13, when profile-sync-daemon 8.0 switched to
+    # fuse-overlayfs and could no longer unmount its overlays.
 
     quarto
     # panache
@@ -1207,8 +1216,20 @@ in
     uv = {
       enable = true;
     };
-    # Merged from the previous nicky-hm.nix config
-    firefox = {
+    # Merged from the previous nicky-hm.nix config.
+    #
+    # CachyOS only skips this: the browser there is the pacman package the
+    # desktop entry launches (/usr/lib/firefox/firefox). This Nix firefox
+    # tracks the flake's nixpkgs, so it was 160.0.1 while the profiles had
+    # already been through 162.0, and because ~/.nix-profile/bin is first in
+    # PATH, plain `firefox` refused to start any of them ("you've launched an
+    # older version"). NixOS hosts still get it from here.
+    #
+    # The one policy is installation-wide, not per-user, so on CachyOS it is
+    # declared for the pacman browser in hosts/laptop-p16/cachyos/policies.json
+    # (installed to /etc/firefox/policies/policies.json), which applies to
+    # every profile of every user on the machine.
+    firefox = lib.mkIf (!isCachyOS) {
       enable = true;
       configPath = "${config.xdg.configHome}/mozilla/firefox";
       policies = {
@@ -1250,8 +1271,13 @@ in
           ${pkgs.rclone}/bin/rclone mount nestor:/ /home/${config.home.username}/nestor \
           --vfs-cache-mode writes
         '';
-        # fusermount3 from the Nix closure (not /usr/bin: wrong on NixOS).
-        ExecStop = "${pkgs.fuse3}/bin/fusermount3 -u %h/nestor";
+        # Unmounting a FUSE mount needs CAP_SYS_ADMIN, so only the *setuid*
+        # helper works: a Nix store fusermount3 is never setuid and fails with
+        # EPERM (which silently broke this ExecStop until it was exercised —
+        # the unit is gated by ConditionPathExists above). Take the privileged
+        # one each OS ships: NixOS wraps it in /run/wrappers/bin, CachyOS has
+        # it in /usr/bin.
+        ExecStop = "${if isCachyOS then "/usr/bin" else "/run/wrappers/bin"}/fusermount3 -u %h/nestor";
         Restart = "on-failure";
         RestartSec = "15s";
       };

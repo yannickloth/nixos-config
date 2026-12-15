@@ -21,11 +21,31 @@ live in `/etc`:
   user unit already sets `LimitMEMLOCK=infinity` (`packages/strata/home.nix`),
   but that is capped by the user manager's inherited 8 MiB without the drop-in.
 
-Install (needs root):
+Install (needs root, **once per CachyOS install** — not per boot, not per
+`home-manager switch`):
 
 ```sh
 sudo ./install.sh
 ```
+
+The script *copies* into `/etc`, and nothing applies these files automatically:
+`home-manager switch` never touches `/etc`, which is exactly why the script
+exists (on CachyOS no NixOS module declares this state). The copies persist
+across reboots and package updates, so re-run it only after you edit one of the
+files in this directory. To see whether the host still matches the repo (no root
+needed, exits non-zero when stale):
+
+```sh
+./install.sh --check
+#   ok       /etc/sysctl.d/99-strata-hugepages.conf
+#   MISSING  /etc/firefox/policies/policies.json
+```
+
+A comment-only edit shows up as `DIFFERS` too; re-running is idempotent. On
+CachyOS this whole directory is transitional — after the migration to NixOS
+these four files are declarative (`boot.kernel.sysctl`,
+`security.pam.loginLimits`, `programs.firefox.policies`, and
+`hosts/laptop-p16/data-volume.nix` for `/data`).
 
 Then **reboot** (or re-login). The hugepage pool is reserved by systemd-sysctl
 early at boot, before Strata starts, so it never competes with the live pinned
@@ -58,6 +78,55 @@ The NixOS host config in `hosts/laptop-p16/` (`hardware-configuration.nix`,
 `laptop-p16.nix`) keeps the equivalent settings for the day this laptop is
 reinstalled with NixOS; nothing in the shared home-manager modules depends on
 which of the two is in use.
+
+This directory also carries the **Firefox policy** for the pacman browser, for
+the same reason (no NixOS module runs here to declare it): see
+[Firefox policies](#firefox-policies-policiesjson) below.
+
+### Firefox policies (`policies.json`)
+
+The browser on this host is the **pacman** package (`/usr/lib/firefox/firefox`,
+the one the KDE menu entry launches), not the Nix one: `programs.firefox` in
+`users/nicky/nicky-hm.nix` is gated on `!commonHm.isCachyOS`. The Nix firefox
+tracks the flake's nixpkgs rather than pacman's, so it fell behind (160.0.1
+while the profiles were at 162.0) while `~/.nix-profile/bin` comes first in
+`PATH` — plain `firefox` then refused to start any profile at all.
+
+A Firefox *policy* is installation-wide and cannot be set per user, so the one
+nicky's config used to carry (`StartDownloadsInTempDirectory`) is installed for
+the pacman browser instead:
+
+```sh
+install -Dm644 policies.json /etc/firefox/policies/policies.json
+```
+
+`install.sh` above does this. It applies to every profile of every user on the
+machine — `nicky` (1000) and `aeiuno` (1001) are the only accounts here — and
+is picked up on the next Firefox start; `about:policies` shows it as active.
+The kids have no account on CachyOS (their home-manager configs are NixOS-only),
+so `users/kid-firefox-policies.nix` is deliberately *not* merged in: locking DoH
+to the family filter and disabling Firefox Home machine-wide would apply to
+nicky and aeiuno too.
+
+### Why `fuse3` is not in nicky's `home.packages`
+
+Unmounting a FUSE mount needs `CAP_SYS_ADMIN`, so only a *setuid* helper can do
+it, and nothing installed from the Nix store ever is. On CachyOS
+`~/.nix-profile/bin` precedes `/usr/bin` in `PATH`, so a Nix `fusermount3`
+shadowed the setuid `/usr/bin/fusermount3` and every unmount returned
+`EPERM`. On 2026-12-13 that coincided with `profile-sync-daemon` 7.04 → 8.0
+(which switched from copying profiles into RAM to `fuse-overlayfs`) and left
+the Firefox profiles half-torn-down: psd could not unmount its overlays,
+"detached lazily", hit its 90 s stop timeout and was killed mid-restore.
+
+Each OS now provides the privileged helper and the nestor-mount unit names it
+directly (`/usr/bin/fusermount3` here, `/run/wrappers/bin/fusermount3` on
+NixOS). Verify on this host with:
+
+```sh
+which -a fusermount3        # /usr/bin/fusermount3 only
+ls -l /usr/bin/fusermount3  # -rwsr-xr-x root root
+```
 
 ## nix-serve cache (nicky user service)
 
