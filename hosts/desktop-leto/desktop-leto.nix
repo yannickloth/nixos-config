@@ -655,6 +655,24 @@ in
   # access config as the laptops. The module derives the folder set from the
   # pool via selectFoldersForHost, so nothing is declared here.
 
+  # --- Backup host (planned, 2026-12-14) ---
+  # A third SATA disk (CMR; sizing in the plan — /sync alone is 1.2 TiB) is to
+  # hold restic repositories at /backup: set A backs up this host's full pool
+  # replica from the local /sync (a plain directory on the root filesystem,
+  # not a mount), set B the host's own homes and configuration, set C the
+  # photos and music on nestor that live outside the Syncthing pool, pulled
+  # over SMB from the LAN (videos out of scope — re-rippable via the planned
+  # digitization station; mount pattern: the inactive
+  # services/cifs-nestor.nix, ordered via RequiresMountsFor the way beesd
+  # orders after /data). The services carry cgroup containment — Nice 19,
+  # CPUQuota, MemoryHigh/MemoryMax — so a backup run never disturbs a game
+  # in progress; the game always wins. None of that exists yet — the disk is
+  # not procured, and the photos+music trees must be measured before it is.
+  # Design, disk spec and the staged verification gates:
+  #   ops/plans/2026-12-14-desktop-leto-backup-host.md
+  # This block is the pointer only; it is replaced by backup-volume.nix plus
+  # the services.restic.backups sets when the disk is installed.
+
   # --- Data volume layout (/data): game libraries ---
   # The volume itself is declared in ./data-volume.nix; this block is the layout
   # inside it.
