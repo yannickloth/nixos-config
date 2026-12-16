@@ -29,6 +29,8 @@ with lib;
       packages = with pkgs; [
         adwaita-icon-theme # for apps like simple-scan
         (pkgs.callPackage ../packages/aptos { }) # Microsoft Aptos (Office default) family
+        (callPackage ../packages/extra-fonts { }) # Bundled sync/Google fonts not in nixpkgs
+        atkinson-hyperlegible
         caladea
         carlito
         charis # Recommended by Matthew Butterick
@@ -38,6 +40,7 @@ with lib;
         courier-prime
         dejavu_fonts
         dina-font
+        eb-garamond
         encode-sans
         garamond-libre
         gelasio
@@ -54,6 +57,7 @@ with lib;
         }) # Recommended by Matthew Butterick
         intel-one-mono # Intel One Mono, an expressive monospaced font family that’s built with clarity, legibility, and the needs of developers in mind.
         inter
+        libre-baskerville
         iosevka
         iosevka-comfy.comfy
         # Ioskeley Mono (compact geometric programming typeface built with
@@ -88,8 +92,26 @@ with lib;
         league-script-number-one # handwriting-style script for signatures, quotes, annotations
         dancing-script # flowing, legible script for emphasis in documents
         cardo # classical academic serif; small caps, antiqua for footnotes and citations
+        cascadia-code
+        cinzel
+        dm-sans
+        fira-mono
+        fira-sans
+        lato
+        lexend
+        libre-franklin
+        literata
+        nunito-sans
+        plus-jakarta-sans
+        poppins
+        public-sans
+        recursive
+        source-serif
+        work-sans
+        zilla-slab
         nerd-fonts.fira-code
         nerd-fonts.jetbrains-mono
+        nerd-fonts.meslo-lg
         nerd-fonts.ubuntu
         open-sans
         overpass # the open source typeface used by the Red Hat brand identity.
@@ -102,6 +124,7 @@ with lib;
         source-sans # Source Sans 3, the current upstream name; WordCraft hard-codes "Source Sans 3" / "SourceSans".
         source-sans-pro # Legacy Source Sans Pro name, still referenced by some documents.
         terminus_font
+        victor-mono
         #twemoji-color-font
         #twitter-color-emoji
         #whatsapp-emoji-font

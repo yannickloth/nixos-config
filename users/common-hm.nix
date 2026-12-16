@@ -130,6 +130,30 @@
       # ones, so buildEnv rejects the pair and fontconfig could not tell them
       # apart anyway.
       ++ lib.optionals config.commonHm.isCachyOS (with pkgs; [
+        (callPackage ../packages/extra-fonts { })
+        atkinson-hyperlegible
+        cascadia-code
+        cinzel
+        dm-sans
+        eb-garamond
+        fira-mono
+        fira-sans
+        inter
+        lato
+        lexend
+        libre-baskerville
+        libre-franklin
+        literata
+        nerd-fonts.meslo-lg
+        nunito-sans
+        plus-jakarta-sans
+        poppins
+        public-sans
+        recursive
+        source-serif
+        victor-mono
+        work-sans
+        zilla-slab
         ioskeley-mono.normal
         ioskeley-mono.normal-NL
         ioskeley-mono.normal-NF
