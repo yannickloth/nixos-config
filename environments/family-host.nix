@@ -23,8 +23,8 @@
 let
   # The service directories follow the users who actually configured the service:
   # the paths are per-user options in the home-manager module
-  # (users/nicky/nicky-hm.nix:343-344 sets unsloth-studio.dataDir and
-  # .podmanStorageRoot), so gating the rules on ONE user's flag is a coupling - a
+  # (users/nicky/nicky-hm.nix:205-206 sets unsloth-studio.podmanStorageRoot and
+  # .dataDir), so gating the rules on ONE user's flag is a coupling - a
   # second account that enables Studio (users/aeiuno/aeiuno-hm.nix invites exactly
   # that) would get a missing graphroot, and podman fails every command when its
   # storage.conf path is absent. So every user's own settings produce their own
@@ -259,7 +259,7 @@ in
   # What these rules do to a directory that ALREADY exists, because it decided a
   # bug: the `d` type adjusts mode and ownership when they are specified - pinned
   # tmpfiles.d(5), read on this host from
-  # /run/current-system/sw/share/man/man5/tmpfiles.d.5.gz:207: "Create a directory.
+  # the installed tmpfiles.d(5) man page, line 207: "Create a directory.
   # The mode and ownership will be adjusted if specified." And
   # systemd-tmpfiles-setup.service is ordered After=local-fs.target (measured from
   # /etc/systemd/system/systemd-tmpfiles-setup.service), i.e. after every unit

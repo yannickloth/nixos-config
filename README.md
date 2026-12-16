@@ -90,7 +90,6 @@ home-manager activation materializes them as per-provider key files (see
 | --- | --- |
 | DeepSeek | `https://api.deepseek.com` |
 | Kimi for Coding | `https://api.kimi.com/coding/v1` |
-| Hetzner AI | `https://inference.hetzner.com/api/v1` |
 | z.ai / GLM | `https://api.z.ai/api/coding/paas/v4` |
 | Unsloth Studio (local) | `http://127.0.0.1:8888/v1` |
 | Cheaper Inference | `https://api.cheaperinference.com/v1` |

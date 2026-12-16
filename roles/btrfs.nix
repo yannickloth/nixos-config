@@ -47,7 +47,7 @@
 #    `postgresql.service` carries RequiresMountsFor=/data/postgres/18 with
 #    the repo's dataDir (services/postgresql.nix:114, :145-153; pinned
 #    services/databases/postgresql.nix:862) and is required at boot by
-#    `postgresql.target` (wanted by multi-user.target, pinned :742-747), and
+#    `postgresql.target` (wanted by multi-user.target, pinned lines 742-747), and
 #    p16's litellm proxy additionally Requires=postgresql.service (measured
 #    on the HEAD eval). The skip's value is that the weekly TIMER is no
 #    additional puller, and the suspend-cancel issue above stands on its

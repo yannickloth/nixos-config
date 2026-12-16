@@ -12,7 +12,8 @@
 # (docs/ai-ranks.md — every model of every ranked provider holds a rank slot)
 # plus one explicit name per ranked model, spelled like its upstream id, for
 # callers that want the model itself. The unranked pool is CheaperInference only
-# (plus glm-5.3-payg, the cash twin of the Coding Plan's glm-5.3). The proxy
+# (plus glm-5.3-payg, the proxy alias for the cash twin of the Coding Plan's
+# glm-5.3). The proxy
 # runs on server-nike and on laptop-p16 (same config). A host uses the local
 # instance when it runs one (server-nike and laptop-p16 →
 # http://127.0.0.1:4000/v1, so its ranks keep resolving with no network at
@@ -27,9 +28,9 @@
 # services/secrets.nix). The activation runs as the user, who can read that file
 # through the `secrets` group. opencode uses litellm-proxy.key (the proxy's
 # master key) for the gateway and the backend key files (zai, kimi, deepseek,
-# hetzner, cheaperinference, unsloth) for the direct providers — the same
-# files tools that talk to a provider directly already read (the systemone
-# MCP reads unsloth.key). The strata providers carry the literal key
+# cheaperinference, unsloth) for the direct providers — the same files tools
+# that talk to a provider directly already read (the systemone MCP reads
+# unsloth.key). The strata providers carry the literal key
 # "strata": Strata 0.2.18 requires Bearer STRATA_API_KEY, and that is the
 # packages/strata apiKey default — the same value the proxy sends. A host
 # that overrides strata.apiKey must update these literals too.
@@ -40,12 +41,9 @@
 #                  key: the literal `strata` (the STRATA_API_KEY default); the
 #                  engine's served window is 262144 — `--max-context`
 #                  written by `strata launch`, live `n_ctx` 262144 — the same
-#                  window as the free-cloud tiers)
+#                  window as the higher local ranks)
 #   unsloth     http://127.0.0.1:8888/v1     (Unsloth Studio on the inference
 #                  host; Studio enforces its own per-model context budget)
-#   hetzner     https://inference.hetzner.com/v1             (free cloud; the
-#                  official docs' base URL is the `/api/v1` variant — 2026-11-21
-#                  probe: both routes live, 401 without a key)
 #   deepseek    https://api.deepseek.com                     (V4 flash/pro: 1M ctx,
 #                  384K out)
 #   z.ai/GLM    https://api.z.ai/api/coding/paas/v4          (GLM Coding Plan
@@ -59,7 +57,12 @@
 #                  different IDs)
 #   cheaper     https://api.cheaperinference.com/v1          (wallet-backed
 #                  OpenAI/Anthropic-compatible gateway, ci_live_... keys)
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 with lib;
 
@@ -100,7 +103,7 @@ let
   # machine; everywhere else (CachyOS p16, server-nike) the server-nike
   # Studio endpoint is the proven path.
   systemoneMcpURL =
-    if hn == "laptop-p16" && ! config.commonHm.isCachyOS then
+    if hn == "laptop-p16" && !config.commonHm.isCachyOS then
       "http://127.0.0.1:8888/mcp/decisions/"
     else
       "http://server-nike:8888/mcp/decisions/";
@@ -146,30 +149,52 @@ let
   craftRootArgs =
     roots:
     if roots == "automation" then
-      (map (d: [ "--automation-read-root" d ]) craftReadRoots)
-      ++ (map (d: [ "--automation-write-root" d ]) craftWriteRoots)
+      (map (d: [
+        "--automation-read-root"
+        d
+      ]) craftReadRoots)
+      ++ (map (d: [
+        "--automation-write-root"
+        d
+      ]) craftWriteRoots)
     else if roots == "short" then
-      (map (d: [ "--read-root" d ]) craftReadRoots)
-      ++ (map (d: [ "--write-root" d ]) craftWriteRoots)
+      (map (d: [
+        "--read-root"
+        d
+      ]) craftReadRoots)
+      ++ (map (d: [
+        "--write-root"
+        d
+      ]) craftWriteRoots)
     else
       [ ];
 
   # One opencode MCP server entry for a Craft app. `disabled = false` keeps it
   # in every session; set it true to hide one app's tool catalog.
-  craftServer = app: { roots ? "automation", extraArgs ? [ ] }: {
-    type = "local";
-    command =
-      [ "${craftPkgs.${app}}/bin/${app}-cli" "mcp" ]
+  craftServer =
+    app:
+    {
+      roots ? "automation",
+      extraArgs ? [ ],
+    }:
+    {
+      type = "local";
+      command = [
+        "${craftPkgs.${app}}/bin/${app}-cli"
+        "mcp"
+      ]
       ++ extraArgs
       ++ flatten (craftRootArgs roots);
-    disabled = false;
-  };
+      disabled = false;
+    };
 
   # The seventeen apps of https://getartcraft.com/apps, in the site's order.
   craftServers = mapAttrs (app: cfg: craftServer app cfg) {
     photocraft = { };
     vectorcraft = { };
-    filmcraft = { roots = "none"; };
+    filmcraft = {
+      roots = "none";
+    };
     # LightCraft takes no confinement flags (its folder argument is photos to
     # import, not a limit), and deliberately no --library either: a library
     # opens in one program at a time (upstream's own lock), and these servers
@@ -181,7 +206,9 @@ let
     # run in memory: import photos per task, export results. Persistent
     # library work goes through the app instead: start
     # `lightcraft --control 7980`, connect `mcp --connect 127.0.0.1:7980`.
-    lightcraft = { roots = "none"; };
+    lightcraft = {
+      roots = "none";
+    };
     pdfcraft = { };
     effectcraft = { };
     # filmcraft, lightcraft, cadcraft and gridcraft take no confinement flags (see
@@ -194,19 +221,30 @@ let
     anicraft = { };
     designcraft = { };
     figcraft = { };
-    texturecraft = { roots = "short"; };
-    materialcraft = { roots = "short"; };
+    texturecraft = {
+      roots = "short";
+    };
+    materialcraft = {
+      roots = "short";
+    };
     soundcraft = { };
     wordcraft = { };
     deckcraft = { };
-    cadcraft = { roots = "none"; };
-    gridcraft = { roots = "none"; };
+    cadcraft = {
+      roots = "none";
+    };
+    gridcraft = {
+      roots = "none";
+    };
     # Craft Anything keeps its evidence, memory and journal in --project.
     # No --allow-run (tools that run code on this machine without asking), no
     # --deep, no --restricted: the defaults keep approvals with the person.
     craft-anything = {
       roots = "none";
-      extraArgs = [ "--project" "${craftWorkspace}/craft-anything" ];
+      extraArgs = [
+        "--project"
+        "${craftWorkspace}/craft-anything"
+      ];
     };
   };
 
@@ -323,48 +361,9 @@ let
     };
   };
 
-  # Hetzner free cloud (the two cloud deployments the ladder fronts,
-  # under their own upstream ids; explicit selection).
-  # Same two serving deployments as warrant-officer / second-lieutenant:
-  # the endpoint answers the org-prefixed and the bare id of each model,
-  # so all four ids are listed. Asking for one of these names means
-  # asking for Hetzner — no local Strata failover (warrant-officer keeps
-  # that), no cross-rank fallback, free tier so no cost.
-  hetznerModels = {
-    "Qwen/Qwen3.6-35B-A3B" = {
-      name = "Qwen3.6-35B-A3B @ Hetzner (free cloud)";
-      limit = {
-        context = 262144;
-        output = 32768;
-      };
-    };
-    "Qwen/Qwen3.6-35B-A3B-FP8" = {
-      name = "Qwen3.6-35B-A3B-FP8 @ Hetzner (free cloud)";
-      limit = {
-        context = 262144;
-        output = 32768;
-      };
-    };
-    "Qwen/Qwen3.8-27B" = {
-      name = "Qwen3.8-27B @ Hetzner (free cloud)";
-      limit = {
-        context = 262144;
-        output = 32768;
-      };
-    };
-    "Qwen3.8-27B" = {
-      name = "Qwen3.8-27B @ Hetzner (free cloud)";
-      limit = {
-        context = 262144;
-        output = 32768;
-      };
-    };
-  };
-
   # Unranked pay-as-you-go pool (CheaperInference only; explicit selection).
-  # No model of the four ranked providers is unranked; this pool is the
-  # reseller's OpenAI/Anthropic catalogue plus glm-5.3-payg, the cash twin
-  # of the Coding Plan's glm-5.3.
+  # No model of the ranked providers is unranked; this pool is the reseller's
+  # OpenAI/Anthropic catalogue.
   cheaperModels = {
     "deepseek-v4.1-flash" = {
       name = "deepseek-v4.1-flash @ CheaperInference (paid)";
@@ -402,14 +401,25 @@ let
         output = 128000;
       };
     };
-    "glm-5.3-payg" = {
-      name = "glm-5.3-payg @ CheaperInference (paid, per-token)";
-      reasoning = true;
-      limit = {
-        context = 1000000;
-        output = 131072;
-      };
+  };
+
+  # CheaperInference's pay-per-token GLM-5.3. The upstream model id is
+  # `glm-5.3`; the proxy alias is `glm-5.3-payg` so it never collides with the
+  # Coding Plan's `glm-5.3` name. The direct provider must send the real
+  # upstream id, so its card uses `glm-5.3`.
+  cheaperGlmCard = name: {
+    inherit name;
+    reasoning = true;
+    limit = {
+      context = 1000000;
+      output = 131072;
     };
+  };
+  cheaperPaygModel = {
+    "glm-5.3-payg" = cheaperGlmCard "glm-5.3-payg @ CheaperInference (paid, per-token)";
+  };
+  cheaperDirectGlmModel = {
+    "glm-5.3" = cheaperGlmCard "glm-5.3 @ CheaperInference (paid, per-token)";
   };
 
   # The resident Strata model, one per host (one model per engine — a swap
@@ -420,18 +430,16 @@ let
   # (hosts/laptop-p16/laptop-p16.nix). `strata launch` writes --max-context
   # 262144 and the live GET /v1/models reports n_ctx 262144 on both hosts.
   # Output 65536 sits inside the shared window, same as the lieutenant rank card.
-  strataModelCard =
-    id:
-    {
-      name = "${id} @ Strata (local engine)";
-      attachment = true; # both quants serve the proxy's vision slots (pixel
-      # tests passed; live /v1/models reports input_modalities text+image), so
-      # the direct path keeps a vision slot while the gateway is down
-      limit = {
-        context = 262144;
-        output = 65536;
-      };
+  strataModelCard = id: {
+    name = "${id} @ Strata (local engine)";
+    attachment = true; # both quants serve the proxy's vision slots (pixel
+    # tests passed; live /v1/models reports input_modalities text+image), so
+    # the direct path keeps a vision slot while the gateway is down
+    limit = {
+      context = 262144;
+      output = 65536;
     };
+  };
   strataModelsNike = {
     "swift-1.5-iq3_s" = strataModelCard "swift-1.5-iq3_s";
   };
@@ -473,8 +481,8 @@ let
   #      a rank, so a model swap never touches this file;
   #   2. explicit model names — one per ranked model, spelled exactly like the
   #      upstream id, merged in from the shared card bindings above;
-  #   3. the unranked pay-as-you-go pool (CheaperInference + glm-5.3-payg),
-  #      also from a shared binding.
+  #   3. the unranked pay-as-you-go pool (CheaperInference, with GLM-5.3 as
+  #      `glm-5.3-payg` on the proxy and `glm-5.3` on the direct provider).
   # Display names keep the two classes separate (see the shared-card header
   # above): a rank card never names a model, a model card never names a rank.
   # A picker search on "Warrant" therefore returns the warrant ranks only, and
@@ -490,7 +498,7 @@ let
       };
       models = {
         # --- rank ladder: every model of the ranked providers holds a rank slot
-        #     (subscription order -> pay-per-token -> free cloud -> local) -----
+        #     (subscription quota -> pay-per-token -> local) ------------------
         "sergeant" = {
           name = "Sergeant — fast executor";
           # order 1 = Strata on server-nike (n_ctx 262144, the served window);
@@ -503,10 +511,9 @@ let
           };
         };
         "warrant-officer" = {
-          name = "Warrant Officer — workhorse (free cloud, local fallback)";
+          name = "Warrant Officer — workhorse (local)";
           # Text-only rank; the vision slot is warrant-officer-v.
-          # Both deployments hold 262144 (Hetzner and the local Strata
-          # fallback), so the group has one window.
+          # Local Strata serves 262144 on both hosts, so the group has one window.
           limit = {
             context = 262144;
             output = 32768;
@@ -522,9 +529,8 @@ let
           };
         };
         "second-lieutenant" = {
-          name = "Second Lieutenant — free-cloud reasoning";
-          # Both deployments hold 262144 (Hetzner and the local Strata
-          # fallback), so the group has one window.
+          name = "Second Lieutenant — local Strata reasoning";
+          # Local Strata serves 262144 on both hosts, so the group has one window.
           limit = {
             context = 262144;
             output = 32768;
@@ -649,13 +655,16 @@ let
 
         # --- explicit model names + the unranked pay-as-you-go pool: the
         #     cards are merged in from the shared per-backend bindings above
-        #     (kimiModels, zaiModels, deepseekModels, hetznerModels,
-        #     cheaperModels). One card per model serves BOTH paths — these
-        #     names on the gateway, and the same ids under the direct
-        #     providers (see DIRECT PROVIDERS below) — so the two paths
-        #     cannot drift.
-      } // kimiModels // zaiModels // deepseekModels // hetznerModels
-      // cheaperModels;
+        #     (kimiModels, zaiModels, deepseekModels, cheaperModels, and the
+        #     proxy's pay-per-token GLM alias). One card per model serves BOTH
+        #     paths — except CheaperInference's GLM, whose upstream id is
+        #     `glm-5.3` and whose proxy alias is `glm-5.3-payg`.
+      }
+      // kimiModels
+      // zaiModels
+      // deepseekModels
+      // cheaperModels
+      // cheaperPaygModel;
     };
 
     # -----------------------------------------------------------------------
@@ -673,8 +682,8 @@ let
     # (for example zai/glm-5.3, kimi/k3.1-pro, strata-p16/swift-1.5-iq3_xxs).
     # The provider name is the cost class: zai and kimi draw subscription
     # quota (the same plans the proxy's subscription deployments draw),
-    # deepseek and cheaperinference are pay-per-token, hetzner is free
-    # cloud, and the strata/unsloth engines are local hardware.
+    # deepseek and cheaperinference are pay-per-token, and the
+    # strata/unsloth engines are local hardware.
     #
     # Reasoning depth is not pinned here. The proxy pins reasoning_effort only
     # on glm-5.3 / glm-5.3-flash (max) and k3.1-pro (high); its other Kimi and
@@ -716,16 +725,6 @@ let
       models = deepseekModels;
     };
 
-    # Hetzner Inference — free cloud.
-    hetzner = {
-      package = "aisdk:@ai-sdk/openai-compatible";
-      settings = {
-        baseURL = "https://inference.hetzner.com/v1";
-        apiKey = keyfile "hetzner";
-      };
-      models = hetznerModels;
-    };
-
     # CheaperInference — wallet-backed pay-as-you-go pool.
     cheaperinference = {
       package = "aisdk:@ai-sdk/openai-compatible";
@@ -733,7 +732,7 @@ let
         baseURL = "https://api.cheaperinference.com/v1";
         apiKey = keyfile "cheaperinference";
       };
-      models = cheaperModels;
+      models = cheaperModels // cheaperDirectGlmModel;
     };
 
   }
@@ -778,6 +777,196 @@ let
     };
   };
 
+  # Credential files materialized by setupOpenCodeKeys, keyed by the environment
+  # variable name the other tools use. Each variable lists the URLs under which
+  # the shared opencode-keys secret may store that key (first existing wins).
+  keySource = {
+    LITELLM_MASTER_KEY = [
+      "http://server-nike:4000/v1"
+      "http://127.0.0.1:4000/v1"
+    ];
+    UNSLOTH_API_KEY = [
+      "http://server-nike:8888/v1"
+      "http://127.0.0.1:8888/v1"
+    ];
+    DEEPSEEK_API_KEY = [ "https://api.deepseek.com" ];
+    ZAI_CODING_API_KEY = [
+      "https://api.z.ai/api/paas/v4/"
+      "https://api.z.ai/api/coding/paas/v4"
+    ];
+    KIMI_CODE_API_KEY = [ "https://api.kimi.com/coding/v1" ];
+    CHEAPERINFERENCE_API_KEY = [ "https://api.cheaperinference.com/v1" ];
+  };
+  keyFileForEnv = {
+    LITELLM_MASTER_KEY = "litellm-proxy.key";
+    UNSLOTH_API_KEY = "unsloth.key";
+    DEEPSEEK_API_KEY = "deepseek.key";
+    ZAI_CODING_API_KEY = "zai.key";
+    KIMI_CODE_API_KEY = "kimi.key";
+    CHEAPERINFERENCE_API_KEY = "cheaperinference.key";
+  };
+  fileToEnv = {
+    "litellm-proxy" = "LITELLM_MASTER_KEY";
+    "unsloth" = "UNSLOTH_API_KEY";
+    "deepseek" = "DEEPSEEK_API_KEY";
+    "zai" = "ZAI_CODING_API_KEY";
+    "kimi" = "KIMI_CODE_API_KEY";
+    "cheaperinference" = "CHEAPERINFERENCE_API_KEY";
+  };
+  providerKeyInfo =
+    name:
+    let
+      key = providers.${name}.settings.apiKey or "";
+      prefix = "{file:~/.config/opencode/keys/";
+      suffix = ".key}";
+      inner = removePrefix prefix key;
+      isFile = inner != key && hasSuffix suffix inner;
+      fileName = if isFile then removeSuffix suffix inner else null;
+    in
+    if fileName == null then
+      {
+        key_env = null;
+        literal_key = key;
+      }
+    else
+      {
+        key_env = fileToEnv.${fileName} or null;
+        literal_key = null;
+      };
+
+  defaultModelFor =
+    name:
+    let
+      defaults = {
+        proxy = "lieutenant";
+        zai = "glm-5.3";
+        kimi = "k3.1-pro";
+        deepseek = "deepseek-flash";
+        cheaperinference = "deepseek-v4.1-flash";
+        strata-nike = "swift-1.5-iq3_s";
+        strata-p16 = "swift-1.5-iq3_xxs";
+        unsloth = "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF";
+      };
+    in
+    if defaults ? ${name} then defaults.${name} else builtins.head (attrNames providers.${name}.models);
+
+  hermesProviderName = {
+    zai = "zai-coding";
+    kimi = "kimi-code";
+  };
+  hermesNames = map (name: hermesProviderName.${name} or name) (attrNames providers);
+  hermesProviders = listToAttrs (
+    map (
+      name:
+      let
+        provider = providers.${name};
+        key = providerKeyInfo name;
+        providerName = hermesProviderName.${name} or name;
+      in
+      {
+        name = providerName;
+        value = {
+          api = provider.settings.baseURL;
+          default_model = defaultModelFor name;
+          discover_models = false;
+          models = mapAttrs (_id: card: {
+            context_length = card.limit.context;
+          }) provider.models;
+        }
+        // optionalAttrs (key.key_env != null) { key_env = key.key_env; }
+        // optionalAttrs (key.literal_key != null) { api_key = key.literal_key; };
+      }
+    ) (attrNames providers)
+  );
+
+  toolDisplayName = {
+    proxy = "LiteLLM gateway";
+    zai = "Z.ai Coding Plan";
+    kimi = "Kimi Code";
+    deepseek = "DeepSeek API";
+    cheaperinference = "CheaperInference";
+    strata-nike = "Strata (server-nike)";
+    strata-p16 = "Strata (laptop-p16)";
+    unsloth = "Unsloth Studio";
+  };
+
+  # Provider rows for the DeepSeek Harness home patch (all profile routes).
+  dshProviderRows = map (
+    name:
+    let
+      provider = providers.${name};
+      key = providerKeyInfo name;
+    in
+    {
+      id = "llm-pi-ai-${name}";
+      name = "@deepseek-ai/dsh-llm-pi-ai/provider";
+      config = {
+        provider = name;
+        displayName = toolDisplayName.${name} or name;
+        api = "openai-completions";
+        baseURL = provider.settings.baseURL;
+        models = mapAttrsToList (
+          id: card:
+          {
+            inherit id;
+            name = card.name or id;
+            contextWindow = card.limit.context;
+            maxTokens = card.limit.output;
+          }
+          // optionalAttrs (card.attachment or false) {
+            input = [
+              "text"
+              "image"
+            ];
+          }
+        ) provider.models;
+        apiKeyEnv = if key.key_env != null then key.key_env else "STRATA_API_KEY";
+      };
+    }
+  ) (attrNames providers);
+  dshPatch = [
+    {
+      id = "agent-default-model";
+      config = {
+        provider = "proxy";
+        model = "lieutenant";
+      };
+    }
+    {
+      insert = dshProviderRows;
+    }
+  ];
+
+  # Provider definitions for Magpie's ~/.config/magpie/providers.json. The
+  # activation resolves key_env from the shared keys.json into Magpie's stored
+  # `key` field (Magpie does not read process environment variables).
+  magpieProviders = map (
+    name:
+    let
+      provider = providers.${name};
+      key = providerKeyInfo name;
+      baseURL = provider.settings.baseURL;
+    in
+    {
+      id = name;
+      name = toolDisplayName.${name} or name;
+      models = attrNames provider.models;
+      chat = baseURL;
+      baseAPI = "chat";
+      keyEnv = key.key_env;
+      literalKey = key.literal_key;
+    }
+    // optionalAttrs (name == "proxy") {
+      responses = baseURL;
+      anthropic = removeSuffix "/v1" baseURL;
+    }
+  ) (attrNames providers);
+
+  isAdultAIUser = builtins.elem config.home.username [
+    "nicky"
+    "aeiuno"
+  ];
+
   # pi (pi-coding-agent) reads ~/.pi/agent/models.json. It speaks the same
   # OpenAI-compatible endpoints, but a different schema: api/baseUrl instead of
   # npm/options.baseURL, and contextWindow/maxTokens instead of
@@ -791,19 +980,25 @@ let
   # opencode stores keys as {file:...} interpolations; pi resolves a leading
   # "!" as a command at request time. Reuse the very same key files (materialized
   # by setupOpenCodeKeys) instead of exporting a parallel set of variables.
-  piKey = value:
-    let inner = removePrefix "{file:" value;
+  piKey =
+    value:
+    let
+      inner = removePrefix "{file:" value;
     in
-    if inner != value && hasSuffix "}" inner then
-      "!cat ${removeSuffix "}" inner}"
-    else
-      value;
+    if inner != value && hasSuffix "}" inner then "!cat ${removeSuffix "}" inner}" else value;
 
   piModel = id: model: {
     inherit id;
     name = model.name or id;
     reasoning = model.reasoning or false;
-    input = if model.attachment or false then [ "text" "image" ] else [ "text" ];
+    input =
+      if model.attachment or false then
+        [
+          "text"
+          "image"
+        ]
+      else
+        [ "text" ];
     contextWindow = model.limit.context;
     maxTokens = model.limit.output;
   };
@@ -811,29 +1006,30 @@ let
   # Emit every provider as a full openai-completions definition (pi has no
   # native catalog for any provider defined here).
   piProviders = listToAttrs (
-    concatMap
-      (name:
-        let
-          provider = providers.${name};
-          options = provider.settings or { };
-        in
-        optional (options != { }) {
-          inherit name;
-          value = {
-            api = "openai-completions";
-            baseUrl = options.baseURL;
-            apiKey = piKey options.apiKey;
-            models = mapAttrsToList piModel provider.models;
-          };
-        })
-      (attrNames providers)
+    concatMap (
+      name:
+      let
+        provider = providers.${name};
+        options = provider.settings or { };
+      in
+      optional (options != { }) {
+        inherit name;
+        value = {
+          api = "openai-completions";
+          baseUrl = options.baseURL;
+          apiKey = piKey options.apiKey;
+          models = mapAttrsToList piModel provider.models;
+        };
+      }
+    ) (attrNames providers)
   );
   # The MCP servers this module configures — one definition, rendered into
   # both opencode.json (opencode's shape) and ~/.pi/agent/mcp.json (pi's
   # shape, see piMcpServers). Keeping the data here rather than writing the
   # two files independently is what stops the harnesses from drifting apart.
   mcpServers =
-    craftServers // optionalAttrs hasLocalInference {
+    craftServers
+    // optionalAttrs hasLocalInference {
       # System One decision tools straight from local Unsloth Studio, so
       # decisional prompts stay on this machine. Studio serves this
       # itself: routes/systemone.py builds a FastMCP ("Unsloth
@@ -875,25 +1071,35 @@ let
       # Do not re-add a hosted Jev client here: it would send local
       # judgment prompts to a third party.
     }
-      // optionalAttrs (
-        pkgs ? rea
-        # The AI-unstable overlay is fleet-wide (kids included — see
-        # users/ai-pkgs.nix), so pkgs ? rea alone no longer selects the
-        # adults. The reverse-engineering catalog is adult tooling; the
-        # kids' sessions stay LLM-only.
-        && lib.elem config.home.username [ "nicky" "aeiuno" ]
-      ) {
-      # REA (packages/rea): reverse-engineering toolkit (native binaries,
-      # JS/Electron, .NET, websites, ...) served over stdio MCP. Only
-      # registered for the adult accounts (nicky, aeiuno). Set
-      # disabled = false to hide its large tool catalog from every
-      # session.
-      rea = {
-        type = "local";
-        command = [ "${pkgs.rea}/bin/rea" "mcp" ];
-        disabled = false;
-      };
-    } // optionalAttrs (config.browseros.enable or false) {
+    //
+      optionalAttrs
+        (
+          pkgs ? rea
+          # The AI-unstable overlay is fleet-wide (kids included — see
+          # users/ai-pkgs.nix), so pkgs ? rea alone no longer selects the
+          # adults. The reverse-engineering catalog is adult tooling; the
+          # kids' sessions stay LLM-only.
+          && lib.elem config.home.username [
+            "nicky"
+            "aeiuno"
+          ]
+        )
+        {
+          # REA (packages/rea): reverse-engineering toolkit (native binaries,
+          # JS/Electron, .NET, websites, ...) served over stdio MCP. Only
+          # registered for the adult accounts (nicky, aeiuno). Set
+          # disabled = false to hide its large tool catalog from every
+          # session.
+          rea = {
+            type = "local";
+            command = [
+              "${pkgs.rea}/bin/rea"
+              "mcp"
+            ];
+            disabled = false;
+          };
+        }
+    // optionalAttrs (config.browseros.enable or false) {
       # BrowserOS neo: agent-driven browser exposing a local MCP server
       # (claw-server) on :9010. Agents drive the real browser (with the
       # user's imported Chrome logins) over typed MCP tool calls.
@@ -902,7 +1108,8 @@ let
         url = "http://127.0.0.1:9010/mcp";
         disabled = false;
       };
-    } // optionalAttrs (config.libreofficeMcp.enable or false) {
+    }
+    // optionalAttrs (config.libreofficeMcp.enable or false) {
       # LibreOffice MCP (packages/libreoffice-mcp): the extension serves
       # streamable HTTP from inside the running soffice process, so its
       # tools act on the document the user has open, not on a copy.
@@ -997,8 +1204,7 @@ let
           args = builtins.tail entry.command;
         }
       else
-        { inherit (entry) url; }
-        // optionalAttrs (entry ? headers) { inherit headers; }
+        { inherit (entry) url; } // optionalAttrs (entry ? headers) { inherit headers; }
     );
 
   piMcpServers = listToAttrs (
@@ -1029,8 +1235,9 @@ in
       default = proxyBaseURL;
       description = ''
         Base URL of the LiteLLM rank gateway this host's agents talk to: the
-        `proxy` provider in opencode.json / models.json, and the hermes
-        custom_providers entry the writeHermesConfig activations generate.
+        `proxy` provider in opencode.json / models.json, the hermes `providers`
+        entry, and the gateway settings of Freehand, Dial, Magpie and DeepSeek
+        Harness.
         Default: the local proxy when this host runs one (server-nike and
         laptop-p16 on NixOS, http://127.0.0.1:4000/v1), the server-nike
         gateway over Tailscale everywhere else.
@@ -1050,10 +1257,11 @@ in
     # --tools opencode` in a project writes .opencode/skills/openspec-* and
     # .opencode/commands/opsx-*.md, and `openspec update` refreshes them. It is
     # not an MCP server and not a provider, so it only needs to be on PATH.
-    home.packages =
-      [ pkgs.nodejs ]
-      # ++ lib.optional (pkgs ? open-code-review) pkgs.open-code-review  # disabled
-      ++ lib.optional (pkgs ? openspec) pkgs.openspec;
+    home.packages = [
+      pkgs.nodejs
+    ]
+    # ++ lib.optional (pkgs ? open-code-review) pkgs.open-code-review  # disabled
+    ++ lib.optional (pkgs ? openspec) pkgs.openspec;
 
     xdg.configFile."opencode/opencode.json" = {
       # opencode (and anything else that opens the file) replaces the store
@@ -1066,14 +1274,18 @@ in
         let
           # Strip V1-only model fields (reasoning, attachment) that opencode V2
           # ignores, while keeping them in the source `providers` for pi.
-          stripV1 = provider:
+          stripV1 =
+            provider:
             if provider ? package then
-              provider // {
-                models = lib.mapAttrs
-                  (_id: model:
-                    removeAttrs model [ "reasoning" "attachment" ]
-                  )
-                  provider.models;
+              provider
+              // {
+                models = lib.mapAttrs (
+                  _id: model:
+                  removeAttrs model [
+                    "reasoning"
+                    "attachment"
+                  ]
+                ) provider.models;
               }
             else
               provider;
@@ -1092,15 +1304,20 @@ in
             # the apps are installed for all users (users/common-hm.nix) and run
             # locally with no GPU service or daemon behind them. Only the
             # inference-host servers stay gated.
-            mcp = { servers = mcpServers; };
+            mcp = {
+              servers = mcpServers;
+            };
           };
         in
-        (import ../lib).jsonFile (baseConfig // {
-          # Default model: the LiteLLM rank gateway's lieutenant rank
-          # (Swift 1.5: IQ3_S on server-nike, IQ3_XXS on laptop-p16). Same on
-          # every host.
-          model = "proxy/lieutenant";
-        });
+        (import ../lib).jsonFile (
+          baseConfig
+          // {
+            # Default model: the LiteLLM rank gateway's lieutenant rank
+            # (Swift 1.5: IQ3_S on server-nike, IQ3_XXS on laptop-p16). Same on
+            # every host.
+            model = "proxy/lieutenant";
+          }
+        );
     };
 
     # pi (pi-coding-agent): same provider set as opencode, generated from the
@@ -1195,88 +1412,373 @@ in
       done
     '';
 
-    home.activation.setupOpenCodeKeys = lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeAIDeps" ] ''
-      ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" '${config.opencode.envFile}' <<'PYEOF'
+    home.activation.setupOpenCodeKeys =
+      lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeAIDeps" ]
+        ''
+          ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" '${config.opencode.envFile}' '${builtins.toJSON keySource}' '${builtins.toJSON keyFileForEnv}' <<'PYEOF'
+          import json, os, shlex, sys
+
+          home = sys.argv[1]
+          # expandvars so an agenix $XDG_RUNTIME_DIR/... path is resolved from the
+          # activation environment rather than by bash before Python sees it.
+          candidates = [os.path.expandvars(p) for p in (sys.argv[2], "/etc/secrets/opencode-keys.env") if p]
+          envfile = next((p for p in candidates if p and os.path.exists(p)), None)
+          keydir = os.path.join(home, ".config", "opencode", "keys")
+          key_source = json.loads(sys.argv[3])
+          key_var_files = json.loads(sys.argv[4])
+          if envfile is None:
+              print("opencode: no key source found (%s); skipping key setup" % ", ".join(candidates))
+              sys.exit(0)
+          try:
+              with open(envfile) as fh:
+                  _, _, payload = fh.read().partition("=")
+              keys = json.loads(payload.strip())
+          except Exception as exc:
+              print(f"opencode: failed to parse {envfile}: {exc}; leaving existing keys untouched", file=sys.stderr)
+              sys.exit(0)
+          values = {}
+          for var, urls in key_source.items():
+              url_list = urls if isinstance(urls, list) else [urls]
+              for url in url_list:
+                  value = keys.get(url)
+                  if value:
+                      values[var] = value
+                      break
+              if var not in values:
+                  print(f"opencode: no key for {var} in {envfile}; skipping")
+          os.makedirs(keydir, mode=0o700, exist_ok=True)
+          os.chmod(keydir, 0o700)
+          for var, name in key_var_files.items():
+              key = values.get(var)
+              if not key:
+                  continue
+              path = os.path.join(keydir, name)
+              fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+              # O_CREAT only applies the mode on creation; tighten existing files.
+              os.fchmod(fd, 0o600)
+              with os.fdopen(fd, "w") as out:
+                  # No trailing newline: these files are read back through the
+                  # file: interpolation used by provider apiKey values and MCP
+                  # headers, and an `Authorization: Bearer` header would otherwise
+                  # carry the newline in the token (a protocol error, or a silently
+                  # invalid credential).
+                  out.write(key)
+              print(f"opencode: wrote {path}")
+          # Other harnesses (hermes, freehand, dial, magpie, deepseek-harness) read
+          # the same keys from these two 0600 files instead of re-deriving them.
+          tool_values = dict(values)
+          tool_values.setdefault("STRATA_API_KEY", "strata")
+          meta_dir = os.path.join(home, ".config", "opencode")
+          os.makedirs(meta_dir, mode=0o700, exist_ok=True)
+          os.chmod(meta_dir, 0o700)
+          json_path = os.path.join(meta_dir, "keys.json")
+          fd = os.open(json_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          os.fchmod(fd, 0o600)
+          with os.fdopen(fd, "w", encoding="utf-8") as out:
+              json.dump(tool_values, out, indent=2, sort_keys=True)
+              out.write("\n")
+          env_path = os.path.join(meta_dir, "keys.env")
+          fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          os.fchmod(fd, 0o600)
+          with os.fdopen(fd, "w", encoding="utf-8") as out:
+              for var in sorted(tool_values):
+                  out.write(f"export {var}={shlex.quote(tool_values[var])}\n")
+          print(f"opencode: wrote {json_path} and {env_path}")
+          # Repair files the secret no longer supplies, and any left by an older
+          # version of this script. Without this, a key whose URL was dropped from
+          # the secret stays on disk with its trailing newline, and that newline
+          # rides inside an `Authorization: Bearer {file:...}` header as a silently
+          # invalid credential. (Exactly what happened to unsloth.key.)
+          for entry in sorted(os.listdir(keydir)):
+              path = os.path.join(keydir, entry)
+              if os.path.islink(path) or not os.path.isfile(path):
+                  continue
+              try:
+                  with open(path, encoding="utf-8") as fh:
+                      current = fh.read()
+                  stripped = current.rstrip()
+                  if stripped == current:
+                      continue
+                  fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                  os.fchmod(fd, 0o600)
+                  with os.fdopen(fd, "w", encoding="utf-8") as out:
+                      out.write(stripped)
+                  print(f"opencode: normalized {path}")
+              except OSError as exc:
+                  print(f"opencode: could not normalize {path}: {exc}", file=sys.stderr)
+          PYEOF
+        '';
+
+    # Hermes: write the full provider table (modern providers: dict) from the
+    # shared Nix table, so every configured proxy rank/id and every direct
+    # backend is available with its key_env. Existing unrelated providers and
+    # plugins survive. Runs after herdr's integration install.
+    home.activation.writeHermesConfig =
+      lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" "setupOpenCodeKeys" "writeHermesEnv" ]
+        ''
+          $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "$HOME" <<'PYEOF'
+          import os, sys
+
+          path = os.path.join(sys.argv[1], ".hermes", "config.yaml")
+          if os.path.exists(path) and os.path.getsize(path) > 0:
+              sys.exit(0)
+          os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+          fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
+          os.fchmod(fd, 0o600)
+          with os.fdopen(fd, "w") as out:
+              out.write("model:\n  default: lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\nproviders: {}\ncustom_providers: []\n")
+          print(f"hermes: created base config {path}")
+          PYEOF
+          if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
+            $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i '
+              .model = {"default": "lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
+            ' "$HOME/.hermes/config.yaml"
+            $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i --argjson managed '${builtins.toJSON hermesNames}' '
+              .custom_providers = ((.custom_providers // []) | map(select((.name // "") as $n | ($managed | index($n)) | not)))
+            ' "$HOME/.hermes/config.yaml"
+            $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i --argjson providers '${builtins.toJSON hermesProviders}' '
+              .providers = ((.providers // {}) * $providers)
+            ' "$HOME/.hermes/config.yaml"
+          else
+            echo "hermes: config.yaml missing or not a mapping; skipping model override" >&2
+          fi
+        '';
+
+    home.activation.writeHermesEnv = lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeKeys" ] ''
+      $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" <<'PYEOF'
       import json, os, sys
 
       home = sys.argv[1]
-      # expandvars so an agenix $XDG_RUNTIME_DIR/... path is resolved from the
-      # activation environment rather than by bash before Python sees it.
-      candidates = [os.path.expandvars(p) for p in (sys.argv[2], "/etc/secrets/opencode-keys.env") if p]
-      envfile = next((p for p in candidates if p and os.path.exists(p)), None)
-      keydir = os.path.join(home, ".config", "opencode", "keys")
-      mapping = {
-          "https://api.deepseek.com": "deepseek.key",
-          "https://api.kimi.com/coding/v1": "kimi.key",
-          "https://inference.hetzner.com/api/v1": "hetzner.key",
-          # The GLM Coding Plan key is stored in the secret's OPENAI_API_KEYS
-          # JSON under the *general* Z.AI URL (the secret still lists that base
-          # URL), so both spellings map to the same key file. The provider above
-          # talks to the coding-plan endpoint; this dict is only the secret
-          # lookup key, never the URL opencode requests.
-          "https://api.z.ai/api/paas/v4/": "zai.key",
-          "https://api.z.ai/api/coding/paas/v4": "zai.key",
-          "http://server-nike:8888/v1": "unsloth.key",
-          "https://api.cheaperinference.com/v1": "cheaperinference.key",
-          # LiteLLM proxy master key (also used by services/litellm-proxy.nix).
-          "http://server-nike:4000/v1": "litellm-proxy.key",
-          # local proxy (server-nike and laptop-p16, both CachyOS and NixOS).
-          # Same master key value regardless of host.
-          "http://127.0.0.1:4000/v1": "litellm-proxy.key",
-      }
-      if envfile is None:
-          print("opencode: no key source found (%s); skipping key setup" % ", ".join(candidates))
-          sys.exit(0)
+      keys_path = os.path.join(home, ".config", "opencode", "keys.json")
+      env_path = os.path.join(home, ".hermes", ".env")
+      wanted = [
+          "LITELLM_MASTER_KEY",
+          "ZAI_CODING_API_KEY",
+          "KIMI_CODE_API_KEY",
+          "DEEPSEEK_API_KEY",
+          "CHEAPERINFERENCE_API_KEY",
+          "UNSLOTH_API_KEY",
+      ]
       try:
-          with open(envfile) as fh:
-              _, _, payload = fh.read().partition("=")
-          keys = json.loads(payload.strip())
-      except Exception as exc:
-          print(f"opencode: failed to parse {envfile}: {exc}; leaving existing keys untouched", file=sys.stderr)
+          with open(keys_path, encoding="utf-8") as fh:
+              all_keys = json.load(fh)
+      except FileNotFoundError:
+          print(f"hermes: {keys_path} missing; skipping .env update")
           sys.exit(0)
-      os.makedirs(keydir, mode=0o700, exist_ok=True)
-      os.chmod(keydir, 0o700)
-      for url, name in mapping.items():
-          key = keys.get(url)
-          if not key:
-              print(f"opencode: no key for {url}; skipping {name}")
-              continue
-          path = os.path.join(keydir, name)
-          fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-          # O_CREAT only applies the mode on creation; tighten existing files.
-          os.fchmod(fd, 0o600)
-          with os.fdopen(fd, "w") as out:
-              # No trailing newline: these files are read back through the
-              # file: interpolation used by provider apiKey values and MCP
-              # headers, and an `Authorization: Bearer` header would otherwise
-              # carry the newline in the token (a protocol error, or a silently
-              # invalid credential).
-              out.write(key)
-          print(f"opencode: wrote {path}")
-      # Repair files the secret no longer supplies, and any left by an older
-      # version of this script. Without this, a key whose URL was dropped from
-      # the secret stays on disk with its trailing newline, and that newline
-      # rides inside an `Authorization: Bearer {file:...}` header as a silently
-      # invalid credential. (Exactly what happened to unsloth.key.)
-      for entry in sorted(os.listdir(keydir)):
-          path = os.path.join(keydir, entry)
-          if os.path.islink(path) or not os.path.isfile(path):
-              continue
-          try:
-              with open(path, encoding="utf-8") as fh:
-                  current = fh.read()
-              stripped = current.rstrip()
-              if stripped == current:
-                  continue
-              fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-              os.fchmod(fd, 0o600)
-              with os.fdopen(fd, "w", encoding="utf-8") as out:
-                  out.write(stripped)
-              print(f"opencode: normalized {path}")
-          except OSError as exc:
-              print(f"opencode: could not normalize {path}: {exc}", file=sys.stderr)
+      except Exception as exc:
+          print(f"hermes: failed to parse {keys_path}: {exc}; leaving .env untouched", file=sys.stderr)
+          sys.exit(0)
+      values = {k: all_keys[k] for k in wanted if isinstance(all_keys, dict) and all_keys.get(k)}
+      missing = sorted(set(wanted) - set(values))
+      if missing:
+          print(f"hermes: no secret key for {', '.join(missing)}; those vars not written")
+      managed = set(wanted)
+      kept = []
+      try:
+          with open(env_path, encoding="utf-8") as fh:
+              kept = [l.rstrip("\n") for l in fh if l.strip() and l.split("=", 1)[0] not in managed]
+      except FileNotFoundError:
+          os.makedirs(os.path.dirname(env_path), mode=0o700, exist_ok=True)
+      for var in sorted(values):
+          kept.append(f"{var}={values[var]}")
+      fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+      os.fchmod(fd, 0o600)
+      with os.fdopen(fd, "w") as out:
+          if kept:
+              out.write("\n".join(kept) + "\n")
+      print(f"hermes: wrote {len(values)} key var(s) to {env_path}")
       PYEOF
     '';
+
+    # Freehand: route new sessions through the LiteLLM gateway and store every
+    # provider key in its auth.json so the gateway key is available without a
+    # shell environment variable.
+    home.activation.writeFreehandConfig = lib.mkIf isAdultAIUser (
+      lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeKeys" ] ''
+        $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" '${config.opencode.proxyBaseURL}' <<'PYEOF'
+        import json, os, sys
+
+        home = sys.argv[1]
+        base_url = sys.argv[2]
+        keys_path = os.path.join(home, ".config", "opencode", "keys.json")
+        try:
+            with open(keys_path, encoding="utf-8") as fh:
+                keys = json.load(fh)
+        except Exception as exc:
+            print(f"freehand: cannot read {keys_path}: {exc}; skipping config")
+            sys.exit(0)
+        root = os.path.join(home, ".freehand")
+        os.makedirs(root, mode=0o700, exist_ok=True)
+        os.chmod(root, 0o700)
+        cfg_path = os.path.join(root, "config.json")
+        try:
+            if os.path.exists(cfg_path):
+                with open(cfg_path, encoding="utf-8") as fh:
+                    cfg = json.load(fh)
+                if not isinstance(cfg, dict):
+                    raise ValueError("not a JSON object")
+            else:
+                cfg = {}
+        except Exception as exc:
+            print(f"freehand: cannot parse {cfg_path}: {exc}; leaving it untouched")
+            sys.exit(0)
+        cfg["gateway"] = {"api_base": base_url, "api_key_env": "LITELLM_MASTER_KEY"}
+        cfg["model"] = "lieutenant"
+        cfg["provider"] = "openai-responses"
+        fd = os.open(cfg_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=2)
+            fh.write("\n")
+        auth_path = os.path.join(root, "auth.json")
+        try:
+            if os.path.exists(auth_path):
+                with open(auth_path, encoding="utf-8") as fh:
+                    auth = json.load(fh)
+                if not isinstance(auth, dict):
+                    raise ValueError("not a JSON object")
+            else:
+                auth = {}
+        except Exception as exc:
+            print(f"freehand: cannot parse {auth_path}: {exc}; leaving it untouched")
+            sys.exit(0)
+        api_keys = auth.get("api_keys") if isinstance(auth.get("api_keys"), dict) else {}
+        api_keys.update({k: v for k, v in keys.items() if isinstance(v, str)})
+        auth["api_keys"] = api_keys
+        fd = os.open(auth_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(auth, fh, indent=2)
+            fh.write("\n")
+        print(f"freehand: wrote {cfg_path} and {auth_path}")
+        PYEOF
+      ''
+    );
+
+    # Dial: route new sessions through the LiteLLM gateway. The master key is
+    # read from LITELLM_MASTER_KEY (exported by ~/.config/opencode/keys.env).
+    home.activation.writeDialConfig = lib.mkIf isAdultAIUser (
+      lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeKeys" ] ''
+        $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set model lieutenant
+        $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set 'providers.litellm' '{ base_url = "${config.opencode.proxyBaseURL}", api_key_env = "LITELLM_MASTER_KEY", protocol = "chat-completions"${
+          optionalString (!(hn == "laptop-p16" || hn == "server-nike")) ", allow_insecure = true"
+        } }'
+        $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set provider litellm
+      ''
+    );
+
+    # Magpie: store the shared provider table and its keys in providers.json
+    # (Magpie never reads keys from the environment).
+    home.activation.writeMagpieConfig = lib.mkIf isAdultAIUser (
+      lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeKeys" ] ''
+        $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" '${builtins.toJSON magpieProviders}' <<'PYEOF'
+        import json, os, sys
+
+        home = sys.argv[1]
+        specs = json.loads(sys.argv[2])
+        keys_path = os.path.join(home, ".config", "opencode", "keys.json")
+        try:
+            with open(keys_path, encoding="utf-8") as fh:
+                keys = json.load(fh)
+        except FileNotFoundError:
+            print(f"magpie: {keys_path} missing; skipping providers.json")
+            sys.exit(0)
+        except Exception as exc:
+            print(f"magpie: failed to parse {keys_path}: {exc}; skipping providers.json", file=sys.stderr)
+            sys.exit(0)
+        cfg_dir = os.path.join(home, ".config", "magpie")
+        os.makedirs(cfg_dir, mode=0o700, exist_ok=True)
+        path = os.path.join(cfg_dir, "providers.json")
+        try:
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if not isinstance(data, dict):
+                    raise ValueError("not a JSON object")
+            else:
+                data = {}
+        except Exception as exc:
+            print(f"magpie: cannot parse {path}: {exc}; leaving it untouched")
+            sys.exit(0)
+        providers = data.get("providers") if isinstance(data.get("providers"), list) else []
+        by_id = {p.get("id"): i for i, p in enumerate(providers) if isinstance(p, dict)}
+        for spec in specs:
+            spec = dict(spec)
+            key_env = spec.pop("keyEnv", None)
+            literal_key = spec.pop("literalKey", None)
+            entry = {k: v for k, v in spec.items() if v is not None}
+            if key_env is not None:
+                key = keys.get(key_env)
+                if not key:
+                    print(f"magpie: missing key for {spec.get('id')} ({key_env}); skipping provider")
+                    continue
+                entry["key"] = key
+            elif literal_key is not None:
+                entry["key"] = literal_key
+            existing = providers[by_id[spec["id"]]] if spec["id"] in by_id else {}
+            merged = dict(existing)
+            merged.update(entry)
+            if spec["id"] in by_id:
+                providers[by_id[spec["id"]]] = merged
+            else:
+                by_id[spec["id"]] = len(providers)
+                providers.append(merged)
+        data["providers"] = providers
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+            fh.write("\n")
+        print(f"magpie: wrote {path} ({len(specs)} providers)")
+        PYEOF
+      ''
+    );
+
+    # DeepSeek Harness: provider rows in the home patch apply to every profile;
+    # keys go into ~/.dsh/.env, which DSH loads into the credential environment.
+    home.file.".dsh/cordis.patch.yml" = lib.mkIf isAdultAIUser {
+      force = true;
+      text = (import ../lib).jsonFile dshPatch;
+    };
+    home.activation.writeDshEnv = lib.mkIf isAdultAIUser (
+      lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeKeys" ] ''
+        $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" <<'PYEOF'
+        import json, os, sys
+
+        home = sys.argv[1]
+        keys_path = os.path.join(home, ".config", "opencode", "keys.json")
+        dsh_dir = os.path.join(home, ".dsh")
+        env_path = os.path.join(dsh_dir, ".env")
+        os.makedirs(dsh_dir, mode=0o700, exist_ok=True)
+        os.chmod(dsh_dir, 0o700)
+        try:
+            with open(keys_path, encoding="utf-8") as fh:
+                all_keys = json.load(fh)
+        except FileNotFoundError:
+            print(f"dsh: {keys_path} missing; skipping .env update")
+            sys.exit(0)
+        except Exception as exc:
+            print(f"dsh: failed to parse {keys_path}: {exc}; leaving .env untouched", file=sys.stderr)
+            sys.exit(0)
+        values = {k: v for k, v in all_keys.items() if isinstance(v, str) and v}
+        managed = set(values)
+        kept = []
+        try:
+            with open(env_path, encoding="utf-8") as fh:
+                kept = [l.rstrip("\n") for l in fh if l.strip() and l.split("=", 1)[0] not in managed]
+        except FileNotFoundError:
+            pass
+        for var in sorted(values):
+            kept.append(f"{var}={values[var]}")
+        fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w") as out:
+            if kept:
+                out.write("\n".join(kept) + "\n")
+        print(f"dsh: wrote {len(values)} key var(s) to {env_path}")
+        PYEOF
+      ''
+    );
 
     # pi rewrites ~/.pi/agent/settings.json from its TUI, so that file cannot be
     # a store symlink. Repair stale defaultModel values this repo shipped: the

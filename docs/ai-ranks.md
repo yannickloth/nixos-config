@@ -4,16 +4,16 @@ All rank names in English, using the Belgian Air Component (Luchtcomponent / For
 
 **A rank name is a pure abstraction over the models currently holding the slot.** It never contains a model name, provider name, or implementation detail (dense/sparse, quant, backend). The only permitted suffix is a *feature* suffix — currently `-v` for the vision-capable slot of a rank. **Multiple models may share one rank** (docs/ai-ranks.md is the source of truth; the proxy lists them as multiple deployments under a single model name).
 
-**The ladder now covers every model of every ranked provider** — Z.ai Coding Plan, Kimi Code (legacy **Allegretto** plan), DeepSeek API, Hetzner Inference — plus the two local models (Swift 1.5 on Strata, Nemotron on Studio). The CheaperInference reseller catalogue (OpenAI/Anthropic) stays *outside* the ladder: the explicit pay-as-you-go pool, escalated by explicit selection, promoted to a general-officer rank only when a model moves into standing use.
+**The ladder covers every model of every ranked provider** — Z.ai Coding Plan, Kimi Code (legacy **Allegretto** plan), DeepSeek API — plus the two local models (Swift 1.5 on Strata, Nemotron on Studio). The CheaperInference reseller catalogue (OpenAI/Anthropic) stays *outside* the ladder: the explicit pay-as-you-go pool, escalated by explicit selection, promoted to a general-officer rank only when a model moves into standing use.
 
-Research date: 2026-11-21. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-code/models`, `.../membership`) plus the live `GET /coding/v1/models` metadata, Z.ai docs (GLM-5.3, GLM-5.3-Flash/FlashX, and the devpack model-switching pages), DeepSeek API docs (`api-docs.deepseek.com` models & pricing, `GET /v1/models`), Hetzner docs (Inference API) plus the live route probe, hermes-agent #18990 / PR #18999 (third-party pixel tests against the Kimi coding endpoint, 2026-09/11), plus the repo's own pixel-color verification notes.
+Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed from the ladder. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-code/models`, `.../membership`) plus the live `GET /coding/v1/models` metadata, Z.ai docs (GLM-5.3, GLM-5.3-Flash/FlashX, and the devpack model-switching pages), DeepSeek API docs (`api-docs.deepseek.com` models & pricing, `GET /v1/models`), hermes-agent #18990 / PR #18999 (third-party pixel tests against the Kimi coding endpoint, 2026-09/11), plus the repo's own pixel-color verification notes.
 
 ## Ranking rules
 
 1. **Capability decides the slot.** Size bands are approximate and written for dense models; MoE models are slotted by capability (active params + knowledge capacity), not total params.
-2. **Intra-rank deployment order** (proxy `litellm_params.order`, lowest first) is the standing rule: **subscription quota → pay-per-token API → free cloud → local**. A quota-exhausted subscription falls to the next tier, never the other way round.
+2. **Intra-rank deployment order** (proxy `litellm_params.order`, lowest first) is the standing rule: **subscription quota → pay-per-token API → local**. A quota-exhausted subscription falls to the next tier, never the other way round.
 3. **Every model of a ranked provider holds a slot**, including variants we deliberately do not deploy (high-speed twins, legacy auto-routed aliases): they are mapped to the slot of their standard twin so the ladder stays complete, and are excluded from deployments by the high-speed policy (below).
-4. **Each ranked model also has one explicit proxy name**, spelled exactly like the upstream id (`k3.1-pro`, `glm-5.3-flash`, `deepseek-flash`, the four Hetzner ids, ...) for callers that want the model itself rather than a rank. A name never hides a cost class: the plan `glm-5.3` draws subscription quota, the cash twin `glm-5.3-payg` draws per-token billing.
+4. **Each ranked model also has one explicit proxy name**, spelled exactly like the upstream id (`k3.1-pro`, `glm-5.3-flash`, `deepseek-flash`, ...) for callers that want the model itself rather than a rank. A name never hides a cost class: the plan `glm-5.3` draws subscription quota, the cash twin `glm-5.3-payg` draws per-token billing.
 5. **Paid ranks are explicit selections** — no cross-rank fallback in or out (silent cost escalation is worse than a visible error). The auto cascade stays inside the free stack.
 6. **Vision lives on `-v` slots.** Plain ranks are text-only by contract even when their model is multimodal; every deployment behind a `-v` name is itself image-capable (verified where marked, provider-spec where marked TODO).
 
@@ -33,14 +33,14 @@ Research date: 2026-11-21. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-
 | OR-5 | **First Sergeant** | | | 5–10B models. |
 | OR-6 | **First Sergeant Chief** | | | 10–15B models. |
 | OR-7 | **First Sergeant Major** | | | 15–20B models. |
-| OR-8 | **Warrant Officer** | `Qwen/Qwen3.6-35B-A3B-FP8` (cloud) · `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) (local) | Hetzner (free cloud) + Strata (local) | Workhorse. One rank, two deployments — free-cloud primary, local Strata fallback. The two orders serve different models. Both are natively multimodal; the vision slot is the sibling rank `warrant-officer-v` (same two deployments). |
+| OR-8 | **Warrant Officer** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Workhorse. Local Strata only after the Hetzner Inference removal (2026-12-16). Natively multimodal; the vision slot is the sibling rank `warrant-officer-v` (same deployments). |
 | OR-9 | **Chief Warrant Officer** | | | Reserved. |
 
 ## Junior Officers (OF-1a to OF-2)
 
 | NATO | English | Model | Source | Purpose |
 |---|---|---|---|---|
-| OF-1a | **Second Lieutenant** | `Qwen3.8-27B` (primary) · `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) (fallback) | Hetzner Inference (free cloud) + Strata (local) | `Qwen3.8-27B` is the dense 27B at ~28 tok/s; cleaner output than the abliterated siblings. Falls back to the resident Strata model when the free cloud is absent. **The fallback is not a 27B:** Swift 1.5 ships twice — `Swift-1.5-Qwen3.8-27B` and `Swift1.5-Qwen3.8-Flash-Next` — and only the second is deployed (177B params; IQ3_S on server-nike, IQ3_XXS on laptop-p16). This rank therefore runs a larger model on its fallback than on its primary, which is why the fallback row is not the place to buy depth: it runs at `reasoning_effort: low`. |
+| OF-1a | **Second Lieutenant** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Local Strata only after the Hetzner Inference removal (2026-12-16). It is the resident Swift 1.5 Flash-Next model (177B params; IQ3_S on server-nike, IQ3_XXS on laptop-p16), served with `reasoning_effort: low`. |
 | OF-1b | **Lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata (local) | **Default model.** Deep reasoning, 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 384K the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Natively multimodal model; the vision slot is the sibling rank `lieutenant-v` (same model). |
 | OF-2 | **Captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `captain-v`. $0.15/$0.60 off-peak. |
 
@@ -104,18 +104,12 @@ Official pricing page (2026-11-21): both models 1M ctx / 384K (393,216) out; pea
 | `deepseek-flash` (serves DeepSeek-V4.1-Flash-1017) | Captain (OF-2) | yes | 1M ctx, 384K (393,216) out, image input, thinking + non-thinking (default thinking), $0.15/$0.60 off-peak. Legacy ids `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` route here and bill Flash prices. Vision slot: `captain-v`. |
 | `deepseek-v4-pro` (serves DeepSeek-V4-Pro-0813) | Captain Commandant (OF-3), also a Major order-3 deployment | yes | 1.6T params, 1M ctx, 384K (393,216) out, text-only, hardest reasoning / best agentic knowledge, $0.66/$1.98 off-peak. |
 
-### Hetzner Inference (`https://inference.hetzner.com/v1`, free while the experiment runs)
+### Hetzner Inference (removed 2026-12-16)
 
-The official docs list the base URL as `https://inference.hetzner.com/api/v1`; the 2026-11-21 live probe found **both** `/v1` (used by the deployments) and `/api/v1` answering (401 without a key). Rate limits per key: 4M input / 100K output tokens, 10 requests per 60s window.
-
-Four ids over two serving deployments, all `max_model_len` 262144, all accepting images:
-
-| Model ID | Rank | Deployed | Notes |
-|---|---|---|---|
-| `Qwen/Qwen3.6-35B-A3B` | Warrant Officer (OR-8) | yes (explicit id) | 35B total / 3B active MoE, served from the FP8 weights — alias of the FP8 id. |
-| `Qwen/Qwen3.6-35B-A3B-FP8` | Warrant Officer (OR-8) | yes (explicit id + rank primary) | `warrant-officer`'s primary deployment. Natively multimodal (verified). |
-| `Qwen/Qwen3.8-27B` | Second Lieutenant (OF-1a) | yes (explicit id) | Dense 27B — alias of the bare id. |
-| `Qwen3.8-27B` | Second Lieutenant (OF-1a) | yes (explicit id + rank) | 28 tok/s. Also accepts images (verified). |
+Hetzner ended the free Inference experiment and removed the Qwen models on
+2026-12-08. Hetzner was removed from the ladder, the proxy and the client
+configs on 2026-12-16. The old secret entry stays in `secrets/opencode-keys.env.age`
+until a new paid Inference Token exists.
 
 ### Local models (Unsloth Studio, Strata)
 
@@ -143,7 +137,7 @@ hosts; server-nike moved to IQ3_S on 2026-12-09.
 
 Strata accepts `reasoning_effort` on `POST /v1/chat/completions` and maps the
 client spelling onto the three levels the model template knows
-(`serve/frontend.py:199-202`, template `chat_template.jinja:46-54`):
+(Strata's `serve/frontend.py`, pinned engine lines 199-202; template `chat_template.jinja` lines 46-54):
 
 | Client sends | Reaches the model |
 |---|---|
@@ -161,8 +155,8 @@ the unit that declares what kind of work it does; the host and the agent are not
 | Rank | Level | Why |
 |---|---|---|
 | Sergeant (OR-4) | `low` **on the Strata rows only** | Fast executor: subagents, file edits, one-shot gates. Speed is the rank's contract. The order-2 Studio row carries no effort key: different model, different control surface. |
-| Warrant Officer (OR-8) and `-v` | `low` **on the Strata rows only** | Those rows fire when the free cloud tier is exhausted or absent. At that point a shorter think beats 4.9 GPQA points. Order 1 (Hetzner) keeps the provider default. |
-| Second Lieutenant (OF-1a) | `low` **on the Strata rows only** | Fallback for a cloud primary. Same reasoning as the Warrant Officer. |
+| Warrant Officer (OR-8) and `-v` | `low` **on the Strata rows** | Shorter think: `low` beats `medium` on the Swift card (84.75 vs 83.74 GPQA, 2,645 vs 2,483 tokens). |
+| Second Lieutenant (OF-1a) | `low` **on the Strata rows** | Local Strata rank: shorter think, same trade as the Warrant Officer. |
 | Lieutenant (OF-1b) and `-v` | **default `high` — no override** | The default model and the deep-reasoning rank. It carries most traffic, and the 4.9 points land here. |
 
 The dial, measured on the Swift 1.5 card (GPQA-D / mean thinking tokens):
@@ -208,7 +202,7 @@ tokens.
    `allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]`.
    **Only the level needs the allowlist.** `reasoning_budget_tokens` is not an
    OpenAI parameter, so LiteLLM routes it into `extra_body` through
-   `add_provider_specific_params_to_optional_params` (`utils.py:4816-4846`),
+   `add_provider_specific_params_to_optional_params` (upstream LiteLLM 1.86.0 `utils.py`, lines 4816-4846),
    gated only by `additional_drop_params` — it survives without any allowlist
    entry. It is listed there anyway, which is harmless and keeps the row
    self-describing. Verified against the pinned LiteLLM 1.86.0: with
@@ -222,7 +216,7 @@ parameters over the deployment's (`litellm/router.py`: `{**litellm_params, …,
 **kwargs}`), so a client that sends `reasoning_effort` overrides the rank's
 level, and a client that sends its own `reasoning_budget_tokens` overrides the
 row's — Strata lets the request's budget win over its own config
-(`serve/server.py:5070`). The level is a default; the budget is a ceiling. Do
+(Strata's `serve/server.py`, pinned engine line 5070). The level is a default; the budget is a ceiling. Do
 not assume a rank holds either against a caller that asks for another.
 
 **Eight cloud rows pin `reasoning_effort` and those pins are inert today.**
@@ -251,14 +245,14 @@ onwards (Strata issue #458). Static per-rank effort never triggers this. Enable
 inside a session.
 ## Proxy names (LiteLLM model names)
 
-### Rank names (one name per rank; deployments ordered subscription → pay-per-token → free cloud → local)
+### Rank names (one name per rank; deployments ordered subscription → pay-per-token → local)
 
 | Rank | Proxy name | Deployments (model @ backend, order) | Context | Notes |
 |---|---|---|---|---|
 | Sergeant (OR-4) | `sergeant` | 1: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`, explicit-only; order 2 is last resort. |
-| Warrant Officer (OR-8) | `warrant-officer` | 1: `Qwen/Qwen3.6-35B-A3B-FP8` @ Hetzner · 2: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS) | 262144 / 262144 | free-cloud primary, local Strata fallback; different models per order, same window. |
+| Warrant Officer (OR-8) | `warrant-officer` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
 | Warrant Officer (vision) | `warrant-officer-v` | same deployments as `warrant-officer` | 262144 / 262144 | the `-v` slot carries vision (both deployments verified). |
-| Second Lieutenant (OF-1a) | `second-lieutenant` | 1: `Qwen3.8-27B` @ Hetzner · 2: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS) | 262144 / 262144 | free cloud primary; the resident local model is the fallback. |
+| Second Lieutenant (OF-1a) | `second-lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
 | Lieutenant (OF-1b) | `lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16) | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 384K. |
 | Lieutenant (vision) | `lieutenant-v` | same deployment as `lieutenant` | 262144 | the `-v` slot carries vision (verified). |
 | Captain (OF-2) | `captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped. |
@@ -284,18 +278,16 @@ inside a session.
 | `glm-5-turbo` | Z.ai Coding Plan | Captain Commandant |
 | `deepseek-flash` | DeepSeek API | Captain |
 | `deepseek-v4-pro` | DeepSeek API | Captain Commandant (and Major order 3) |
-| `Qwen/Qwen3.6-35B-A3B` · `Qwen/Qwen3.6-35B-A3B-FP8` | Hetzner | Warrant Officer |
-| `Qwen/Qwen3.8-27B` · `Qwen3.8-27B` | Hetzner | Second Lieutenant |
 
 Explicit names are single-deployment: one name = exactly one provider's deployment, no intra-name failover, no cross-rank fallback in or out. Asking for the id means asking for that model on that provider.
 
-**Unranked pay-as-you-go (CheaperInference only; explicit selection).** `deepseek-v4.1-flash`, `gpt-5.6-luna`, `claude-sonnet-5.5`, `claude-opus-5.5`, and `glm-5.3-payg` (the cash twin of the Coding Plan's `glm-5.3` — named `-payg` so a call site can never mistake per-token billing for subscription quota). `gpt-5.6-sol` and `claude-fable-5` exist in the reseller catalogue as frontier options but have no deployment; add one when a task needs it.
+**Unranked pay-as-you-go (CheaperInference only; explicit selection).** `deepseek-v4.1-flash`, `gpt-5.6-luna`, `claude-sonnet-5.5`, `claude-opus-5.5`, and `glm-5.3-payg` (the proxy alias of the cash twin of the Coding Plan's `glm-5.3`; upstream id `glm-5.3`, named `-payg` on the proxy so a call site can never mistake per-token billing for subscription quota). `gpt-5.6-sol` and `claude-fable-5` exist in the reseller catalogue as frontier options but have no deployment; add one when a task needs it.
 
 ## Vision verification
 
 Every deployment behind a `-v` name (or carrying `attachment = true`) must actually see images:
 
-- **Verified by repo pixel-color tests (1×1 red/blue):** `warrant-officer` / `warrant-officer-v` (Hetzner FP8 verified; local fallback is Swift 1.5 on Strata — the same weights that answered the `lieutenant-v` tests, and the live `GET :8080/v1/models` reports `input_modalities: [text, image]`), `second-lieutenant` (Qwen3.8-27B), `lieutenant` / `lieutenant-v` (Swift 1.5 on Strata).
+- **Verified by repo pixel-color tests (1×1 red/blue):** `warrant-officer` / `warrant-officer-v` (Swift 1.5 on Strata — the same weights that answered the `lieutenant-v` tests, and the live `GET :8080/v1/models` reports `input_modalities: [text, image]`), `second-lieutenant` (Swift 1.5 on Strata), `lieutenant` / `lieutenant-v` (Swift 1.5 on Strata).
 - **Verified by official docs + live endpoint metadata (Kimi K2.8 / K3 / K3.1 Pro line):** `kimi-for-coding` (image+video), `k3` (image+video), `k3-256k` (image only), `k3.1-pro` (image+video). Kimi's model table declares image (+video) input for all of them, the live `GET /coding/v1/models` reports `supports_image_in: true`, and independent third-party pixel tests against this exact endpoint (hermes-agent #18990 / PR #18999, 2026-09 and 2026-11) answered a 1×1 pixel correctly.
   - **Format caveat (Kimi docs):** image parts must be content-array `image_url` entries with a base64 data URL; a public image URL is rejected (400 "unsupported image url").
   - The repo's earlier "Kimi coding endpoint answered black" finding is **superseded**: the image had been embedded as base64 in a plain text string, which the model correctly reported as no image. Sent as a proper `image_url` part, the coding endpoint decodes it. (Kimi also recommends its native APIs for K3.1 Pro — protocol translation through a proxy may vary model behavior.)
@@ -336,26 +328,26 @@ The CheaperInference pool is the only unranked pool. Accessed by **explicit sele
 | 2 | `gpt-5.6-luna` | CheaperInference | 1.1M ctx, OpenAI. $0.08/$0.48 via CI. |
 | 2 | `claude-sonnet-5.5` | CheaperInference | Anthropic. $1.67/$8.35 via CI (17% off list). |
 | 3 | `claude-opus-5.5` | CheaperInference | Anthropic. $2.60/$13.00 via CI (35% off list). |
-| 3 | `glm-5.3-payg` | CheaperInference | Per-token twin of the Coding Plan's `glm-5.3`. |
+| 3 | `glm-5.3-payg` (proxy; direct id `glm-5.3`) | CheaperInference | Per-token twin of the Coding Plan's `glm-5.3`. |
 | 4 | `gpt-5.6-sol` · `claude-fable-5` | CheaperInference | OpenAI / Anthropic flagships; no deployment yet. |
 
 ## Fallback Strategy
 
-The lieutenant is the default. When it fails (Strata busy, overloaded, or not reachable), the request cascades down through the free-cloud/local stack:
+The lieutenant is the default. When it fails (Strata busy or not reachable), the request cascades down through the local Strata ranks:
 
 ```
-lieutenant (local, deep reasoning — Strata on laptop-p16)
+lieutenant (local, deep reasoning — Strata)
   ↓ fail
-second-lieutenant (Hetzner free cloud → resident Strata model on server-nike)
+second-lieutenant (local Strata)
   ↓ fail
-warrant-officer (Hetzner free cloud → resident Strata model on server-nike)
+warrant-officer (local Strata)
   ↓ stop — sergeant is explicit-only
 [paid ranks + every explicit model id — explicit selection only]
 ```
 
-**Local and free-cloud ranks hold the same window.** Strata now serves 262144 tokens, so `lieutenant`, `second-lieutenant` and the Strata tiers of `sergeant` / `warrant-officer` all advertise 262144. The pre-call context check therefore no longer moves a long prompt from the local rank to the free cloud. Above 262144 tokens the free stack has no deployment left; only the paid ranks (1M) can hold such a prompt, and only by explicit selection.
+**The local ranks hold the same window.** Strata serves 262144 tokens, so `lieutenant`, `second-lieutenant` and the Strata tiers of `sergeant` / `warrant-officer` all advertise 262144. Above 262144 tokens the local stack has no deployment left; only the paid ranks (1M) can hold such a prompt, and only by explicit selection.
 
-Intra-rank deployment failover (order tiers within one name) is handled by LiteLLM under the same model name — e.g. `major` Kimi → Z.ai → DeepSeek, `warrant-officer` cloud → local Strata, or `sergeant` Strata → Studio Nemotron. `router_settings.fallbacks` only crosses ranks, and only downward through the free stack:
+Intra-rank deployment failover (order tiers within one name) is handled by LiteLLM under the same model name — e.g. `major` Kimi → Z.ai → DeepSeek or `sergeant` Strata → Studio Nemotron. `router_settings.fallbacks` only crosses ranks, and only downward through the free/local stack:
 
 ```yaml
 router_settings:
@@ -383,6 +375,5 @@ High-speed variants exist across the ranked subscriptions but **we don't deploy 
 | **Z.ai** | `glm-5.3`, `glm-5.3-flash` | `glm-5.3-highspeed`, `glm-5.2-highspeed` (plan), `glm-5.3-flashx` / `glm-5.3-flashx-legal` (Standard API only) | Same model on faster GPU; flashx not on the plan. |
 | **Kimi** | `k3.1-pro`, `kimi-for-coding` | `k3.1-pro-highspeed`, `kimi-for-coding-highspeed` | ~2× quota (K3.1), ~3× quota / ~6× speed (K2.7 HS). Same weights, same quality. |
 | **DeepSeek** | `deepseek-flash` | none — V4.1 Flash is the fast default | N/A. |
-| **Hetzner** | all four ids | none | Already the fast option. |
 
 Decision (unchanged): the standard id on every subscription — same output, lower quota cost, and agent work doesn't care about streaming latency.

@@ -21,10 +21,15 @@
 # model group carries exactly one `order: 0` row pointing at the primary proxy,
 # above the local rows, and that row has `num_retries: 0`. LiteLLM filters to
 # the lowest order tier before it runs the routing strategy
-# (router.py:10195), so the primary answers by default whatever the strategy,
+# (upstream LiteLLM 1.86.0 router.py, line 10195), so the primary answers by default whatever the strategy,
 # and the local rows answer only when the primary fails. Asserted in
 # tests/unit.nix (`testDelegationIsDefaultFirst`).
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.litellm-proxy;
@@ -64,7 +69,6 @@ let
     mapping = {
         "LITELLM_MASTER_KEY": "http://server-nike:4000/v1",
         "LITELLM_UNSLOTH_API_KEY": "http://server-nike:8888/v1",
-        "LITELLM_HETZNER_API_KEY": "https://inference.hetzner.com/api/v1",
         "LITELLM_DEEPSEEK_API_KEY": "https://api.deepseek.com",
         "LITELLM_ZAI_API_KEY": "https://api.z.ai/api/paas/v4/",
         "LITELLM_KIMI_API_KEY": "https://api.kimi.com/coding/v1",
@@ -113,25 +117,28 @@ let
   # pkgs.litellm. nixpkgs does not run `prisma generate`, so do it at build time
   # in a writable copy of the prisma Python package. The generated package is
   # put first on PYTHONPATH by the proxy service.
-  prismaPython = pkgs.runCommand "litellm-prisma-python" {
-    nativeBuildInputs = [
-      pkgs.nodejs
-      pkgs.openssl
-      pkgs.prisma_6
-      pkgs.python3Packages.prisma
-    ];
-  } ''
-    mkdir -p $out
-    cp -a ${pkgs.python3Packages.prisma}/lib/python3.13/site-packages/prisma $out/prisma
-    chmod -R u+w $out/prisma
-    cp ${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/schema.prisma ./schema.prisma
-    export PYTHONPATH=$out
-    export PRISMA_PY_DEBUG_GENERATOR=1
-    export PATH=${pkgs.prisma_6}/bin:${pkgs.python3Packages.prisma}/bin:${pkgs.nodejs}/bin:$PATH
-    prisma generate --schema ./schema.prisma
-    rm -f $out/prisma/generator/debug-*.json
-    find $out/prisma -name __pycache__ -type d -prune -exec rm -rf {} +
-  '';
+  prismaPython =
+    pkgs.runCommand "litellm-prisma-python"
+      {
+        nativeBuildInputs = [
+          pkgs.nodejs
+          pkgs.openssl
+          pkgs.prisma_6
+          pkgs.python3Packages.prisma
+        ];
+      }
+      ''
+        mkdir -p $out
+        cp -a ${pkgs.python3Packages.prisma}/lib/python3.13/site-packages/prisma $out/prisma
+        chmod -R u+w $out/prisma
+        cp ${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/schema.prisma ./schema.prisma
+        export PYTHONPATH=$out
+        export PRISMA_PY_DEBUG_GENERATOR=1
+        export PATH=${pkgs.prisma_6}/bin:${pkgs.python3Packages.prisma}/bin:${pkgs.nodejs}/bin:$PATH
+        prisma generate --schema ./schema.prisma
+        rm -f $out/prisma/generator/debug-*.json
+        find $out/prisma -name __pycache__ -type d -prune -exec rm -rf {} +
+      '';
 
   # Read-only Prisma CLI cache for LiteLLM's runtime `prisma db push` and
   # `prisma migrate diff` calls. All engines are supplied via environment
@@ -228,29 +235,12 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (OR-8) — Qwen3.6-35B-A3B on Hetzner, with Strata
-      # (swift-1.5) as the fallback.
-      # reasoning_effort: low on the Strata row only: it fires when the free
-      # cloud tier is exhausted or absent, where a shorter think beats 4.85
-      # GPQA points (Swift card: xhigh 89.60, low 84.75, a measured 2.96x fewer
+      # Warrant Officer (OR-8) — local Strata (swift-1.5). No cloud deployment:
+      # Hetzner Inference was retired from this ladder (2026-12-16).
+      # reasoning_effort: low on the Strata row: shorter think beats 4.85 GPQA
+      # points (Swift card: xhigh 89.60, low 84.75, a measured 2.96x fewer
       # thinking tokens; Strata's `high` IS `xhigh`, the template default).
-      # Order 1 keeps the provider default - Hetzner exposes no effort control.
       # Policy: docs/ai-ranks.md, "Reasoning effort and thinking budget".
-      - model_name: "warrant-officer"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: warrant-officer-hetzner
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
       - model_name: "warrant-officer"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
@@ -275,21 +265,6 @@ let
       # Warrant Officer (vision)
       - model_name: "warrant-officer-v"
         litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: warrant-officer-v-hetzner
-          max_input_tokens: 262144
-          supports_vision: true
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "warrant-officer-v"
-        litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
           weight: 35
@@ -309,25 +284,9 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Second Lieutenant (OF-1a)
-      # The Strata fallback is the 177B Flash-Next derivative, not a 27B (Swift
-      # 1.5 ships as two models, and only Flash-Next is deployed here). It runs
-      # reasoning_effort: low - fallback tier, same trade as warrant-officer.
-      - model_name: "second-lieutenant"
-        litellm_params:
-          model: openai/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: second-lieutenant-hetzner
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # Second Lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
+      # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
+      # reasoning_effort: low, same trade as warrant-officer.
       - model_name: "second-lieutenant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
@@ -779,71 +738,6 @@ let
           id: deepseek-v4-pro-direct
           max_input_tokens: 1048576
           supports_vision: false
-
-      # HETZNER FREE CLOUD
-      - model_name: "Qwen/Qwen3.6-35B-A3B"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.6-35b-a3b
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen/Qwen3.6-35B-A3B-FP8"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.6-35b-a3b-fp8
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen/Qwen3.8-27B"
-        litellm_params:
-          model: openai/Qwen/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.8-27b-prefixed
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen3.8-27B"
-        litellm_params:
-          model: openai/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.8-27b
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
 
       # ---------------------------------------------------------------------------
       # UNRANKED — CheaperInference

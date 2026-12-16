@@ -96,7 +96,7 @@ in
   ];
 
   # Global opencode provider/model config (deepseek, Z.AI GLM Coding Plan
-  # subscription, Kimi, Hetzner).
+  # subscription, Kimi, DeepSeek).
   opencode.enable = true;
   # Standalone GraphRAG change detector: marks content edited outside opencode
   # (pi, IDE, scripts) dirty so the next build picks it up. See graphrag-watch.nix.
@@ -117,152 +117,14 @@ in
   # user's real logins in its own profile.
   browseros.enable = true;
 
-  # hermes-agent: route through the LiteLLM rank gateway on server-nike. The
-  # `model.default` uses a rank name (lieutenant) so the proxy handles routing,
-  # fallback and cost tracking. The unsloth studio custom provider stays so
-  # local inference models are still reachable for experimentation.
-  #
-  # The gateway and the two subscription backends are registered as hermes
-  # custom_providers, so hermes also has a path that does NOT depend on the
-  # gateway: when the proxy is down, switch provider to zai-coding or
-  # kimi-code and the request goes to the plan endpoint itself (the built-in
-  # deepseek provider is a third direct path; hermes auth manages its
-  # DEEPSEEK_API_KEY in ~/.hermes/.env). Credentials ride via key_env -> the
-  # vars writeHermesEnv upserts into ~/.hermes/.env (hermes' own API-key
-  # file, loaded into the process env at startup), sourced from the same
-  # opencode-keys agenix secret as every other key file. The proxy entry also
-  # fixes gateway auth itself: until now hermes had no stored credential for
-  # model.provider=proxy (no custom_providers entry named proxy, no key_env,
-  # no auth pool), so its provider resolver came back empty — hermes could
-  # not authenticate a gateway request at all (the proxy requires the master
-  # key).
-  #
-  # Written as an activation running after herdrIntegrations: the herdr
-  # integration install command rewrites the model/provider/base_url section,
-  # so a plain home.file would be clobbered. This activation patches those
-  # three fields (and adds the orca-status plugin) after herdr finishes.
-  # custom_providers is upserted the same way: entries with our names are
-  # replaced, every other entry (hermes' own, e.g. unsloth studio) survives.
-  # The gateway URL is per-host (config.opencode.proxyBaseURL): the local
-  # proxy on NixOS server-nike / laptop-p16, the server-nike gateway over
-  # Tailscale elsewhere — the same value opencode/pi point at.
-  home.activation.writeHermesConfig =
-    lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" "writeHermesEnv" ]
-      ''
-        # Bootstrap: create ~/.hermes/config.yaml if nothing else did (herdr's
-        # `integration install hermes` usually does; on a fresh home the patch
-        # below would otherwise skip forever and hermes would start with no
-        # provider config). Skips a file that already has content, replaces an
-        # empty one (yq -i no-ops on empty input). Dry-run safe: $DRY_RUN_CMD
-        # prefix, no shell redirection.
-        $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "$HOME" <<'PYEOF'
-        import os, sys
-
-        path = os.path.join(sys.argv[1], ".hermes", "config.yaml")
-        if os.path.exists(path) and os.path.getsize(path) > 0:
-            sys.exit(0)
-        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w") as out:
-            out.write("model:\n  default: lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\ncustom_providers: []\n")
-        print(f"hermes: created base config {path}")
-        PYEOF
-        # Patch any existing mapping (herdr-created, hermes-created, or the base
-        # above). type == "object" also covers a file that exists without a model
-        # section yet (herdr's first state), which the old .model.default guard
-        # skipped.
-        if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
-          $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-            .model = {"default": "lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
-          ' "$HOME/.hermes/config.yaml"
-          $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '.plugins.enabled += ["orca-status"]' "$HOME/.hermes/config.yaml"
-          # Gateway + direct subscription providers (idempotent: same-named
-          # entries are replaced, unknown ones kept). key_env names point at the
-          # vars written by writeHermesEnv; hermes' named-custom branch supplies
-          # them as the bearer credential.
-          $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-            .custom_providers = ((.custom_providers // []) | map(select(.name != "proxy" and .name != "zai-coding" and .name != "kimi-code"))) + [
-              {"name": "proxy", "base_url": "${config.opencode.proxyBaseURL}", "key_env": "LITELLM_MASTER_KEY", "model": "lieutenant", "models": {"lieutenant": {}}},
-              {"name": "zai-coding", "base_url": "https://api.z.ai/api/coding/paas/v4", "key_env": "ZAI_CODING_API_KEY", "model": "glm-5.3", "models": {"glm-5.3": {}, "glm-5.3-flash": {}, "glm-5-turbo": {}}},
-              {"name": "kimi-code", "base_url": "https://api.kimi.com/coding/v1", "key_env": "KIMI_CODE_API_KEY", "model": "k3.1-pro", "models": {"k3.1-pro": {}, "k3": {}, "k3-256k": {}, "kimi-for-coding": {}}}
-            ]
-          ' "$HOME/.hermes/config.yaml"
-        else
-          echo "hermes: config.yaml missing or not a mapping; skipping model override" >&2
-        fi
-      '';
-
-  # hermes credential source: upsert the gateway master key and the two
-  # subscription backend keys into ~/.hermes/.env (hermes loads that file
-  # into the process env at startup; the custom_providers entries above
-  # reference the vars through key_env). Same source as every other key file
-  # on this machine: the OPENAI_API_KEYS agenix secret (config.opencode.envFile,
-  # falling back to the system path), so a rotation reaches hermes on the
-  # next switch too. Only the three managed vars are touched; other lines
-  # (hermes auth's own entries, e.g. DEEPSEEK_API_KEY) stay verbatim.
-  # Freshness: every hermes CLI run loads the file at startup, but the
-  # hermes-gateway service is hermes' own unit (not HM-managed), so it sees
-  # new or rotated values only after its next restart.
-  home.activation.writeHermesEnv = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    # Wrapped in $DRY_RUN_CMD like writeHermesConfig, so a dry activation
-    # touches nothing under ~/.hermes. (The key-file materialization in
-    # users/opencode.nix deliberately stays unwrapped; this file follows the
-    # wrapped convention.)
-    $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" '${config.opencode.envFile}' <<'PYEOF'
-    import json, os, sys
-
-    home = sys.argv[1]
-    # expandvars so an agenix $XDG_RUNTIME_DIR/... path resolves from the
-    # activation environment (same convention as setupOpenCodeKeys).
-    candidates = [os.path.expandvars(p) for p in (sys.argv[2], "/etc/secrets/opencode-keys.env") if p]
-    envfile = next((p for p in candidates if p and os.path.exists(p)), None)
-    env_path = os.path.join(home, ".hermes", ".env")
-    # secret URL -> env var name (both Z.AI spellings hold the same plan key;
-    # see the mapping in users/opencode.nix).
-    mapping = {
-        "http://server-nike:4000/v1": "LITELLM_MASTER_KEY",
-        "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
-        "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
-        "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",
-        "https://api.deepseek.com": "DEEPSEEK_API_KEY",
-    }
-    managed = set(mapping.values())
-    if envfile is None:
-        print("hermes: no key source found (%s); skipping .env update" % ", ".join(candidates))
-        sys.exit(0)
-    try:
-        with open(envfile) as fh:
-            _, _, payload = fh.read().partition("=")
-        keys = json.loads(payload.strip())
-    except Exception as exc:
-        print(f"hermes: failed to parse {envfile}: {exc}; leaving .env untouched", file=sys.stderr)
-        sys.exit(0)
-    values = {}
-    for url, var in mapping.items():
-        key = keys.get(url)
-        if key:
-            values[var] = key
-    missing = sorted(managed - set(values))
-    if missing:
-        print(f"hermes: no secret key for {', '.join(missing)}; those vars not written")
-    # Keep unmanaged lines in order (blank lines are dropped); managed ones
-    # move to the end, upserted.
-    kept = []
-    try:
-        with open(env_path, encoding="utf-8") as fh:
-            kept = [l.rstrip("\n") for l in fh if l.strip() and l.split("=", 1)[0] not in managed]
-    except FileNotFoundError:
-        os.makedirs(os.path.dirname(env_path), mode=0o700, exist_ok=True)
-    for var in sorted(values):
-        kept.append(f"{var}={values[var]}")
-    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as out:
-        if kept:
-            out.write("\n".join(kept) + "\n")
-    print(f"hermes: wrote {len(values)} key var(s) to {env_path}")
-    PYEOF
+  # hermes-agent provider config and .env are written by the shared
+  # users/opencode.nix activations. Nicky also enables the orca-status plugin.
+  home.activation.hermesOrcaPlugin = lib.hm.dag.entryAfter [ "writeBoundary" "writeHermesConfig" ] ''
+    if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
+      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i '
+        .plugins.enabled = (((.plugins.enabled // []) + ["orca-status"]) | unique)
+      ' "$HOME/.hermes/config.yaml"
+    fi
   '';
 
   # LibreOffice MCP extension (packages/libreoffice-mcp): an MCP server runs
@@ -541,7 +403,7 @@ in
     # ops/plans/2026-12-04-desktop-leto-data-volume.md) - this line is the only
     # thing that keeps `psql -h ...` and `~/.pgpass` (the activation below) usable
     # at all. Two sites install this package: this one, ungated, and
-    # packages/litellm-proxy/home.nix:969 inside that module's own `cfg.enable`
+    # packages/litellm-proxy/home.nix:905 inside that module's own `cfg.enable`
     # gate, where the proxy's backend is a *user*-level PostgreSQL and needs the
     # server binaries (laptop-p16 under CachyOS; users/nicky/nicky-hm.nix gates its
     # postgres user units on the same flag). Everywhere that module does not
@@ -885,7 +747,7 @@ in
   #
   # The vision "exe" carries an engine version in its path; the server
   # re-points it at the installed component on every start
-  # (serve/server_parts/http_api.py:739, with_current_reader), so the version
+  # (Strata's serve/server_parts/http_api.py (line 739), with_current_reader), so the version
   # written here only has to name the engine folder it was written against.
   home.file.".config/strata/run.json" = {
     text = (import ../../lib).jsonFile (
@@ -1197,6 +1059,12 @@ in
         if [ -f "${nickyApiKeysPath}" ]; then
           set -a
           . "${nickyApiKeysPath}"
+          set +a
+        fi
+        # Shared provider keys last: these are authoritative for every harness.
+        if [ -f "$HOME/.config/opencode/keys.env" ]; then
+          set -a
+          . "$HOME/.config/opencode/keys.env"
           set +a
         fi
       '';

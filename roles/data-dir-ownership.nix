@@ -2,8 +2,7 @@
 #
 # Why this exists: systemd-tmpfiles' `d` type does not only create a missing
 # directory - it *adjusts* mode and ownership of an existing one. The pinned text
-# (tmpfiles.d(5), read from
-# /run/current-system/sw/share/man/man5/tmpfiles.d.5.gz:207 on desktop-leto):
+# (tmpfiles.d(5), read from the installed man page on desktop-leto, line 207):
 #
 #   d - Create a directory. The mode and ownership will be adjusted if specified.
 #

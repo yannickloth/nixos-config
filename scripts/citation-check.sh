@@ -24,7 +24,7 @@
 #   age.nix:NNN-NNN              the agenix module, under $PIN_AGENIX
 #   :NNN and :NNN                bare ranges, bound to the closest preceding filename
 #                                on the same line (the repo's "`file.nix`: at `:NNN`" form)
-#   anything shaped `name.ext:NNN` whose ext the check does not read (e.g. data.mount:12)
+#   anything shaped `name.ext:NNN` whose ext the check does not read (e.g. data.mount:NNN)
 #   is reported as UNGUARDED: it is a citation the check cannot judge, and is never silent.
 #
 # Offences (exit 1):

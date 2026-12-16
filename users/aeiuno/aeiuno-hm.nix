@@ -1,4 +1,9 @@
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 
 {
   imports = [
@@ -20,14 +25,13 @@
   commonHm.enableDeveloperTools = true;
 
   # Global opencode provider/model config (deepseek, Z.AI GLM Coding Plan
-  # subscription, Kimi, Hetzner).
+  # subscription, Kimi, DeepSeek).
   opencode.enable = true;
   # CachyOS has no system agenix / /etc/secrets, so decrypt the shared provider
   # keys with aeiuno's user agenix key and materialize opencode's per-provider
   # key files from it; NixOS hosts keep the default /etc/secrets path (and must
   # not try to decrypt with the user key).
-  opencode.envFile =
-    lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
+  opencode.envFile = lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
   age = lib.mkIf config.commonHm.isCachyOS {
     identityPaths = [ "${config.home.homeDirectory}/.ssh/agenix_aeiuno" ];
     secrets."opencode-keys.env" = {
@@ -64,115 +68,8 @@
   # Settings only if you accept that its agents would run as THAT user.
   orca.enable = true;
 
-  # hermes-agent: route through the LiteLLM rank gateway (per-host gateway URL:
-  # the local proxy on NixOS server-nike / laptop-p16, the server-nike gateway
-  # elsewhere — the same value opencode/pi use, config.opencode.proxyBaseURL).
-  # Same pattern
-  # as nicky's config (see nicky-hm.nix). The custom_providers entries and
-  # writeHermesEnv ensure hermes can authenticate the proxy
-  # (LITELLM_MASTER_KEY) and the two subscription backends (ZAI, Kimi).
-  # No unsloth studio custom provider here — aeiuno doesn't run Unsloth
-  # Studio locally, so inference stays on the proxy.
-  home.activation.writeHermesConfig = lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" "writeHermesEnv" ] ''
-    # Bootstrap: on a fresh home nothing may have created
-    # ~/.hermes/config.yaml yet (herdr's `integration install hermes` creates
-    # it when it runs, and this activation runs after it; without herdr the
-    # first hermes run is what makes it). Without this, the patch below skips
-    # forever and hermes starts with no provider config. Skips a
-    # file that already has content, replaces an empty one (yq -i no-ops on
-    # empty input). Dry-run safe: $DRY_RUN_CMD prefix, no shell redirection.
-    $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "$HOME" <<'PYEOF'
-    import os, sys
-
-    path = os.path.join(sys.argv[1], ".hermes", "config.yaml")
-    if os.path.exists(path) and os.path.getsize(path) > 0:
-        sys.exit(0)
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as out:
-        out.write("model:\n  default: lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\ncustom_providers: []\n")
-    print(f"hermes: created base config {path}")
-    PYEOF
-    # Patch any existing mapping (herdr-created, hermes-created, or the base
-    # above). type == "object" also covers a file that exists without a model
-    # section yet (herdr's first state), which the old .model.default guard
-    # skipped — that guard is why aeiuno's hermes sat unconfigured on
-    # laptop-hera despite this activation existing.
-    if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-        .model = {"default": "lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
-      ' "$HOME/.hermes/config.yaml"
-      # Gateway + direct subscription providers (idempotent: same-named
-      # entries are replaced, unknown ones kept). key_env names point at the
-      # vars written by writeHermesEnv; hermes' named-custom branch supplies
-      # them as the bearer credential.
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-        .custom_providers = ((.custom_providers // []) | map(select(.name != "proxy" and .name != "zai-coding" and .name != "kimi-code"))) + [
-          {"name": "proxy", "base_url": "${config.opencode.proxyBaseURL}", "key_env": "LITELLM_MASTER_KEY", "model": "lieutenant", "models": {"lieutenant": {}}},
-          {"name": "zai-coding", "base_url": "https://api.z.ai/api/coding/paas/v4", "key_env": "ZAI_CODING_API_KEY", "model": "glm-5.3", "models": {"glm-5.3": {}, "glm-5.3-flash": {}, "glm-5-turbo": {}}},
-          {"name": "kimi-code", "base_url": "https://api.kimi.com/coding/v1", "key_env": "KIMI_CODE_API_KEY", "model": "k3.1-pro", "models": {"k3.1-pro": {}, "k3": {}, "k3-256k": {}, "kimi-for-coding": {}}}
-        ]
-      ' "$HOME/.hermes/config.yaml"
-    else
-      echo "hermes: config.yaml missing or not a mapping; skipping model override" >&2
-    fi
-  '';
-
-  # hermes credential source: upsert the gateway master key and the two
-  # subscription backend keys into ~/.hermes/.env. Same source as every
-  # other key file on this machine: the OPENAI_API_KEYS agenix secret
-  # (config.opencode.envFile, falling back to the system path), so a
-  # rotation reaches hermes on the next switch too.
-  home.activation.writeHermesEnv = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" '${config.opencode.envFile}' <<'PYEOF'
-    import json, os, sys
-
-    home = sys.argv[1]
-    candidates = [os.path.expandvars(p) for p in (sys.argv[2], "/etc/secrets/opencode-keys.env") if p]
-    envfile = next((p for p in candidates if p and os.path.exists(p)), None)
-    env_path = os.path.join(home, ".hermes", ".env")
-    mapping = {
-        "http://server-nike:4000/v1": "LITELLM_MASTER_KEY",
-        "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
-        "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
-        "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",
-    }
-    managed = set(mapping.values())
-    if envfile is None:
-        print("hermes: no key source found (%s); skipping .env update" % ", ".join(candidates))
-        sys.exit(0)
-    try:
-        with open(envfile) as fh:
-            _, _, payload = fh.read().partition("=")
-        keys = json.loads(payload.strip())
-    except Exception as exc:
-        print(f"hermes: failed to parse {envfile}: {exc}; leaving .env untouched", file=sys.stderr)
-        sys.exit(0)
-    values = {}
-    for url, var in mapping.items():
-        key = keys.get(url)
-        if key:
-            values[var] = key
-    missing = sorted(managed - set(values))
-    if missing:
-        print(f"hermes: no secret key for {', '.join(missing)}; those vars not written")
-    kept = []
-    try:
-        with open(env_path, encoding="utf-8") as fh:
-            kept = [l.rstrip("\n") for l in fh if l.strip() and l.split("=", 1)[0] not in managed]
-    except FileNotFoundError:
-        os.makedirs(os.path.dirname(env_path), mode=0o700, exist_ok=True)
-    for var in sorted(values):
-        kept.append(f"{var}={values[var]}")
-    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as out:
-        if kept:
-            out.write("\n".join(kept) + "\n")
-    print(f"hermes: wrote {len(values)} key var(s) to {env_path}")
-    PYEOF
-  '';
+  # hermes-agent provider config and .env are written by the shared
+  # users/opencode.nix activations (all configured models, all provider keys).
 
   # Unsloth Studio (packages/unsloth-studio/home.nix) is deliberately NOT
   # enabled for aeiuno: it installs per-user into $HOME and binds :8888, so a
@@ -193,7 +90,17 @@
       stix-two # STIX Two, a Unicode font covering scientific and mathematical notation
       amarok
       anki-bin
-      (aspellWithDicts (dicts: with dicts; [ en en-computers en-science de fr nl wa ])) # for emacs
+      (aspellWithDicts (
+        dicts: with dicts; [
+          en
+          en-computers
+          en-science
+          de
+          fr
+          nl
+          wa
+        ]
+      )) # for emacs
       audacious
       audacious-plugins
       audacity
@@ -281,10 +188,12 @@
       MOZ_ENABLE_WAYLAND = "1"; # for Firefox in Wayland sessions
       # NIXOS_OZONE_WL = "1"; # for Electron apps in Wayland sessions (VSCode, Chrome...) # disabled because VSCode/Electron/Chromium does nothing with it (unknown option), except issue a warning about it being unknown.
     };
-    /*shellAliases = {
-      ls = "lsd"; # replace ls by lsd
-      ll = "ls -lha";
-    };*/
+    /*
+      shellAliases = {
+        ls = "lsd"; # replace ls by lsd
+        ll = "ls -lha";
+      };
+    */
   };
 
   programs = {

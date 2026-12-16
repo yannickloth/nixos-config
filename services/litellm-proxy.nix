@@ -12,12 +12,12 @@
 # swift-1.5-iq3_xxs — see "Local model policy" in docs/litellm-proxy-design.md).
 # Three classes of model name:
 #   - the rank ladder of docs/ai-ranks.md. Every model of every ranked provider
-#     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API,
-#     Hetzner Inference — plus the two local models (Swift 1.5 on Strata,
+#     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API —
+#     plus the two local models (Swift 1.5 on Strata,
 #     Nemotron on Studio) holds a rank slot, so a model swap never needs a
 #     client-config change;
 #   - one explicit name per ranked model, spelled exactly like the upstream id
-#     (k3.1-pro, glm-5.3-flash, deepseek-flash, the four Hetzner ids, ...), for
+#     (k3.1-pro, glm-5.3-flash, deepseek-flash, ...), for
 #     callers that want the model itself rather than a rank;
 #   - the unranked pay-as-you-go pool: CheaperInference only (the ladder does
 #     not cover its OpenAI/Anthropic models) plus glm-5.3-payg, the cash twin
@@ -41,7 +41,12 @@
 # running on its own host. The host firewall exposes tcp 4000 to the private
 # ranges (LAN + tailnet) via lib.privateNetRules.
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.litellm-proxy;
@@ -50,25 +55,28 @@ let
   # pkgs.litellm. nixpkgs does not run `prisma generate`, so do it at build time
   # in a writable copy of the prisma Python package. The generated package is
   # put first on PYTHONPATH by the proxy service.
-  prismaPython = pkgs.runCommand "litellm-prisma-python" {
-    nativeBuildInputs = [
-      pkgs.nodejs
-      pkgs.openssl
-      pkgs.prisma_6
-      pkgs.python3Packages.prisma
-    ];
-  } ''
-    mkdir -p $out
-    cp -a ${pkgs.python3Packages.prisma}/lib/python3.13/site-packages/prisma $out/prisma
-    chmod -R u+w $out/prisma
-    cp ${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/schema.prisma ./schema.prisma
-    export PYTHONPATH=$out
-    export PRISMA_PY_DEBUG_GENERATOR=1
-    export PATH=${pkgs.prisma_6}/bin:${pkgs.python3Packages.prisma}/bin:${pkgs.nodejs}/bin:$PATH
-    prisma generate --schema ./schema.prisma
-    rm -f $out/prisma/generator/debug-*.json
-    find $out/prisma -name __pycache__ -type d -prune -exec rm -rf {} +
-  '';
+  prismaPython =
+    pkgs.runCommand "litellm-prisma-python"
+      {
+        nativeBuildInputs = [
+          pkgs.nodejs
+          pkgs.openssl
+          pkgs.prisma_6
+          pkgs.python3Packages.prisma
+        ];
+      }
+      ''
+        mkdir -p $out
+        cp -a ${pkgs.python3Packages.prisma}/lib/python3.13/site-packages/prisma $out/prisma
+        chmod -R u+w $out/prisma
+        cp ${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/schema.prisma ./schema.prisma
+        export PYTHONPATH=$out
+        export PRISMA_PY_DEBUG_GENERATOR=1
+        export PATH=${pkgs.prisma_6}/bin:${pkgs.python3Packages.prisma}/bin:${pkgs.nodejs}/bin:$PATH
+        prisma generate --schema ./schema.prisma
+        rm -f $out/prisma/generator/debug-*.json
+        find $out/prisma -name __pycache__ -type d -prune -exec rm -rf {} +
+      '';
 
   # Read-only Prisma CLI cache for LiteLLM's runtime `prisma db push` and
   # `prisma migrate diff` calls. All engines are supplied via environment
@@ -133,7 +141,6 @@ let
         # file was encrypted with (server-nike vs 127.0.0.1).
         "LITELLM_MASTER_KEY": ["http://server-nike:4000/v1", "http://127.0.0.1:4000/v1"],
         "LITELLM_UNSLOTH_API_KEY": ["http://server-nike:8888/v1", "http://127.0.0.1:8888/v1"],
-        "LITELLM_HETZNER_API_KEY": "https://inference.hetzner.com/api/v1",
         "LITELLM_DEEPSEEK_API_KEY": "https://api.deepseek.com",
         "LITELLM_ZAI_API_KEY": "https://api.z.ai/api/paas/v4/",
         "LITELLM_KIMI_API_KEY": "https://api.kimi.com/coding/v1",
@@ -202,13 +209,13 @@ let
     #
     # - One model_name = one rank, or one explicit model id of a ranked model.
     #   Same-named deployments are ordered by litellm_params.order (lower =
-    #   tried first): subscription -> pay-per-token -> free cloud -> local. The
+    #   tried first): subscription -> pay-per-token -> local. The
     #   router retries within a tier, then fails over to the next tier, then to
     #   cross-rank fallbacks (free ranks only).
     # - A 429 puts a deployment on a 5s cooldown immediately and promotes the
     #   next order tier mid-retry, so a quota-exhausted subscription costs at
     #   most one probe per cycle.
-    # - Local, free-cloud and subscription deployments are explicitly zero-cost:
+    # - Local and subscription deployments are explicitly zero-cost:
     #   spend tracking still logs tokens/latency/model_group, and budget checks
     #   treat quota as free (it is: hardware + subscriptions). The DeepSeek rows
     #   behind captain / captain-commandant / major are priced by the cost map;
@@ -223,12 +230,12 @@ let
       # RANK LADDER
       #
       # Every model of the ranked providers — Z.ai Coding Plan, Kimi Code (legacy
-      # Allegretto plan), DeepSeek API, Hetzner Inference — plus the two local
-      # models (Swift 1.5 on Strata, Nemotron on Studio) holds a rank slot;
+      # Allegretto plan), DeepSeek API — plus the two local models (Swift 1.5 on
+      # Strata, Nemotron on Studio) holds a rank slot;
       # docs/ai-ranks.md carries the mapping and its evidence. Two rules govern
       # the ladder:
       #   - Intra-rank deployment order (litellm_params.order, lowest first):
-      #     subscription quota -> pay-per-token API -> free cloud -> local.
+      #     subscription quota -> pay-per-token API -> local.
       #     A quota-exhausted subscription falls to the next tier, never the
       #     other way round.
       #   - Anything paid is an explicit selection: no cross-rank fallback in or
@@ -241,7 +248,7 @@ let
       # ===========================================================================
 
       # ---------------------------------------------------------------------------
-      # Standing stack (local + free cloud): the auto-fallback ladder
+      # Standing stack (local): the auto-fallback ladder
       #
       # One Strata model per instance: server-nike serves swift-1.5-iq3_s
       # (loopback, co-located with the proxy) and laptop-p16 serves
@@ -277,7 +284,7 @@ let
       #
       # reasoning_effort: low — the fast-executor tier buys speed with a small
       # accuracy loss on purpose. Strata maps high->xhigh and the template's
-      # default is xhigh (serve/frontend.py:199-202), so an unpinned rank thinks
+      # default is xhigh (Strata's serve/frontend.py, pinned engine lines 199-202), so an unpinned rank thinks
       # at the deepest level; `low` is the real step down from there. The Swift
       # 1.5 card measures the dial (GPQA-D / mean thinking tokens): xhigh
       # 89.60/7,823 against low 84.75/2,645 - a 2.96x reduction for 4.85 points.
@@ -343,41 +350,12 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (OR-8) — Qwen3.6-35B-A3B on Hetzner, with Strata
-      # (swift-1.5) as the fallback. No Unsloth Studio deployment: one local
-      # model, and a cloud outage must not swap in (and later swap out) a
-      # second set of weights.
-      # order 1 = Hetzner free cloud (FP8, 262K ctx) — default: no local model
-      #           load, and the GPU stays free for the Strata engines.
-      # order 2 = swift-1.5 (shuffle picks between server-nike and laptop-p16).
-      # The two orders serve different models; the rank is the workhorse slot,
-      # not a single-model pair.
-      #
-      # reasoning_effort: low on the two Strata rows ONLY. Those rows fire when
-      # the free cloud tier is exhausted or absent; at that moment a shorter
-      # think beats 4.85 GPQA points (Swift card: xhigh 89.60, low 84.75, a
-      # measured 2.96x fewer thinking tokens - Strata's `high` IS `xhigh` and the
-      # template default is `xhigh`, so the card's xhigh row is the baseline).
-      # Order 1 keeps the provider default because Hetzner exposes no
-      # effort control. `low` is chosen over `medium` for quality: it is 1.01
-      # points higher at 162 more tokens (2,645 vs 2,483).
+      # Warrant Officer (OR-8) — local Strata (swift-1.5). No cloud
+      # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
+      # reasoning_effort: low on the two Strata rows: shorter think. `low` is
+      # chosen over `medium` for quality (1.01 points higher at 162 more tokens).
       # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
       # thinking budget".
-      - model_name: "warrant-officer"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: warrant-officer-hetzner
-          max_input_tokens: 262144
-          supports_vision: false  # text rank; images route via warrant-officer-v
-          input_cost_per_token: 0
-          output_cost_per_token: 0
       - model_name: "warrant-officer"
         litellm_params:
           model: openai/${localStrataModel}
@@ -422,25 +400,8 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (vision) — same two deployments as warrant-officer: the
-      # Hetzner FP8 copy (natively multimodal, verified) and the local Strata
-      # Swift 1.5 fallback. The -v suffix exposes the vision slot, keeping the
-      # text rank text-only.
-      - model_name: "warrant-officer-v"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: warrant-officer-v-hetzner
-          max_input_tokens: 262144
-          supports_vision: true
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # Warrant Officer (vision) — the local Strata Swift 1.5 deployment. The
+      # -v suffix exposes the vision slot, keeping the text rank text-only.
       - model_name: "warrant-officer-v"
         litellm_params:
           model: openai/${localStrataModel}
@@ -484,35 +445,10 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Second Lieutenant (OF-1a) — Qwen3.8-27B (dense), free cloud, with
-      # swift-1.5 as fallback. The fallback is NOT the 27B: Swift 1.5 ships as
-      # two models (Swift-1.5-Qwen3.8-27B and Swift1.5-Qwen3.8-Flash-Next) and
-      # only the Flash-Next derivative is deployed here (177B, IQ3_XXS,
-      # 75.97 GB). This rank therefore runs a larger model on its fallback than
-      # on its primary.
-      # order 1 = Hetzner free cloud (256K ctx)
-      # order 2 = swift-1.5 (shuffle picks between server-nike and laptop-p16)
-      #           — the same model as sergeant's local pool, so the fallback
-      #           needs no model load. Both orders hold the same window, so
-      #           the context check never picks one.
-      # reasoning_effort: low on the Strata rows: fallback tier, same trade as
-      # warrant-officer (docs/ai-ranks.md, "Reasoning effort and thinking
-      # budget").
-      - model_name: "second-lieutenant"
-        litellm_params:
-          model: openai/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: second-lieutenant-hetzner
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # Second Lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
+      # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
+      # reasoning_effort: low on the Strata rows, same trade as warrant-officer
+      # (docs/ai-ranks.md, "Reasoning effort and thinking budget").
       - model_name: "second-lieutenant"
         litellm_params:
           model: openai/${localStrataModel}
@@ -566,7 +502,7 @@ let
       # behavior).
       # 256K window: both Strata instances serve --max-context 262144 (live
       # n_ctx), so the rank no longer drops a long prompt early. A prompt
-      # above 262144 tokens has no local or free-cloud deployment left in this
+      # above 262144 tokens has no free local deployment left in this
       # ladder.
       - model_name: "lieutenant"
         litellm_params:
@@ -1138,93 +1074,11 @@ let
           supports_vision: false
 
       # ---------------------------------------------------------------------------
-      # HETZNER FREE CLOUD — the ladder's two Hetzner deployments, exposed under
-      # their own upstream ids (explicit selection: one name = exactly one
-      # deployment, no intra-name failover, no cross-rank fallback in or out)
-      # ---------------------------------------------------------------------------
-      # Official docs: the base URL is https://inference.hetzner.com/api/v1;
-      # the 2026-11-21 live probe found BOTH /v1 (used here) and /api/v1
-      # answering (401 without a key). Rate limits per key: 4M input / 100K
-      # output tokens, 10 requests per 60s window. Free while the Inference
-      # experiment runs.
-      # GET https://inference.hetzner.com/v1/models answers four ids over two
-      # serving deployments, every one of them max_model_len 262144: the 35B MoE
-      # is served from the FP8 weights under both `Qwen/Qwen3.6-35B-A3B` and
-      # `Qwen/Qwen3.6-35B-A3B-FP8`, and the dense 27B answers both
-      # `Qwen/Qwen3.8-27B` and `Qwen3.8-27B`. Free tier -> zero cost, like the
-      # ranks. The rank names keep their own routing: warrant-officer still
-      # fails over to the local Strata engine, which these ids deliberately do
-      # not (asking for a Hetzner id means asking for Hetzner).
-      - model_name: "Qwen/Qwen3.6-35B-A3B"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.6-35b-a3b
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen/Qwen3.6-35B-A3B-FP8"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.6-35b-a3b-fp8
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen/Qwen3.8-27B"
-        litellm_params:
-          model: openai/Qwen/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.8-27b-prefixed
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen3.8-27B"
-        litellm_params:
-          model: openai/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          order: 1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.8-27b
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      # ---------------------------------------------------------------------------
       # UNRANKED — CheaperInference only (wallet-backed reseller, ci_live_ keys):
       # OpenAI/Anthropic models the ladder does not cover, plus the pay-per-token
       # twin of GLM-5.3. Explicit selection, cost-ordered tiers (docs/ai-ranks.md
       # "Pay-as-you-go"), promoted to a general-officer rank only when one moves
-      # into standing use. Every model of the four ranked providers is in a rank;
+      # into standing use. Every model of the ranked providers is in a rank;
       # nothing here is.
       #
       # Cost-tracked: these are real money. LiteLLM looks up pricing in its cost
@@ -1354,7 +1208,7 @@ let
       # layer that would route every session to whichever instance served
       # first.
 
-      # Cross-rank fallbacks — local + free-cloud only. Sergeant is deliberately
+      # Cross-rank fallbacks — local only. Sergeant is deliberately
       # NOT in this chain: its swift-1.5 pool is the same Strata deployment
       # that warrant-officer and second-lieutenant use as their fallback, so a
       # rank entry would add no new capacity (only its Studio Nemotron tier would
@@ -1395,7 +1249,7 @@ let
       # params before the support check). Only the LEVEL needs it:
       # reasoning_budget_tokens is not an OpenAI parameter, so LiteLLM routes it
       # into extra_body via add_provider_specific_params_to_optional_params
-      # (utils.py:4816-4846) and it survives with no allowlist entry; listing it
+      # (upstream LiteLLM 1.86.0 utils.py, lines 4816-4846) and it survives with no allowlist entry; listing it
       # anyway is harmless and keeps each row self-describing.
       # Verified against the pinned LiteLLM
       # 1.86.0: without the allowlist get_optional_params returns
@@ -1492,7 +1346,10 @@ in
           StateDirectory = "litellm";
           ExecStart = prepareUi;
         };
-        path = [ pkgs.coreutils pkgs.findutils ];
+        path = [
+          pkgs.coreutils
+          pkgs.findutils
+        ];
         wantedBy = [ "multi-user.target" ];
       };
 
