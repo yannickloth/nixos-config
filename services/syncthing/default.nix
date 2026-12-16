@@ -342,7 +342,12 @@ in
           chmod 2770 "$romsDir/$sysDir" "$romsDir/$sysDir/Homebrew"
           chown syncthing:syncthing "$romsDir/$sysDir" "$romsDir/$sysDir/Homebrew"
         done
-        ${pkgs.acl}/bin/setfacl -R -m u:sven:rX,u:aaron:rX "$romsDir"
+        # Files copied or moved into the roms directory can keep their source
+        # group (nicky:nicky) instead of the setgid group, which leaves the
+        # syncthing daemon without any access. Normalize the group and restore
+        # the group access entry on every switch.
+        chgrp -R syncthing "$romsDir"
+        ${pkgs.acl}/bin/setfacl -R -m u:sven:rX,u:aaron:rX,g::rwX "$romsDir"
         ${pkgs.acl}/bin/setfacl -R -d -m u:sven:rX,u:aaron:rX "$romsDir"
 
         # Shared drop folder: rw for the kids (they are not in the `syncthing`
@@ -360,10 +365,12 @@ in
         ${pkgs.acl}/bin/setfacl -R -d -m ${fileDropKidsAcl} "${fileDropDir}"
 
         # Expensive part: full-tree ACL repair (can take minutes on large
-        # photo/music trees). Runs when the .acl-strip-v1 marker is missing
+        # photo/music trees). Runs when the .acl-strip-v2 marker is missing
         # (ONE-TIME repair: the tree inherited from the original laptop-p16
         # setup carries r-x named entries for the kids on every top-level
-        # folder, leaking the parents' folder/file NAMES to them) or when the
+        # folder, leaking the parents' folder/file NAMES to them; v2 also
+        # repairs files whose group is not syncthing, which blocks the daemon
+        # because it is neither owner nor in the owning group) or when the
         # folder set changes (.acl-stamp). Deleting either file under
         # /var/lib/syncthing forces a full repair.
         #
@@ -372,7 +379,7 @@ in
         # no matter what the tree contained: parents' group rwx everywhere,
         # the kids rw on their own folder and in the shared drop, rX under the
         # roms, nothing else.
-        if [ ! -f /var/lib/syncthing/.acl-strip-v1 ] \
+        if [ ! -f /var/lib/syncthing/.acl-strip-v2 ] \
           || [ "$(cat /var/lib/syncthing/.acl-stamp 2>/dev/null)" != "$ACL_STAMP" ]; then
           # Strip the kids' named entries wherever they leaked in. Files
           # without an entry make setfacl error per file — expected and
@@ -387,8 +394,14 @@ in
           ${pkgs.acl}/bin/setfacl -m ${syncRootAcl} /sync 2>/dev/null || true
           ${pkgs.acl}/bin/setfacl -m u:sven:--x,u:aaron:--x "/sync/90-99 - Public stuff" 2>/dev/null || true
 
-          # Parents: recursive group rwx (synced files arrive with their
-          # original permissions, often owner-only).
+          # Parents and the syncthing daemon reach content through the
+          # `syncthing` group. Normalize the ownership group first: files
+          # copied in from outside the setgid tree keep their source group
+          # (e.g. nicky:nicky), and a group ACL entry on another group grants
+          # the daemon no access.
+          chgrp -R syncthing /sync
+          # Recursive group rwx (synced files arrive with their original
+          # permissions, often owner-only).
           ${pkgs.acl}/bin/setfacl -R -m g::rwx /sync 2>/dev/null || true
 
           # Kids are not in the syncthing group, so grant each of them rw on
@@ -420,7 +433,7 @@ in
           ${pkgs.acl}/bin/setfacl -R -d -m ${fileDropKidsAcl} "${fileDropDir}" 2>/dev/null || true
 
           ${pkgs.coreutils}/bin/mkdir -p /var/lib/syncthing
-          ${pkgs.coreutils}/bin/touch /var/lib/syncthing/.acl-strip-v1
+          ${pkgs.coreutils}/bin/touch /var/lib/syncthing/.acl-strip-v2
           ${pkgs.coreutils}/bin/printf '%s\n' "$ACL_STAMP" > /var/lib/syncthing/.acl-stamp
         fi
       fi
