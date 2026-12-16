@@ -26,7 +26,7 @@
 }:
 
 let
-  version = "0.2.2-rc.5";
+  version = "0.3.0-rc.2";
 
   # Replaces node-addon-require-builtin at require time. The real addon's
   # `requireBuiltin` is only ever used to obtain internal loaders
@@ -59,16 +59,15 @@ buildNpmPackage {
 
   src = fetchurl {
     url = "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-${version}.tgz";
-    hash = "sha256-Z9paPEWPRs0njg7satDjpE6Z/RMIfG8RobNiJokApSw==";
+    hash = "sha256-6nYyzlDeVy1Vq9JMo0coegTRHIswJRQKPmUoHtK89Dk=";
   };
 
   postPatch = ''
     cp ${./package-lock.json} package-lock.json
   '';
 
-  npmDepsHash = "sha256-UaOUviXC1B/m3Jg9YpEjgV23aGvSkG04LIm5d4keg9I=";
+  npmDepsHash = "sha256-LEwxmUd5NxJ5jYZBQULbk+aCucpSmwA8IZZWH0Dpl1k=";
   makeCacheWritable = true;
-  npmFlags = [ "--legacy-peer-deps" ];
 
   dontNpmBuild = true;
 

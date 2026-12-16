@@ -402,7 +402,7 @@ in
   # Nix manages only service lifecycle: start/stop, GPU handoff, deployment layout.
   strata = lib.mkIf (isP16 || isNike) {
     enable = true;
-    # Shape engines: all Qwen4 geometry headers, plus the two custom shapes.
+    # Shape engines: all Qwen4 geometry headers, plus the three custom shapes.
     # No manual engine switching needed — `strata launch` picks the right
     # component based on the model's feed family.
     #
@@ -415,6 +415,7 @@ in
     # Custom shapes (separate CMake builds):
     #   hy4      Hy4-Flash — Tencent Hy4 shape engine (strata-hy4)
     #   inkling2 Inkling-2-Mini — Project Maya engine (strata-inkling)
+    #   ling32   Ling-3.2-Air — inclusionAI Ling engine (strata-ling32)
     shapeEngines = [
       "q4_lite"
       "q4_mid"
@@ -423,6 +424,7 @@ in
     ];
     buildHy4 = true;
     buildInkling = true;
+    buildLing32 = true;
     # Reachable beyond loopback (the other inference host, the LAN, the
     # tailnet); the host firewall scopes it to private ranges (see
     # hosts/<host>/<host>.nix). The server's Host-header check still guards
@@ -972,7 +974,7 @@ in
             0;
         gpus_asked = true;
         vision = {
-          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.80-linux-x86_64-cuda/strata-vision";
+          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.81-linux-x86_64-cuda/strata-vision";
           mmproj = "${strataData}/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
           model = strataModelFile;
           gpu = false;

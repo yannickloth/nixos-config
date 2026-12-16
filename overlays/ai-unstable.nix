@@ -9,10 +9,11 @@
 # channel lag unstable by weeks-to-months. These move fast because of built-in
 # AI features, so they are pulled from nixos-unstable; netbeans is here for the
 # same version-lead reason (an IDE, no AI angle). pi-coding-agent, hermes-agent,
-# magpie and deepseek-harness are not taken from nixpkgs at all: unstable itself
-# trails their upstream releases (pi-coding-agent was 1.7.0 there while
-# upstream shipped 1.8.0), so they are packaged in-tree (packages/pi,
-# packages/hermes-agent, packages/magpie, packages/deepseek-harness).
+# magpie, deepseek-harness, freehand, dial and rea are packaged in-tree
+# (packages/pi, packages/hermes-agent, packages/magpie,
+# packages/deepseek-harness, packages/freehand, packages/dial, packages/rea);
+# pi's prebuilt bundle also avoids the source build and stays at 1.10.0 now
+# that unstable carries the same release (2026-12-13 pin).
 { unstablePkgs
 , hermesAgent
 , browseros
@@ -23,16 +24,16 @@ _final: _prev: {
   # opencode v2 (2.0.29+, https://opencode.ai/v2): upstream publishes the CLI
   # as prebuilt per-platform npm tarballs under the new @opencode scope, so v2
   # is packaged in-tree (packages/opencode2) from the registry. nixpkgs-
-  # unstable also builds the 2.x line from the monorepo source (2.4.1 at the
-  # 2026-12-01 pin), but the in-tree pin is newer (2.4.5) and wraps one
+  # unstable also builds the 2.x line from the monorepo source (2.5.0 at the
+  # 2026-12-13 pin), but the in-tree pin is newer (2.5.1) and wraps one
   # self-contained Bun binary instead of building the monorepo: keep it while
   # it leads, and swap back to `unstablePkgs.opencode` (deleting
   # packages/opencode2) once nixpkgs catches up to the current release.
   # Upstream's desktop/GUI build is the same v2 release train, shipped only
   # as per-platform installers. nixpkgs-unstable also builds opencode-desktop
-  # from the monorepo source (2.4.1 at the 2026-12-01 pin; it inherits
+  # from the monorepo source (2.5.0 at the 2026-12-13 pin; it inherits
   # src/version/node_modules from its opencode), so the in-tree AppImage
-  # wrap (2.4.5, packages/opencode-desktop) is kept only while its pin
+  # wrap (2.5.1, packages/opencode-desktop) is kept only while its pin
   # leads — swap back to `unstablePkgs.opencode-desktop` (deleting
   # packages/opencode-desktop) once nixpkgs catches up.
   # History: v1.18.30/31 crashed on every prompt with a custom provider
@@ -51,13 +52,15 @@ _final: _prev: {
   # CLI pin above.
   opencode-desktop = unstablePkgs.callPackage ../packages/opencode-desktop { };
   # pi-coding-agent (pi.dev): packaged in-tree from upstream's per-platform
-  # release bundle (packages/pi). nixpkgs has it, but builds the monorepo from
-  # source and so trails upstream by a release (1.7.0 at the 2026-12-01 pin vs
-  # 1.8.0 upstream) — and pi's releases are what add harness capability: MCP
-  # support landed as a built-in extension only in 0.99.0 (pi CHANGELOG), which
-  # is why the stale npm-global 0.84.2 build on this host could not see the
-  # BrowserOS neo server at all. Swap back to `unstablePkgs.pi-coding-agent`
-  # (deleting packages/pi) only if nixpkgs starts tracking the current release.
+  # release bundle (packages/pi) at 1.10.0. nixpkgs now carries 1.10.0 too
+  # (2026-12-13 pin; it was 1.7.0 at the 2026-12-01 pin while upstream was on
+  # 1.8.0) but builds the monorepo from source; the prebuilt bundle avoids
+  # that build and keeps the single-binary wrapper. pi's releases are what add
+  # harness capability: MCP support landed as a built-in extension only in
+  # 0.99.0 (pi CHANGELOG), which is why the stale npm-global 0.84.2 build on
+  # this host could not see the BrowserOS neo server at all. Swap to
+  # `unstablePkgs.pi-coding-agent` (deleting packages/pi) when the source
+  # build is preferred.
   pi-coding-agent = unstablePkgs.callPackage ../packages/pi { };
   # herdr (herdr.dev, herdrdev/herdr): Rust terminal multiplexer / runtime that
   # keeps several coding agents (opencode, claude, codex, ...) in the tabs and
@@ -78,8 +81,8 @@ _final: _prev: {
   deepseek-harness = unstablePkgs.callPackage ../packages/deepseek-harness { };
   # Freehand (microsoft/FreeHand): agent harness that leaves the decisions to
   # the model; published on PyPI as `freehand-ai`, the CLI command and import
-  # are `freehand`. Built in-tree from the sdist (standard Python, no native
-  # deps beyond prompt_toolkit/rich/anthropic).
+  # are `freehand`. Built in-tree from the sdist (standard Python deps:
+  # prompt_toolkit/rich/anthropic plus google-auth/requests for Vertex).
   freehand = unstablePkgs.callPackage ../packages/freehand { };
   # Dial (KiidxAtlas/dial, https://dial.rootatlas.dev): local-first, sandboxed
   # terminal coding agent harness. Not in nixpkgs at all, and upstream ships a
@@ -104,7 +107,7 @@ _final: _prev: {
   # OpenSpec (openspec.dev, Fission-AI/OpenSpec): spec-driven workflow CLI that
   # generates the openspec-* skills and opsx-* commands an agent invokes. It is
   # in nixpkgs, but the stable channel (nixos-26.05) still carries 1.4.1 while
-  # upstream releases quickly (2.2.0 in unstable at the 2026-12-01 pin), so it
+  # upstream releases quickly (2.3.0 in unstable at the 2026-12-13 pin), so it
   # follows the rest of the AI tooling from unstable. Installed by
   # users/opencode.nix next to the ocr CLI; the per-project skills and commands
   # come from `openspec init --tools opencode`.
@@ -117,14 +120,14 @@ _final: _prev: {
   # the user's real logins. Packaged in-tree from the upstream AppImage.
   inherit browseros;
   # JetBrains Toolbox: since nixpkgs 1d27ee7ba186 (the "update download
-  # URLs to non-CDN links" fix) and the 2026-12-01 nixos-unstable
-  # (3.9.1.89198) the in-tree override with the re-pointed source and rebuilt
+  # URLs to non-CDN links" fix) and the 2026-12-13 nixos-unstable
+  # (3.10.0.90010) the in-tree override with the re-pointed source and rebuilt
   # FHS env is no longer needed — the override existed only to bump past the
   # stale tarball host and the stale version. Upstream's package.nix itself
   # runs the binary with --update-failed and carries the same src tarball.
   inherit (unstablePkgs) jetbrains-toolbox;
   # NetBeans (apache/netbeans): the IDE stable lags (30 at the 26.05 pin)
-  # while unstable carries the current release (32 at the 2026-12-01 pin)
+  # while unstable carries the current release (32 at the 2026-12-13 pin)
   # — the same version-lead reason jetbrains-toolbox is here. Installed
   # for nicky only (users/nicky/nicky-hm.nix); presence in this overlay
   # installs nothing by itself.

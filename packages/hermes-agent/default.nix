@@ -23,6 +23,8 @@
   stdenv,
   makeWrapper,
   callPackage,
+  runCommand,
+  writeText,
   python314,
   fetchurl,
   git,
@@ -35,7 +37,9 @@
 }:
 
 let
-  # Pin: v0.23.6 (2026-12-02).
+  version = "1.0.4";
+
+  # Pin: v1.0.4 (2026-12-14), commit 3158e0779add.
   # Uses fetchurl + mkDerivation to unpack (not fetchFromGitHub) because the
   # pinned hash matches the raw GitHub tarball; fetchFromGitHub normalizes the
   # archive (strips .git, resets timestamps) which changes the content and
@@ -44,8 +48,8 @@ let
   src = stdenv.mkDerivation {
     name = "hermes-agent-source";
     src = fetchurl {
-      url = "https://github.com/NousResearch/hermes-agent/archive/da946250c0b2007b2a0b04efe51815849fa63ed3.tar.gz";
-      hash = "sha256-b6IvEkbGtgFwlvHoS8C0fd6cDS/qyqtaVOUKL8qOuKw==";
+      url = "https://github.com/NousResearch/hermes-agent/archive/3158e0779add50282a6fa69e16e4eb2a26a9a623.tar.gz";
+      hash = "sha256-dKVylStk9m3acB0crz4XHtwiTdUldBWLZmVCd0e8wnQ=";
       # GitHub rate-limits the unauthenticated sandbox download (HTTP 429) on
       # CI runners. See lib.fetchRetryOpts.
       curlOpts = (import ../../lib).fetchRetryOpts;
@@ -83,10 +87,16 @@ let
     # from build-system.requires, so uv2nix's build environment lacks it. Provide
     # it explicitly for the affected packages.
     pilk = prev.pilk.overrideAttrs (old: {
-      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ (final.resolveBuildSystem { setuptools = [ ]; });
+      nativeBuildInputs =
+        (old.nativeBuildInputs or [ ]) ++ (final.resolveBuildSystem { setuptools = [ ]; });
     });
     python-olm = prev.python-olm.overrideAttrs (old: {
-      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ (final.resolveBuildSystem { setuptools = [ ]; });
+      nativeBuildInputs =
+        (old.nativeBuildInputs or [ ])
+        ++ (final.resolveBuildSystem {
+          setuptools = [ ];
+          cffi = [ ];
+        });
     });
   };
 
@@ -95,50 +105,148 @@ let
   # uv2nix asserts the build environment satisfies one of them — so the base
   # interpreter must be 3.14. (The old 3.11 pin existed only for tflite-runtime's
   # cp311-only wheels; upstream dropped tflite-runtime from the lock.)
-  pythonSet =
-    (callPackage pyproject-nix.build.packages { python = python314; }).overrideScope (
-      lib.composeManyExtensions [
-        pyproject-build-systems.overlays.wheel
-        pyprojectOverlay
-        pyprojectOverrides
-      ]
-    );
+  pythonSet = (callPackage pyproject-nix.build.packages { python = python314; }).overrideScope (
+    lib.composeManyExtensions [
+      pyproject-build-systems.overlays.wheel
+      pyprojectOverlay
+      pyprojectOverrides
+    ]
+  );
 
   # NOTE (verified 2026-10-21): uv2nix's `workspace.deps.all.<pkg>` is the list
   # of *extra/group names* declared in the package's pyproject — uv2nix
-  # (uv2nix source, lib/workspace.nix lines 273-277 - that file is in the uv2nix
-  # input, not in this repo) maps `attrNames optional-dependencies ++
+  # (uv2nix source, lib/workspace.nix lines 273-277 - that file is in the
+  # uv2nix input, not in this repo) maps `attrNames optional-dependencies ++
   # attrNames dev-dependencies` — not a list of expanded package names. So
   # subtracting the extra names below really does disable those extras:
-  # upstream pyproject.toml declares kittentts/dingtalk/feishu as
+  # upstream pyproject.toml declares feishu/kittentts as
   # [project.optional-dependencies] keys.
   depsSelection = workspace.deps.all // {
-    hermes-agent = lib.subtractLists [ "dingtalk" "feishu" "kittentts" ] workspace.deps.all.hermes-agent;
+    hermes-agent = lib.subtractLists [
+      "dingtalk"
+      "feishu"
+      "kittentts"
+    ] workspace.deps.all.hermes-agent;
   };
 
   virtualenv = pythonSet.mkVirtualEnv "hermes-agent-env" depsSelection;
+
+  # Hermes 1.0 resolves its bundled resources through package-manager wrapper
+  # environment variables (HERMES_BUNDLED_SKILLS, HERMES_OPTIONAL_SKILLS,
+  # HERMES_BUNDLED_PLUGINS, HERMES_BUNDLED_LOCALES): the wheel does not carry
+  # them onto the store. Keep the four source directories in their own store
+  # paths and expose them the same way upstream's Nix package does.
+  bundledSkills = lib.cleanSourceWith {
+    src = src + "/skills";
+    filter = path: _type: !(lib.hasInfix "/index-cache/" path) && !(lib.hasInfix "/__pycache__/" path);
+  };
+  bundledOptionalSkills = lib.cleanSourceWith {
+    src = src + "/optional-skills";
+    filter = path: _type: !(lib.hasInfix "/index-cache/" path) && !(lib.hasInfix "/__pycache__/" path);
+  };
+  bundledPlugins = lib.cleanSourceWith {
+    src = src + "/plugins";
+    filter = path: _type: !(lib.hasInfix "/__pycache__/" path);
+  };
+  bundledLocales = lib.cleanSource (src + "/locales");
+
+  # The new upstream assembler validates a pm-runtime descriptor even in the
+  # referenced placement we use. It only needs the prepared interpreter/site
+  # paths; the application's dependencies stay in the uv2nix venv.
+  pmRuntime = runCommand "hermes-pm-runtime" { } ''
+    mkdir -p $out
+    ln -s ${virtualenv}/bin/python3 $out/python
+    ln -s ${virtualenv}/${python314.sitePackages} $out/site-packages
+    printf '%s\n' '{"python":"python","sitePackages":"site-packages"}' > $out/pm-runtime.json
+  '';
+
+  installStamp = writeText "hermes-install-stamp.json" (
+    builtins.toJSON {
+      schemaVersion = 2;
+      commit = "3158e0779add50282a6fa69e16e4eb2a26a9a623";
+      commitDate = null;
+      branch = null;
+      dirty = false;
+      builtAt = null;
+      baseVersion = version;
+      displayVersion = version;
+      distance = 0;
+      source = "nix";
+      distribution = "nix";
+      pmRuntime = toString pmRuntime;
+      pythonPath = [ "${virtualenv}/${python314.sitePackages}" ];
+      updateMechanism = "external";
+      payload = "bootstrap";
+      tag = null;
+    }
+  );
+
+  # Upstream's 1.0 assembler (scripts/build/agent.py) builds the command
+  # wrappers, resource symlinks and environment map from one descriptor.
+  agentInputs = writeText "hermes-agent-inputs.json" (
+    builtins.toJSON {
+      project = "${src}/pyproject.toml";
+      code = "${virtualenv}/${python314.sitePackages}";
+      repo = "share/hermes-agent";
+      placement = "references";
+      target = "linux-x64";
+      python = "${virtualenv}/bin/python3";
+      site_packages = "${virtualenv}/${python314.sitePackages}";
+      environment = toString virtualenv;
+      pm_runtime = toString pmRuntime;
+      command_dir = "${virtualenv}/bin";
+      resources = {
+        skills = toString bundledSkills;
+        optional-skills = toString bundledOptionalSkills;
+        plugins = toString bundledPlugins;
+        locales = toString bundledLocales;
+      };
+      stamp = toString installStamp;
+    }
+  );
 in
 stdenv.mkDerivation {
   pname = "hermes-agent";
-  version = "0.23.6";
+  inherit version;
 
   dontUnpack = true;
   dontBuild = true;
-  nativeBuildInputs = [ makeWrapper ];
+  nativeBuildInputs = [
+    makeWrapper
+    python314
+  ];
 
   installPhase = ''
     runHook preInstall
-    mkdir -p $out/bin
-    for f in hermes hermes-agent hermes-acp; do
-      makeWrapper ${virtualenv}/bin/$f $out/bin/$f \
-        --prefix PATH : ${
+
+    PYTHONPATH=${src} ${python314}/bin/python3 -m scripts.build.agent \
+      --inputs ${agentInputs} --out "$out"
+
+    makeAgentWrapper() {
+      local source="$1" destination="$2"
+      shift 2
+      makeWrapper "$source" "$out/$destination" "$@" \
+        --suffix PATH : ${
           lib.makeBinPath [
             git
             ripgrep
             ffmpeg
           ]
-        }
-    done
+        } \
+        --set-default HERMES_BIN "$out/bin/hermes"
+    }
+    ${python314}/bin/python3 - "$out/command-map.json" > "$TMPDIR/agent-wrappers.sh" <<'PY'
+    import json, shlex, sys
+
+    with open(sys.argv[1]) as handle:
+        description = json.load(handle)
+    env = [arg for key, value in sorted(description["env"].items())
+           for arg in ("--set", key, value)]
+    for command in description["commands"].values():
+        print(shlex.join(["makeAgentWrapper", command["source"], command["destination"], *env]))
+    PY
+    source "$TMPDIR/agent-wrappers.sh"
+
     runHook postInstall
   '';
 

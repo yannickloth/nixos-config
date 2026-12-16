@@ -7,7 +7,7 @@
 # `strata-server`, and the desktop AppImage.
 #
 # The engine is installed as an upstream engine component (~/.local/share/strata/
-# components/engine/0.1.80-linux-x86_64-cuda/) with a per-file SHA-256 manifest,
+# components/engine/0.1.81-linux-x86_64-cuda/) with a per-file SHA-256 manifest,
 # built in the Nix store by engine.nix. The component folder holds a small
 # `strata` wrapper, the picture reader and BUILD.json; the engine binary itself
 # stays in the store. The Terminal tree (setup.py, strata.py, serve/,
@@ -56,9 +56,9 @@ in
     #   q4_big     large Qwen4 (~18 GB VRAM) — fits 24 GB+ GPUs
     #   q4_deep    deep Qwen4 (~28 GB VRAM) — fits 30 GB+ GPUs
     #
-    # Hy4-Flash and Inkling-2-Mini are "custom shapes" — they use separate
-    # CMake builds (not geometry headers). Set `buildHy4` and `buildInkling`
-    # to true to include them.
+    # Hy4-Flash, Inkling-2-Mini and Ling-3.2-Air are "custom shapes" — they
+    # use separate CMake builds (not geometry headers). Set `buildHy4`,
+    # `buildInkling` and `buildLing32` to true to include them.
     #
     # The actual model weights (the .strata or GGUF packs) are downloaded at
     # runtime by `strata launch` and live in the runtime directory — they are
@@ -100,18 +100,30 @@ in
       '';
     };
 
+    buildLing32 = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Build the Ling-3.2-Air shape engine (component: strata-ling32). The
+        Ling-3.2-Air engine is built from `engine/src/ling32/` with its own
+        CMake build. It is not a Qwen4 geometry header. When enabled, the
+        engine is installed into `components/shapes/ling32/engine/`
+        alongside the Qwen4 shapes.
+      '';
+    };
+
     package = mkOption {
       type = types.package;
       default = pkgs.callPackage ./default.nix {
         # Build-time choices and the service's start behaviour. Every engine
         # knob (context window, KV format, rope, pcie fraction, ...) is a
         # `strata launch` answer in the run config, decided at runtime.
-        inherit (cfg) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling;
+        inherit (cfg) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling buildLing32;
         # CachyOS needs the /usr/lib/libcuda shim; NixOS uses the driver runpath
         # (set by the standalone CachyOS flake / left false on NixOS).
         inherit (config.commonHm) isCachyOS;
       };
-      defaultText = literalExpression "pkgs.callPackage ./default.nix { inherit (config.strata) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling; inherit (config.commonHm) isCachyOS; }";
+      defaultText = literalExpression "pkgs.callPackage ./default.nix { inherit (config.strata) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling buildLing32; inherit (config.commonHm) isCachyOS; }";
       description = "The Strata package providing the engine and the setup/start wrappers.";
     };
 

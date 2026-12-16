@@ -1,4 +1,4 @@
-# Strata 0.2.31 — NixOS packaging.
+# Strata 0.2.32 — NixOS packaging.
 #
 # Upstream 0.2.16 restructured the repo (Terminal → terminal/, Engine → engine/),
 # and 0.2.16+ ships the engine as a versioned "component" with a per-file
@@ -16,15 +16,15 @@
 # lives in the runtime directory, untouched by Nix.
 #
 # Since Strata 0.2.0 the tree holds three separately versioned products: the
-# engine (0.1.80), the Terminal (0.2.31, `strata.py` + `strata_cli`), and the
-# desktop app (0.2.31). The engine is versioned apart from the app. The desktop
+# engine (0.1.81), the Terminal (0.2.32, `strata.py` + `strata_cli`), and the
+# desktop app (0.2.32). The engine is versioned apart from the app. The desktop
 # AppImage is packaged separately (desktop.nix) and version-locked to the
 # Terminal in the flake declaration (home.nix).
 #
-# 0.2.31 version split. Upstream labels the app and the Terminal 0.2.31, and
-# Control 0.1.80. The engine source in this tag declares 0.1.80
-# (engine/CMakeLists.txt), so this package labels its built engine 0.1.80.
-# The release's prebuilt Qwen4 shape packages on the feed are 0.1.79.
+# 0.2.32 version split. Upstream labels the app and the Terminal 0.2.32, and
+# Control 0.1.81. The engine source in this tag declares 0.1.81
+# (engine/CMakeLists.txt), so this package labels its built engine 0.1.81.
+# The release's prebuilt Qwen4 shape packages on the feed are 0.1.81.
 #
 # Pictures (the strata-vision encoder) are a build-time choice only:
 # `visionEncoder` says whether the package BUILDS and ships the encoder. Whether
@@ -63,7 +63,7 @@
 #   engine is a SEPARATE component (components/shapes/<shape>/engine/...,
 #   strata-hy4 0.1.67) which this package does not build; the Terminal and the
 #   app fetch it from the signed feed when a Hy4-Flash pack is chosen. The
-#   Qwen 125B keeps the Strata engine built here (0.1.80). Nothing else
+#   Qwen 125B keeps the Strata engine built here (0.1.81). Nothing else
 #   changes for this package: same run-config keys, same --expert-cache rule,
 #   same component manifest schema.
 # - Component model: the engine is an installed component (~/.local/share/strata/
@@ -93,20 +93,21 @@
 , shapeEngines ? [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ]  # all Qwen4 geometry headers
 , buildHy4 ? true       # build Hy4-Flash engine (custom shape)
 , buildInkling ? true   # build Inkling-2-Mini engine (custom shape)
+, buildLing32 ? true    # build Ling-3.2-Air engine (custom shape)
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.31"; # App and Terminal 0.2.31; engine 0.1.80
-    hash = "sha256-9XWH0Hj7WRucXzm3M3JuyCMvqMCgtbUNTCkvkLPzrWY=";
+    rev = "v0.2.32"; # App and Terminal 0.2.32; engine 0.1.81
+    hash = "sha256-UC1wlL4bhNqP+ejyAvgGS0IIQVqG2tIrzcinKlk3OLM=";
   }
 ,
 }:
 
 let
-  version = "0.2.31";
-  engineVersion = "0.1.80";
+  version = "0.2.32";
+  engineVersion = "0.1.81";
   # The component folder name upstream's package_engine.py builds:
-  #   f"{version}-{platform}-{backend}"  (0.1.80-linux-x86_64-cuda)
+  #   f"{version}-{platform}-{backend}"  (0.1.81-linux-x86_64-cuda)
   componentDirName = "${engineVersion}-linux-x86_64-cuda";
 
   # The engine build's own id (read_manifest requires a non-empty one).
@@ -149,15 +150,19 @@ let
     }
   ) (lib.lists.length shapeEngines);
 
-  # Custom shape engines: Hy4-Flash and Inkling-2-Mini use separate CMake
-  # trees (engine/src/hy4flash/run/, engine/src/inkling2/) with their own
-  # entrypoint names (strata-hy4, strata-inkling). They are not geometry
-  # headers — they are self-contained CMake builds with vendored ZSTD.
+  # Custom shape engines: Hy4-Flash, Inkling-2-Mini and Ling-3.2-Air use
+  # separate CMake trees (engine/src/hy4flash/run/, engine/src/inkling2/,
+  # engine/src/ling32/) with their own entrypoint names (strata-hy4,
+  # strata-inkling, strata-ling32). They are not geometry headers — they are
+  # self-contained CMake builds with vendored ZSTD.
   customShapeComponents =
     lib.optionals buildHy4 [ (callPackage ./hy4_engine.nix {
       inherit strataSrc engineVersion cudaArch isCachyOS;
     }) ]
     ++ lib.optionals buildInkling [ (callPackage ./inkling_engine.nix {
+      inherit strataSrc engineVersion cudaArch isCachyOS;
+    }) ]
+    ++ lib.optionals buildLing32 [ (callPackage ./ling32_engine.nix {
       inherit strataSrc engineVersion cudaArch isCachyOS;
     }) ];
 
@@ -205,7 +210,7 @@ let
   # below must match what tools/packaging/package_engine.py produces:
   #
   #   {"schema_version": 2, "id": "strata-engine", "name": "strata-engine",
-  #    "version": "0.1.80", "platform": "linux-x86_64", "backend": "cuda",
+  #    "version": "0.1.81", "platform": "linux-x86_64", "backend": "cuda",
   #    "archs": ["sm_86", "compute_86"], "min_driver": {"nvidia": "575.51"},
   #    "build_id": "...", "entrypoint": "strata",
   #    "files": [{"path": ..., "sha256": ..., "bytes": ...}, ...],

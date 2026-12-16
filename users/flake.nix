@@ -13,9 +13,9 @@
 # flake.nix). The adults (nicky, aeiuno) additionally get opencode,
 # opencode-desktop, herdr, jetbrains-toolbox, netbeans (installed for nicky
 # only) and vscode overlaid from unstable nixpkgs because those move fast
-# (built-in AI features), plus pi-coding-agent, hermes-agent, magpie and
-# deepseek-harness, which are packaged in-tree (packages/pi, ...) because not
-# even unstable tracks their current release. See ../overlays/ai-unstable.nix.
+# (built-in AI features), plus pi-coding-agent, hermes-agent, magpie,
+# deepseek-harness, freehand, dial and rea, which are packaged in-tree
+# (packages/pi, ...). See ../overlays/ai-unstable.nix.
 {
   description = "Standalone home-manager configs for the users on CachyOS (laptop-p16)";
 
@@ -28,7 +28,7 @@
     };
     agenix.url = "github:ryantm/agenix";
     # Strata (github.com/Niko1221/Strata) is not a flake input: packages/strata
-    # fetches it directly with fetchFromGitHub, pinned to v0.2.31 (engine 0.1.80).
+    # fetches it directly with fetchFromGitHub, pinned to v0.2.32 (engine 0.1.81).
     # Same hermes-agent packaging inputs as the root flake (see
     # packages/hermes-agent).
     pyproject-nix.url = "github:nix-community/pyproject.nix";

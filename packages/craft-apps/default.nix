@@ -305,15 +305,15 @@ in
 {
   photocraft = mkCraftApp {
     pname = "photocraft";
-    version = "0.24.2";
-    hash = "sha256-7E3Q1Rq76Jkhzupa935tFPF5nsusCB3zDQ60NnChJ2s=";
+    version = "0.24.6";
+    hash = "sha256-tP4llN8UgaPCQ0js+qsmEehZT3Vzc7cJdfWAJjWieFk=";
     description = "Image editor: layers, masks, adjustment layers, type, vectors and real PSD files (clean-room Photoshop reimplementation)";
   };
 
   vectorcraft = mkCraftApp {
     pname = "vectorcraft";
-    version = "0.25.2";
-    hash = "sha256-QdYHl5vb4BL4zWAeojdiEjAmpNsO1EcarugtEUYzEDc=";
+    version = "0.25.3";
+    hash = "sha256-58MxsmYnN5KEMUS7vaWJrZXNvLecIQ/zPV4Q/zU5lfE=";
     description = "Vector illustration: SVG and PDF drawing (clean-room Illustrator reimplementation)";
   };
 
@@ -326,8 +326,8 @@ in
 
   lightcraft = mkCraftApp {
     pname = "lightcraft";
-    version = "0.22.0";
-    hash = "sha256-EDsxeAR752jSn4hhYwhgSjR0wwVXW9QvkiEDk58VJGw=";
+    version = "0.23.0";
+    hash = "sha256-Io4UjZj478Of92K1Jm1ErqZaMCd4AY+HG2F8XOAX8Ws=";
     description = "Photo library and raw developer (clean-room Lightroom reimplementation)";
   };
 
@@ -368,22 +368,22 @@ in
 
   texturecraft = mkCraftApp {
     pname = "texturecraft";
-    version = "0.7.0";
-    hash = "sha256-5AB+HTFRNrBBPGKhLql4Jdslz08ZK4b5fCl376Ghfzs=";
+    version = "0.7.3";
+    hash = "sha256-9g4K/theipqOrF2PiA8eB2LATqNnM8wr1l/yvqweLU4=";
     description = "3D texture painting: paint PBR materials onto models in layers, bake mesh maps and export for any engine";
   };
 
   materialcraft = mkCraftApp {
     pname = "materialcraft";
-    version = "0.4.1";
-    hash = "sha256-QxFfjT4v7o+fKbwHsDyYTC6PbQTg4ZWUOdc+xc32gw4=";
+    version = "0.5.0";
+    hash = "sha256-96Ptx0n7ZQ4FBNclYBnZ9U+59ia0IPKclLj4Il/wPzk=";
     description = "Node-based procedural materials: tileable PBR maps from noises, patterns and filters with live 2D/3D preview";
   };
 
   wordcraft = mkCraftApp {
     pname = "wordcraft";
-    version = "0.20.2";
-    hash = "sha256-kAUsM7GL7fu7HHZ7GiqWIb4hCu+hOATyyliVkbZZM5o=";
+    version = "0.21.0";
+    hash = "sha256-wlKKkqGO7Te9GUOTI8+G+2fQUIi1ye+SWlEFwum13ec=";
     description = "Word processing (clean-room Microsoft Word reimplementation)";
   };
 
@@ -417,8 +417,8 @@ in
 
   craft-anything = mkCraftApp {
     pname = "craft-anything";
-    version = "0.6.1";
-    hash = "sha256-g+wHMMkRfzmRIrMVxj7Uw6jTGsVb3ddMuLM80vdu9wQ=";
+    version = "0.7.0";
+    hash = "sha256-hB6ZZxZt+DQT8DZCw2dxb9Pw8BddWz3IYX1eeVArnfU=";
     description = "Software exploration and creation: study websites, apps, games and files, then build your own version with a coding agent";
   };
 }

@@ -243,8 +243,8 @@ in
         # downloaded and installed whatever GitHub served at switch time.
         UNSLOTH_DESKTOP_APPIMAGE=${
           pkgs.fetchurl {
-            url = "https://github.com/unslothai/unsloth/releases/download/v0.1.929-beta/Unsloth-Desktop-Linux.AppImage";
-            sha256 = "dtTeghB6ARrgWgTetiN17J/cA7mno57giHJw5GbJ/Bk==";
+            url = "https://github.com/unslothai/unsloth/releases/download/v0.1.935-beta/Unsloth-Desktop-Linux.AppImage";
+            sha256 = "jRTQQp8xKlEYSA4AgBG1oWl2DEQo9KsZ0lI9vEm1RAE=";
           }
         }
         $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -Dm0755 "$UNSLOTH_DESKTOP_APPIMAGE" "$app"

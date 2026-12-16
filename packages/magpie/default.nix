@@ -20,22 +20,22 @@
 
 buildGoModule rec {
   pname = "magpie";
-  version = "0.1.5899";
+  version = "0.1.6631";
 
   src = fetchFromGitHub {
     owner = "yetone";
     repo = "magpie";
-    rev = "2ad1ab2f1e095209945dba4bfb43ac0566916a98"; # v0.1.5899
+    rev = "baf6f86d6fd034b033d1076f09a5b2130369e168"; # v0.1.6631
     # fetchzip recursive hash of the unpacked source tree (fetchFromGitHub's
     # default for public repos); not the hash of the .tar.gz bytes.
-    hash = "sha256-m1HlNFB6zEtMKoEESXdvuUpnayb6nvrWDICrP+aA47k=";
+    hash = "sha256-PdVdONrM/Jl2ixcLkaePsamEFCXlwudgBfh0JBtQ72M=";
   };
 
   # SRI hash of the vendored dependencies (the recursive output of `go mod
   # vendor`, computed by buildGoModule) - not the hash of go.sum. Unchanged
-  # across 0.1.5736..0.1.5899 (verified 2026-12-07: the go-modules FOD
-  # mismatch reported the same hash for each bump).
-  vendorHash = "sha256-RFTnIdshJAUbLBIgrjD2f6JPpz7V9MGLyNFlXnLH8D0=";
+  # across 0.1.5736..0.1.5899 (verified 2026-12-07); changed at 0.1.6631
+  # (verified 2026-12-16 via the go-modules FOD mismatch).
+  vendorHash = "sha256-abIR7/UhljflfPlRyKOJRUlT2VRpG/ytAW1ADlv4GSU=";
 
   # Terminal-only build: no cgo, no WebKit/GTK. Cross-compiles cleanly and
   # avoids the broken WebKit rendering path on NVIDIA/Plasma/Wayland.

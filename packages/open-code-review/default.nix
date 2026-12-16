@@ -24,20 +24,20 @@
 
 buildGoModule rec {
   pname = "open-code-review";
-  version = "1.14.9";
+  version = "1.14.14";
 
   src = fetchFromGitHub {
     owner = "alibaba";
     repo = "open-code-review";
     rev = "v${version}";
-    hash = "sha256-HGtOb2CQbKgl1GKKt1SI42ErIHc95+oWL5HqSf683e8=";
+    hash = "sha256-dvriKS4lxNm0YcewruWsHWxzsYMMMYXmz4VK8ZIv7kA=";
   };
 
-  vendorHash = "sha256:0zi4g74r5k15wy50sszn3wjx0658yvz95dc9vvk5k755p5wpmmx4";
+  vendorHash = "sha256-u5X+xLh4TGZgn2ZgyMqXZcdquNPxvV7+zpU+RseyR/w=";
 
-  # The pinned nixpkgs-unstable carries Go 1.26.10, which satisfies upstream's
-  # `go 1.26.9` directive, so go.mod is used as shipped (the 1.26.9 -> 1.26.8
-  # relax needed by the 1.13.2-era pin is gone).
+  # The pinned nixpkgs-unstable carries Go 1.27.4 (2026-12-13 pin), which
+  # satisfies upstream's `go 1.26.10` directive, so go.mod is used as shipped
+  # (the 1.26.9 -> 1.26.8 relax needed by the 1.13.2-era pin is gone).
   # Upstream embeds its extension allowlist (internal/config/allowlist/
   # supported_file_types.json) and its path-to-rule map into the binary with
   # //go:embed, so markdown cannot be enabled at run time — `ocr review
