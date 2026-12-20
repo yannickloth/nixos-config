@@ -119,6 +119,17 @@ in
     expected = [ "A" ];
   };
 
+  # laptop-hera's /data is a 1 TB disk that already carries ~700 GB of synced
+  # data; the music library alone is ~230 GB and filled it once. The pool keeps
+  # hera out of that folder (services/syncthing/pool.nix) — a one-word edit
+  # there would silently start copying the library onto hera again, so pin it.
+  testHeraDoesNotSyncMusic = {
+    expr =
+      (helpers.selectFoldersForHost (import ../services/syncthing/pool.nix).folders "laptop-hera")
+      ? "music";
+    expected = false;
+  };
+
   testReadmeTargets = {
     expr = helpers.readmeTargets { bob = { home = "/var/home/bob"; }; } { bob = /dev/null; };
     expected = [ { user = "bob"; target = "/var/home/bob/README.md"; } ];
