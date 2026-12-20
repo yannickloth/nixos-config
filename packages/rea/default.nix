@@ -23,18 +23,18 @@
 
 buildNpmPackage {
   pname = "rea";
-  version = "6.8.0";
+  version = "7.1.0";
 
   src = fetchurl {
-    url = "https://registry.npmjs.org/rea-agents/-/rea-agents-6.8.0.tgz";
-    hash = "sha256-jVQux2qcs1BYS2CmycCIcG/4EtW7WwlMIMlbbcJWmLs=";
+    url = "https://registry.npmjs.org/rea-agents/-/rea-agents-7.1.0.tgz";
+    hash = "sha256-pd8XwAf9aoUHKjaMm5RPV2mRhZCc3u5pDQuidMvr9Dk=";
   };
 
   postPatch = ''
     cp ${./package-lock.json} package-lock.json
   '';
 
-  npmDepsHash = "sha256-alfU1v1u/70UzS2w39c6xVckSMhO9li+cjJoyexr3Lg=";
+  npmDepsHash = "sha256-FczMGxZPiXaOPQAMPdCeA0R0I369yrwZ9biK6209Xl8=";
 
   dontNpmBuild = true;
 

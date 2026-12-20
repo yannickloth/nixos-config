@@ -79,7 +79,10 @@ in
   # user-nicky: that host runs CachyOS (no system agenix), and the standalone
   # home-manager deployment decrypts the key with nicky's user identity
   # (users/nix-serve.nix, `age.secrets`).
-  "nix-cache-laptop-p16.key.age".publicKeys = [ host-laptop-p16 user-nicky ];
+  "nix-cache-laptop-p16.key.age".publicKeys = [
+    host-laptop-p16
+    user-nicky
+  ];
   "nix-cache-laptop-hera.key.age".publicKeys = [ host-laptop-hera ];
   "nix-cache-laptop-xps.key.age".publicKeys = [ host-laptop-xps ];
   "nix-cache-desktop-leto.key.age".publicKeys = [ host-desktop-leto ];
@@ -89,7 +92,10 @@ in
   # system agenix, no /etc/secrets) can decrypt it via their user keys
   # (~/.ssh/agenix_<user>); see users/{nicky,aeiuno}/*-hm.nix and
   # users/opencode.nix.
-  "opencode-keys.env.age".publicKeys = hosts ++ [ user-nicky user-aeiuno ];
+  "opencode-keys.env.age".publicKeys = hosts ++ [
+    user-nicky
+    user-aeiuno
+  ];
 
   # Per-host Syncthing device identity (cert.pem + key.pem). Encrypted to the
   # OWNING host only: the device key belongs to that host, so no other host or
@@ -123,13 +129,25 @@ in
   # nicky's own key + the host keys (recovery); NOT to the other users' keys.
   "nicky.nix.age".publicKeys = [ user-nicky ] ++ hosts;
 
-  # nicky's PostgreSQL role password. Consumed twice: by the system unit
-  # (services/postgresql.nix, host key) and by nicky's home-manager .pgpass
-  # wiring (user key), so the scope mirrors nicky.nix.age.
+  # NixOS login password hashes (one user=HASH line) copied from
+  # secrets/passwords/*.hash.age for Unsloth Studio. Studio's hashing.py
+  # override verifies these SHA-512 crypt hashes with libcrypt. Read as nicky
+  # on every host (user key needed on CachyOS laptop-p16) and encrypted to the
+  # host keys as well.
+  "unsloth-studio-password-hashes.age".publicKeys = [ user-nicky ] ++ hosts;
+
+  # nicky's PostgreSQL role password. Consumed by the system cluster's password
+  # unit on the hosts that run it (every host where roles.postgres.enable is true;
+  # not desktop-leto), by the user-level cluster's password unit on the CachyOS
+  # LiteLLM host (users/nicky/nicky-hm.nix, userPostgresHere), and by nicky's
+  # home-manager .pgpass wiring on every host - that one is a client file, not a
+  # server. So the scope mirrors nicky.nix.age: nicky's key plus the host keys.
   "pg-nicky-password.age".publicKeys = [ user-nicky ] ++ hosts;
 
   # Dedicated PostgreSQL role password for the LiteLLM proxy's own database
-  # (services/litellm-proxy.nix). Only server-nike consumes it, but keeping the
+  # (services/litellm-proxy.nix). server-nike and laptop-p16 consume it (the
+  # proxy is enabled on both: hosts/laptop-p16/laptop-p16.nix:233), so a re-key
+  # narrowed to one host's key would break the other's proxy DB. Keeping the
   # user key as a recovery recipient matches pg-nicky-password.
   "litellm-db-password.age".publicKeys = [ user-nicky ] ++ hosts;
 

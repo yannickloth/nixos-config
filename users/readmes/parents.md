@@ -25,9 +25,15 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 ## System highlights
 
 - btrfs + LUKS full-disk encryption; each user's Steam games live in their
-  own library and btrfs deduplication keeps one physical copy
-  (`games/steam.nix`, `roles/bees.nix`)
-- Family AI chat (Unsloth Studio, on every host at http://localhost:8888) —
+  own library (per-user libraries are how Steam is meant to be used, so the same
+  game can be installed by two accounts) and btrfs deduplication collapses the
+  duplicates to one physical copy to save space
+  (`games/steam.nix`, `roles/bees.nix`). On desktop-leto the libraries are on
+  the second disk, `/data/steam/<your-name>` (mounted by
+  `hosts/desktop-leto/data-volume.nix`, layout created by the tmpfiles rules in
+  `hosts/desktop-leto/desktop-leto.nix`)
+- Family AI chat (Unsloth Studio at http://localhost:8888, on the laptops and on
+  server-nike — not on desktop-leto) —
   see `packages/unsloth-studio/home.nix` and `/etc/secrets/README.md`
 - Secrets: /etc/secrets (group `secrets`), never in
   git
@@ -38,9 +44,13 @@ parent's home (`nicky`, `aeiuno`) on every family host. Source of truth:
 
 ## Services & where things live
 
-- **AI chat (Unsloth Studio):** http://localhost:8888 — one instance per host
-  runs as nicky's user service, and it survives logout. Everyone on the machine
-  uses that same instance. The shared LLM provider keys live in
+- **AI chat (Unsloth Studio):** http://localhost:8888 — one instance per machine
+  that runs it, as nicky's user service, and it survives logout. Everyone on that
+  machine uses the same instance. It runs on laptop-hera, laptop-xps, laptop-p16 and
+  server-nike; **desktop-leto does not run it** (16 GiB of RAM plus the RTX
+  3050's 6 GB make local inference marginal, and nothing there consumed it).
+  The shared LLM provider
+  keys live in
   `/etc/secrets/opencode-keys.env` (see the README in `/etc/secrets`).
 - **Syncthing:** web UI at http://this-host:8384, synced data lives in `/sync`,
   config in `/var/lib/syncthing` (group `syncthing`). Login is the shared
@@ -110,10 +120,27 @@ per host.
 6. **Back up the device secret** (the private key + cert) into KeePass so a
    wiped disk can be re-seeded without changing the device ID. The device ID
    itself is public and already in `pool.nix`.
-- **Steam:** each account installs its own games in `~/.local/share/Steam`.
-  Proton requires the Wine prefix to be owned by the running user, so a
-  library cannot be shared between accounts; btrfs deduplication (`roles/bees.nix`)
-  keeps the duplicate game data at one physical copy.
+- **Steam:** each account installs its own games. The library location is
+  host-specific: `~/.local/share/Steam` on the hosts that keep Steam in the home
+  folder (laptop-hera, laptop-p16, laptop-xps and server-nike, including
+  server-nike's own `/data`, which is not used for games), and
+  `/data/steam/<your-name>` on desktop-leto, whose second disk is the game
+  volume. Proton requires the Wine prefix to be owned by the running user, so a
+  library cannot be shared between accounts, so each account installs what it
+  plays and duplicate installs are accepted; btrfs deduplication
+  (`roles/bees.nix`) collapses the duplicate game data to one physical copy,
+  which is the space saving that keeps a shared 465 GiB volume feasible - dedup
+  runs offline and only collapses byte-identical extents, so the volume budget is
+  the unique data of the accounts.
+  The config prepares the per-account directories and the dedup; pointing a
+  running Steam at its directory is one click per account, once, because Steam
+  owns its own library list (`~/.config/Steam/libraryfolders.vdf`):
+  **Steam → Settings → Storage → + Add Drive → `/data/steam/<your-name>`**, then
+  install games into it. Lutris is the same shape - choose
+  `/data/lutris/<your-name>` as the install folder per game; its runners and
+  Wine prefixes stay in `~/.local/share/lutris`. Native/DRM-free titles share
+  the root-owned `/data/shared` (read-only for accounts), e.g.
+  `quake3e +set fs_basepath /data/shared/quake3 +set fs_homepath ~/.q3a`.
 - **Parental controls (malcontent):** manages which **flatpak** apps the kids
   may run (allowlist) and their session time limits. The kids' office/creative/
   media/mail apps (LibreOffice, GIMP, Krita, VLC, Geary) are installed as
@@ -129,9 +156,16 @@ per host.
   `/var/lib/AccountsService/users/<kid>` (or delete that file) and rebuild.
 - **Screen-time enforcement:** sven/aaron get a pop-up warning at 30/15/5
   minutes before the daily lock, then the session is **forced to log out** at
-  22:00; malcontent blocks re-login until the next window. Their screens also
+  midnight (24:00 local); malcontent blocks re-login until the next window. Their screens also
   auto-lock after 10 min on AC / 5 min on battery
   (`services/session-limit-reminder.sh`, `services/malcontent.nix`).
+  A refused login outside the window is explained on the login screen:
+  SDDM 0.21 re-emits PAM's failure text only as an information message, which
+  the Breeze theme does not display (it shows only its own "Login Failed"), so
+  the `breeze-kids` greeter theme — a copy of Breeze with one added block —
+  prints "Kids are not allowed to use the computer between midnight and 06:00"
+  next to "Login Failed" when the attempt falls in that window. The window in
+  that text is generated from the same values as the malcontent keyfile.
 - **Grants:** the kids can ask you to allow an app, or to install new software.
   For flatpak apps, grant/revoke through the parental-controls allowlist (no
   rebuild); for native software, edit the config and rebuild with
@@ -172,9 +206,18 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
 
 - **Steam** — each account has its own library (`games/steam.nix`); games are
   installed per user (Proton needs a per-user Wine prefix), and btrfs
-  deduplication (`roles/bees.nix`) keeps the shared data at one physical copy.
-  The legacy `/steamlib` subvolume still holds the old shared library; delete
-  it once every account has reinstalled what it needs.
+  deduplication (`roles/bees.nix`) keeps the shared data at one physical copy
+  (a space saving, not a condition).
+  On desktop-leto the libraries live on the second disk,
+  `/data/steam/<account>` (mounted by `hosts/desktop-leto/data-volume.nix`, the
+  folders created by the tmpfiles rules in `hosts/desktop-leto/desktop-leto.nix`),
+  with shared root-owned game data in `/data/shared`; add the folder once per
+  account in Steam → Settings → Storage.
+  The legacy `/steamlib` subvolume exists on **laptop-xps only** (it is a subvolume
+  of that machine's root filesystem, `hosts/laptop-xps/hardware-configuration.nix`;
+  desktop-leto has no `/steamlib`). It still holds the old shared library there;
+  delete it on laptop-xps once every account has reinstalled what it needs
+  (`hosts/laptop-xps/btrfs-root-subvolume-migration.md` has the procedure).
 - **`/sync`** — Syncthing data (`services/syncthing/`). The `syncthing`
   group (nicky, aeiuno) has full access. The kids are not in that group; they get
   named ACLs for exactly four things: list the `/sync` root, **rw** in their own
@@ -195,7 +238,7 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
 
 ## Kid accounts (aaron, sven)
 
-- Parental controls via malcontent: login window 06:00–22:00, flatpak
+- Parental controls via malcontent: login window 06:00–24:00 local time, flatpak
   allowlist, OARS content-rating filter (no sexual / narcotics / gambling)
 - Kid-safe DNS applies machine-wide where configured
 - AI chat is available to them through Unsloth Studio
@@ -203,8 +246,10 @@ make it a flatpak; if it needs groups/GPU/policies, keep it native.**
   and the family DNS filter apply instead.
 - Steam: each kid installs and plays games in their own library (own Wine
   prefix); the family `/sync` data is unreadable to them, and they can write in
-  three places only: `/sync/<their-name>`, `/sync/FileDrop` and `/filedrop`;
-  shared files pass through the drops
+  five places only: `/sync/<their-name>`, `/sync/FileDrop`, `/filedrop`, and their
+  own game libraries `/data/steam/<their-name>` and `/data/lutris/<their-name>` on
+  the desktop's second disk (0700, theirs alone; `/data/shared` there is root-owned
+  and read-only for accounts); shared files pass through the drops
 - Disk quotas: NOT configured. No `services/home-quota.nix` exists in the flake
   and no btrfs qgroup/`lvm` limit is set on `/home`, so a kid's disk use is
   bounded only by the free space on `/home`. (Add a quota module and update

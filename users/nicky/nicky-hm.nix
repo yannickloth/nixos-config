@@ -2,44 +2,46 @@
 # Build/apply via the consolidated flake: home-manager switch --flake ~/code/nixos-config/users
 # (or per-host via the main flake's home-manager.users.nicky).
 #
-{ config
-, pkgs
-, lib
-, ...
+{
+  config,
+  pkgs,
+  lib,
+  ...
 }:
 
 let
   # Tresorit FHS environment definition
   tresoritFHS = pkgs.buildFHSEnv {
     name = "tresorit-fhs";
-    targetPkgs = pkgs: with pkgs; [
-      qt5.qtbase
-      libsForQt5.qtscript
-      libsForQt5.qtx11extras
-      libsForQt5.qtdeclarative
-      libsForQt5.qtsvg
-      libsForQt5.qtgraphicaleffects
-      libsForQt5.qtquickcontrols2
-      libsForQt5.qtwayland
-      fuse
-      libxcb
-      libx11
-      glibc
-      libgcc
-      pcre2
-      libcap
-      libxcb-wm
-      libxcb-image
-      libxcb-keysyms
-      libxcb-render-util
-      libxkbcommon
-      libxext
-      xcb-util-cursor
-      xcbutilxrm
-      libGLU
-      libGL
-      krb5
-    ];
+    targetPkgs =
+      pkgs: with pkgs; [
+        qt5.qtbase
+        libsForQt5.qtscript
+        libsForQt5.qtx11extras
+        libsForQt5.qtdeclarative
+        libsForQt5.qtsvg
+        libsForQt5.qtgraphicaleffects
+        libsForQt5.qtquickcontrols2
+        libsForQt5.qtwayland
+        fuse
+        libxcb
+        libx11
+        glibc
+        libgcc
+        pcre2
+        libcap
+        libxcb-wm
+        libxcb-image
+        libxcb-keysyms
+        libxcb-render-util
+        libxkbcommon
+        libxext
+        xcb-util-cursor
+        xcbutilxrm
+        libGLU
+        libGL
+        krb5
+      ];
     runScript = "bash";
     meta = with pkgs.lib; {
       description = "FHS environment for Tresorit";
@@ -65,6 +67,13 @@ let
   isCachyOS = config.commonHm.isCachyOS;
   # Runtime path of nicky's agenix-decrypted personal API keys (see age.secrets).
   nickyApiKeysPath = config.age.secrets."nicky.nix".path;
+  # The only host where a *user-level* PostgreSQL is the intended server: the
+  # CachyOS laptop-p16, which runs the home-manager LiteLLM proxy
+  # (litellm-proxy.enable below). Every NixOS host serves LiteLLM from the
+  # system cluster (services/postgresql.nix creates the litellm database when
+  # services.litellm-proxy.enable is on), so a user cluster there serves nobody
+  # and competes with that cluster for port 5432.
+  userPostgresHere = isP16 && isCachyOS;
 in
 {
   imports = [
@@ -72,6 +81,7 @@ in
     ../emacs-adult.nix
     ../../packages/strata/home.nix
     ../../packages/unsloth-studio/home.nix
+    ../../packages/litellm-proxy/home.nix
     ../../packages/kintsugi-27b/home.nix
     ../natural-scroll.nix
     ../nix-serve.nix
@@ -86,7 +96,7 @@ in
   ];
 
   # Global opencode provider/model config (deepseek, Z.AI GLM Coding Plan
-  # subscription, Kimi, Hetzner).
+  # subscription, Kimi, DeepSeek).
   opencode.enable = true;
   # Standalone GraphRAG change detector: marks content edited outside opencode
   # (pi, IDE, scripts) dirty so the next build picks it up. See graphrag-watch.nix.
@@ -94,8 +104,7 @@ in
   # On CachyOS there is no system agenix / /etc/secrets, so source the provider
   # keys from the home-manager agenix secret decrypted with ~/.ssh/agenix_nicky
   # (see the `age` block below). On NixOS hosts keep the default /etc/secrets.
-  opencode.envFile =
-    lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
+  opencode.envFile = lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
 
   # Orca (agent development environment): the desktop client on every host, and
   # on the inference hosts (laptop-p16, server-nike) the always-on runtime
@@ -108,123 +117,14 @@ in
   # user's real logins in its own profile.
   browseros.enable = true;
 
-  # hermes-agent: route through the LiteLLM rank gateway on server-nike. The
-  # `model.default` uses a rank name (lieutenant) so the proxy handles routing,
-  # fallback and cost tracking. The unsloth studio custom provider stays so
-  # local inference models are still reachable for experimentation.
-  #
-  # The gateway and the two subscription backends are registered as hermes
-  # custom_providers, so hermes also has a path that does NOT depend on the
-  # gateway: when the proxy is down, switch provider to zai-coding or
-  # kimi-code and the request goes to the plan endpoint itself (the built-in
-  # deepseek provider is a third direct path; hermes auth manages its
-  # DEEPSEEK_API_KEY in ~/.hermes/.env). Credentials ride via key_env -> the
-  # vars writeHermesEnv upserts into ~/.hermes/.env (hermes' own API-key
-  # file, loaded into the process env at startup), sourced from the same
-  # opencode-keys agenix secret as every other key file. The proxy entry also
-  # fixes gateway auth itself: until now hermes had no stored credential for
-  # model.provider=proxy (no custom_providers entry named proxy, no key_env,
-  # no auth pool), so its provider resolver came back empty — hermes could
-  # not authenticate a gateway request at all (the proxy requires the master
-  # key).
-  #
-  # Written as an activation running after herdrIntegrations: the herdr
-  # integration install command rewrites the model/provider/base_url section,
-  # so a plain home.file would be clobbered. This activation patches those
-  # three fields (and adds the orca-status plugin) after herdr finishes.
-  # custom_providers is upserted the same way: entries with our names are
-  # replaced, every other entry (hermes' own, e.g. unsloth studio) survives.
-  home.activation.writeHermesConfig = lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" "writeHermesEnv" ] ''
-    if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e '.model.default' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-        .model = {"default": "lieutenant", "provider": "proxy", "base_url": "http://server-nike.bee-blues.ts.net:4000/v1"}
+  # hermes-agent provider config and .env are written by the shared
+  # users/opencode.nix activations. Nicky also enables the orca-status plugin.
+  home.activation.hermesOrcaPlugin = lib.hm.dag.entryAfter [ "writeBoundary" "writeHermesConfig" ] ''
+    if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
+      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i '
+        .plugins.enabled = (((.plugins.enabled // []) + ["orca-status"]) | unique)
       ' "$HOME/.hermes/config.yaml"
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '.plugins.enabled += ["orca-status"]' "$HOME/.hermes/config.yaml"
-      # Gateway + direct subscription providers (idempotent: same-named
-      # entries are replaced, unknown ones kept). key_env names point at the
-      # vars written by writeHermesEnv; hermes' named-custom branch supplies
-      # them as the bearer credential.
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-        .custom_providers = ((.custom_providers // []) | map(select(.name != "proxy" and .name != "zai-coding" and .name != "kimi-code"))) + [
-          {"name": "proxy", "base_url": "http://server-nike.bee-blues.ts.net:4000/v1", "key_env": "LITELLM_MASTER_KEY", "model": "lieutenant", "models": {"lieutenant": {}}},
-          {"name": "zai-coding", "base_url": "https://api.z.ai/api/coding/paas/v4", "key_env": "ZAI_CODING_API_KEY", "model": "glm-5.3", "models": {"glm-5.3": {}, "glm-5.3-flash": {}, "glm-5-turbo": {}}},
-          {"name": "kimi-code", "base_url": "https://api.kimi.com/coding/v1", "key_env": "KIMI_CODE_API_KEY", "model": "k3.1-pro", "models": {"k3.1-pro": {}, "k3": {}, "k3-256k": {}, "kimi-for-coding": {}}}
-        ]
-      ' "$HOME/.hermes/config.yaml"
-    else
-      echo "hermes: config.yaml not yet present; skipping model override" >&2
     fi
-  '';
-
-  # hermes credential source: upsert the gateway master key and the two
-  # subscription backend keys into ~/.hermes/.env (hermes loads that file
-  # into the process env at startup; the custom_providers entries above
-  # reference the vars through key_env). Same source as every other key file
-  # on this machine: the OPENAI_API_KEYS agenix secret (config.opencode.envFile,
-  # falling back to the system path), so a rotation reaches hermes on the
-  # next switch too. Only the three managed vars are touched; other lines
-  # (hermes auth's own entries, e.g. DEEPSEEK_API_KEY) stay verbatim.
-  # Freshness: every hermes CLI run loads the file at startup, but the
-  # hermes-gateway service is hermes' own unit (not HM-managed), so it sees
-  # new or rotated values only after its next restart.
-  home.activation.writeHermesEnv = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    # Wrapped in $DRY_RUN_CMD like writeHermesConfig, so a dry activation
-    # touches nothing under ~/.hermes. (The key-file materialization in
-    # users/opencode.nix deliberately stays unwrapped; this file follows the
-    # wrapped convention.)
-    $DRY_RUN_CMD ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" '${config.opencode.envFile}' <<'PYEOF'
-    import json, os, sys
-
-    home = sys.argv[1]
-    # expandvars so an agenix $XDG_RUNTIME_DIR/... path resolves from the
-    # activation environment (same convention as setupOpenCodeKeys).
-    candidates = [os.path.expandvars(p) for p in (sys.argv[2], "/etc/secrets/opencode-keys.env") if p]
-    envfile = next((p for p in candidates if p and os.path.exists(p)), None)
-    env_path = os.path.join(home, ".hermes", ".env")
-    # secret URL -> env var name (both Z.AI spellings hold the same plan key;
-    # see the mapping in users/opencode.nix).
-    mapping = {
-        "http://server-nike.bee-blues.ts.net:4000/v1": "LITELLM_MASTER_KEY",
-        "https://api.z.ai/api/paas/v4/": "ZAI_CODING_API_KEY",
-        "https://api.z.ai/api/coding/paas/v4": "ZAI_CODING_API_KEY",
-        "https://api.kimi.com/coding/v1": "KIMI_CODE_API_KEY",
-    }
-    managed = set(mapping.values())
-    if envfile is None:
-        print("hermes: no key source found (%s); skipping .env update" % ", ".join(candidates))
-        sys.exit(0)
-    try:
-        with open(envfile) as fh:
-            _, _, payload = fh.read().partition("=")
-        keys = json.loads(payload.strip())
-    except Exception as exc:
-        print(f"hermes: failed to parse {envfile}: {exc}; leaving .env untouched", file=sys.stderr)
-        sys.exit(0)
-    values = {}
-    for url, var in mapping.items():
-        key = keys.get(url)
-        if key:
-            values[var] = key
-    missing = sorted(managed - set(values))
-    if missing:
-        print(f"hermes: no secret key for {', '.join(missing)}; those vars not written")
-    # Keep unmanaged lines in order (blank lines are dropped); managed ones
-    # move to the end, upserted.
-    kept = []
-    try:
-        with open(env_path, encoding="utf-8") as fh:
-            kept = [l.rstrip("\n") for l in fh if l.strip() and l.split("=", 1)[0] not in managed]
-    except FileNotFoundError:
-        os.makedirs(os.path.dirname(env_path), mode=0o700, exist_ok=True)
-    for var in sorted(values):
-        kept.append(f"{var}={values[var]}")
-    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as out:
-        if kept:
-            out.write("\n".join(kept) + "\n")
-    print(f"hermes: wrote {len(values)} key var(s) to {env_path}")
-    PYEOF
   '';
 
   # LibreOffice MCP extension (packages/libreoffice-mcp): an MCP server runs
@@ -274,8 +174,9 @@ in
   # no ~/.local/share/clm venv ever existed, so both units sat installed and
   # inactive. Recoverable from git if the engine is ever wanted back.
 
-  # Unsloth Studio on every host (packages/unsloth-studio/home.nix): the
-  # local inference UI/API and — the reason it left its laptop-p16-only gate
+  # Unsloth Studio, on the four hosts that run local inference (laptop-p16,
+  # laptop-hera, laptop-xps, server-nike — desktop-leto sets enable = false):
+  # the local inference UI/API and — the reason it left its laptop-p16-only gate
   # — the Decision API, which serves open System One models (Laya, ...) on a
   # TypeSafe-compatible /v1/systemone. This is the local decisional endpoint:
   # the opencode `systemone` MCP reaches it through the native /mcp/decisions
@@ -283,20 +184,23 @@ in
   # packaged judgments to /v1/systemone. Its model and device live in Studio's DB
   # panel, not here; that module's header records why the env overrides are
   # deliberately unset.
-  # ONE instance per host: Studio installs per-user into $HOME and binds
+  # ONE instance per machine: Studio installs per-user into $HOME and binds
   # :8888, so aeiuno does not enable it — her opencode reaches the same
-  # localhost endpoint. Hosts set users.users.nicky.linger = true so the API
-  # survives logout.
+  # localhost endpoint. desktop-leto sets enable = false. The hosts set
+  # users.users.nicky.linger = true because Studio is a user service and only
+  # lingering keeps the API up after logout (it also keeps nicky's other user
+  # units running: agenix, flatpak-install, nestor-mount, the user timers).
   unsloth-studio.enable = true;
-  # Container backend on every host (packages/unsloth-studio/container.nix):
-  # Studio is built for a normal Linux userland — its installer, in-place
-  # llama.cpp rebuilds, audio/image engine swaps and self-update all assume
-  # one — so the upstream image under rootless podman is the supported path,
-  # and the native install.sh backend (backend = "native") stays available as
-  # the fallback for a host that cannot run it. /data holds the graphroot and
-  # the model data (family-laptop.nix tmpfiles): a separate LUKS+btrfs volume
-  # on laptop-p16 and laptop-hera, a root-disk directory on laptop-xps, which
-  # has no second drive.
+  # Container backend, on every host that runs Studio (packages/unsloth-studio/
+  # container.nix): Studio is built for a normal Linux userland — its installer,
+  # in-place llama.cpp rebuilds, audio/image engine swaps and self-update all
+  # assume one — so the upstream image under rootless podman is the supported
+  # path, and the native install.sh backend (backend = "native") stays available
+  # as the fallback for a host that cannot run it. /data holds the graphroot and
+  # the model data (environments/family-host.nix tmpfiles, created only while
+  # Studio is enabled): /data is a separate LUKS+btrfs volume on laptop-p16,
+  # laptop-hera, server-nike and desktop-leto, and a plain root-disk directory on
+  # laptop-xps, which has no second drive.
   unsloth-studio.backend = "container";
   unsloth-studio.podmanStorageRoot = "/data/containers/nicky";
   unsloth-studio.dataDir = "/data/unsloth";
@@ -319,9 +223,16 @@ in
   # env-file via home.activation and read it from systemd here.
   # The leading dash makes it optional: if the file is missing (first boot
   # before activation), systemd skips it instead of failing the unit.
-  systemd.user.services.unsloth-studio.Service.EnvironmentFile = [
-    "-${config.home.homeDirectory}/.config/strata/api-key.env"
-  ];
+  # Gated as a whole attribute, not at the leaf: home-manager writes a unit file for
+  # every key in systemd.user.services (buildService in modules/systemd.nix emits one
+  # unconditionally), and it drops only the *sections* whose fields are all null or
+  # empty. A leaf gate therefore leaves an unsloth-studio.service file with no
+  # [Service] section on a host where Studio is off (desktop-leto): nothing wants it,
+  # and any unit naming it in Wants/After gets a unit with no start command. Gating
+  # the attribute makes the key absent, so no file is written.
+  systemd.user.services.unsloth-studio = lib.mkIf config.unsloth-studio.enable {
+    Service.EnvironmentFile = [ "-${config.home.homeDirectory}/.config/strata/api-key.env" ];
+  };
 
   # Only the CachyOS install has the distro podman: there it shares conmon,
   # netavark and the CDI spec with the `podman` in the shell. On NixOS the
@@ -343,9 +254,9 @@ in
   # which host the shared ranks point at. `dataOnDataVolume` keeps the model files
   # on /data (laptop-p16 only, see below).
   #
-  # Upstream 0.2.18: engine/Control 0.1.64. The new Hy4-Flash shape engine is a
+  # Upstream 0.2.23: engine/Control 0.1.70. The Hy4-Flash shape engine is a
   # separate component fetched on demand; the Qwen 125B keeps the engine this
-  # package builds. Still 0.2.17 defaults: route-tail-skip OFF, 17 GB RAM free.
+  # package builds. Still the 0.2.17 defaults: route-tail-skip OFF, 17 GB RAM free.
   # The engine is an upstream engine component (versioned, per-file manifest)
   # built in the Nix store — the app and the Terminal are version-locked together.
   # All engine tuning (context, KV format, rope scaling, PCIe fraction, pool
@@ -353,6 +264,29 @@ in
   # Nix manages only service lifecycle: start/stop, GPU handoff, deployment layout.
   strata = lib.mkIf (isP16 || isNike) {
     enable = true;
+    # Shape engines: all Qwen4 geometry headers, plus the three custom shapes.
+    # No manual engine switching needed — `strata launch` picks the right
+    # component based on the model's feed family.
+    #
+    # Qwen4 geometries (geometry headers):
+    #   q4_lite  compact (~7 GB VRAM) — fits on every supported GPU
+    #   q4_mid   medium (~12 GB VRAM) — fits on 12+ GB GPUs
+    #   q4_big   large (~18 GB VRAM) — fits on 24 GB+ GPUs
+    #   q4_deep  deep (~28 GB VRAM) — fits on 30 GB+ GPUs
+    #
+    # Custom shapes (separate CMake builds):
+    #   hy4      Hy4-Flash — Tencent Hy4 shape engine (strata-hy4)
+    #   inkling2 Inkling-2-Mini — Project Maya engine (strata-inkling)
+    #   ling32   Ling-3.2-Air — inclusionAI Ling engine (strata-ling32)
+    shapeEngines = [
+      "q4_lite"
+      "q4_mid"
+      "q4_big"
+      "q4_deep"
+    ];
+    buildHy4 = true;
+    buildInkling = true;
+    buildLing32 = true;
     # Reachable beyond loopback (the other inference host, the LAN, the
     # tailnet); the host firewall scopes it to private ranges (see
     # hosts/<host>/<host>.nix). The server's Host-header check still guards
@@ -387,22 +321,29 @@ in
     # first, and minFreeVramMib is the backstop that refuses the load (503 +
     # Retry-After) if VRAM is still short after the hook. idleUnloadSeconds
     # above is 3600 on laptop-p16 and 900 on server-nike, so Strata holds the
-     # card deliberately long - a Studio turn
+    # card deliberately long - a Studio turn
     # inside that window is exactly the case this covers.
     minFreeVramMib = 8000;
     # The Studio container reaches Strata through pasta's host loopback
     # (packages/unsloth-studio/container.nix, option hostLoopback), so requests
     # arrive with this Host header. Strata 403s anything but localhost otherwise
-    # (DNS-rebinding protection). The tailnet's MagicDNS domain covers access by
-    # name over Tailscale (<node>.bee-blues.ts.net); IP addresses and the host's
-    # own name pass the check without an entry.
-    allowedHosts = [ "host.containers.internal" "169.254.1.2" ".bee-blues.ts.net" ];
+    # (DNS-rebinding protection). On the tailnet, the MagicDNS domain covers
+    # access by name over Tailscale (<node>.bee-blues.ts.net); on the LAN,
+    # short hostnames resolve locally and also pass the check. IP addresses
+    # and the host's own name pass the check without an entry.
+    allowedHosts = [
+      "host.containers.internal"
+      "169.254.1.2"
+    ];
     beforeLoad = "${config.home.homeDirectory}/.local/bin/unsloth-studio-unload.sh";
     apiKey = "strata";
     # Force the service to serve this declarative config so the UI cannot
     # overwrite the API key (the UI writes into the run config, which then
-    # overrides the env var).
-    defaultConfig = "$HOME/.config/strata/run.json";
+    # overrides the env var). The path must be absolute: systemd does not
+    # expand $HOME in an Environment= value, and strata-server then reports
+    # "is not a file - ignored" and serves the newest `strata launch` config
+    # instead (measured on both hosts, 2026-12-09).
+    defaultConfig = "${config.home.homeDirectory}/.config/strata/run.json";
     # The declarative run config is installed by the file below. It must
     # match what `strata launch` writes, except `api_key` is always "strata"
     # so the UI cannot generate a random key and break the proxy.
@@ -430,6 +371,16 @@ in
   # because the only model it serves (27B) is outclassed by Strata's 125B MoE.
   # Recoverable from git if a stronger EXL3 model ever appears.
   # Enable the shared developer tools (neovim, vscode, direnv, etc.)
+  # LiteLLM proxy: rank gateway on laptop-p16 only, CachyOS variant.
+  # NixOS hosts (server-nike, future laptop-p16) use the system module.
+  # Forward to server-nike's proxy first (central spend log + metrics) and fall
+  # back to the local deployments when server-nike is unreachable.
+  litellm-proxy.enable = isP16 && isCachyOS;
+  # Empty unless the service runs, so the helper's guard is only exercised on
+  # hosts that actually start the proxy.
+  litellm-proxy.delegateProxyBaseURL =
+    if isP16 && isCachyOS then "http://server-nike:4000/v1" else "";
+
   commonHm.enableDeveloperTools = true;
 
   # Home Manager needs a bit of information about you and the paths it should
@@ -443,6 +394,21 @@ in
     # # Adds the 'hello' command to your environment. It prints a friendly
     # # "Hello, world!" when run.
     # pkgs.hello
+
+    # PostgreSQL 18 client (psql, pg_dump, pgcli's backend). Ungated on purpose:
+    # nicky connects to the system cluster on the four hosts that run it
+    # (`services/postgresql.nix`, whose psql is the server's own package and is
+    # absent where no cluster runs), and on desktop-leto - cluster off since
+    # 2026-12-05 (`roles.postgres.enable = false`,
+    # ops/plans/2026-12-04-desktop-leto-data-volume.md) - this line is the only
+    # thing that keeps `psql -h ...` and `~/.pgpass` (the activation below) usable
+    # at all. Two sites install this package: this one, ungated, and
+    # packages/litellm-proxy/home.nix:905 inside that module's own `cfg.enable`
+    # gate, where the proxy's backend is a *user*-level PostgreSQL and needs the
+    # server binaries (laptop-p16 under CachyOS; users/nicky/nicky-hm.nix gates its
+    # postgres user units on the same flag). Everywhere that module does not
+    # evaluate, this line is the client.
+    postgresql_18
 
     charis # SIL Charis, a serif font recommended for readability
     stix-two # STIX Two, a Unicode font covering scientific and mathematical notation
@@ -472,6 +438,7 @@ in
     tree # Command to produce a depth indented directory listing
     typst # New markup-based typesetting system that is powerful and easy to learn
     jetbrains-toolbox # JetBrains IDEs (IntelliJ, PyCharm, ...) via Toolbox
+    netbeans # Apache NetBeans IDE (Java, PHP, C/C++); latest from unstable (overlays/ai-unstable.nix)
     typstyle # Format your typst source code
     yq
     yed
@@ -488,12 +455,23 @@ in
     hermes-agent
     magpie
     deepseek-harness
+    freehand
+    dial # local-first sandboxed coding agent harness (overlays/ai-unstable.nix)
 
     jdk25 # Java 25
     elan # Lean theorem prover version manager
 
     rclone # Used to mount nestor shares
-    fuse3 # provides fusermount3, used by the nestor-mount unit below
+    # fuse3 is deliberately NOT in home.packages. It is not needed: the
+    # nestor-mount unit below names the privileged helper directly, and each OS
+    # already ships one — NixOS from programs.fuse (on by default, setuid
+    # wrappers in /run/wrappers/bin, which PAM puts *first* in PATH) and
+    # CachyOS from the pacman fuse3 (/usr/bin/fusermount3, setuid root). A Nix
+    # store fusermount3 can never be setuid, and on CachyOS
+    # ~/.nix-profile/bin precedes /usr/bin in PATH, so `fusermount3` resolved
+    # to it and every unmount failed with EPERM. That is what shredded the
+    # Firefox profiles on 2026-12-13, when profile-sync-daemon 8.0 switched to
+    # fuse-overlayfs and could no longer unmount its overlays.
 
     quarto
     # panache
@@ -503,7 +481,17 @@ in
     # Merged from the previous nicky-hm.nix config
     amarok
     anki-bin
-    (aspellWithDicts (dicts: with dicts; [ en en-computers en-science de fr nl wa ])) # for emacs
+    (aspellWithDicts (
+      dicts: with dicts; [
+        en
+        en-computers
+        en-science
+        de
+        fr
+        nl
+        wa
+      ]
+    )) # for emacs
     audacious
     audacious-plugins
     audacity
@@ -527,7 +515,6 @@ in
     hunspellDicts.en_GB-large
     hunspellDicts.de_DE
     inkscape-with-extensions
-    jetbrains-toolbox
     kdePackages.dolphin
     kdePackages.elisa
     kdePackages.filelight
@@ -610,10 +597,12 @@ in
         # silently change between switches. It is copied to a private temp file
         # (never a predictable /tmp path a local user could pre-create), and a
         # failure only warns instead of aborting the whole switch.
-        TRESORIT_INSTALLER=${pkgs.fetchurl {
-          url = "https://installer.tresorit.com/tresorit_installer.run";
-          sha256 = "106h54na02x27qx0m8qspk9iivp00x25dywki6gibxx7y9qrv8vi";
-        }}
+        TRESORIT_INSTALLER=${
+          pkgs.fetchurl {
+            url = "https://installer.tresorit.com/tresorit_installer.run";
+            sha256 = "106h54na02x27qx0m8qspk9iivp00x25dywki6gibxx7y9qrv8vi";
+          }
+        }
         if [ ! -f "$HOME/.local/share/tresorit/tresorit" ]; then
           echo "Installing Tresorit..."
           installer=$(${pkgs.coreutils}/bin/mktemp)
@@ -676,8 +665,8 @@ in
   # switch` never blocks: run `sudo -v` beforehand to have it applied, else it
   # prints the one command. The future NixOS install uses hosts/laptop-p16/
   # instead and never runs this (isCachyOS is false there).
-  home.activation.strataHostTuning = lib.mkIf (isP16 && isCachyOS)
-    (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  home.activation.strataHostTuning = lib.mkIf (isP16 && isCachyOS) (
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       # Activation scripts run in a restricted environment; make sure sudo is
       # available (it lives on the system PATH, not in the Nix store).
       export PATH="/usr/bin:/usr/sbin:$PATH"
@@ -690,7 +679,8 @@ in
           echo "strata: host tuning not installed; run once: sudo $setup/install.sh" >&2
         fi
       fi
-    '');
+    ''
+  );
 
   # Home Manager is pretty good at managing dotfiles. The primary way to manage
   # plain files is through 'home.file'.
@@ -744,114 +734,136 @@ in
     chmod 0600 "$HOME/.config/strata/api-key.env"
   '';
 
-  # Declarative Strata run config. The UI saves a random API key on every
-  # change, breaking the proxy. This config forces api_key back to "strata"
-  # on every activation so the service always serves a valid key.
-  # Paths are host-conditional: p16 uses /data/, server-nike uses ~/.local/share/.
+  # Declarative Strata run config — the file `strata-server` serves on both
+  # inference hosts (strata.defaultConfig below). The UI saves a random API
+  # key on every change, breaking the proxy; api_key is always "strata" here.
+  #
+  # One model per instance. server-nike serves swift-1.5-iq3_s across both
+  # RTX 3060 cards (layer split), and its 48 GiB hugepage pool covers that
+  # model's 46.84 GiB expert arena. laptop-p16 keeps swift-1.5-iq3_xxs: RAM
+  # is the scarce resource there, and an IQ3_S run misses the arena (see
+  # hosts/laptop-p16/laptop-p16.nix). The two hosts therefore serve different
+  # quants behind the same proxy ranks.
+  #
+  # The vision "exe" carries an engine version in its path; the server
+  # re-points it at the installed component on every start
+  # (Strata's serve/server_parts/http_api.py (line 739), with_current_reader), so the version
+  # written here only has to name the engine folder it was written against.
   home.file.".config/strata/run.json" = {
-    text = builtins.toJSON {
-      exe = "component:strata-engine";
-      args = [
-        "--pack"
-        (if isP16 then "/data/Strata-data/packs/swift-iq3_xxs"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs")
-        "--native"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
-        "--ple-gguf"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
-        "--expert-profile"
-        (if isP16 then "/data/strata/data/expert-profile.bin"
-          else "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin")
-        "--expert-cache" "auto"
-        "--prefill" "auto"
-        "--spec" "4"
-        "--spec-min-p" "0.5"
-        "--mtp"
-        (if isP16 then "/data/Strata-data/mtp/rt"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt")
-        "--max-context" "262144"
-        "--kv" "int8"
-        "--kv-resident" "32768"
-        "--vision"
-      ];
-      cwd = if isP16 then "/data/strata"
-        else "${config.home.homeDirectory}/.local/share/strata";
-      tokenizer = if isP16 then "/data/Strata-data/packs/swift-iq3_xxs/tokenizer"
-        else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs/tokenizer";
-      model_name = "swift-1.5-iq3_xxs";
-      log = "${config.home.homeDirectory}/.local/state/strata/launch/iq3_xxs-256k.engine.log";
-      lib_dirs = [];
-      port = 8080;
-      gpu = 0;
-      gpus_asked = true;
-      vision = {
-        exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.64-linux-x86_64-cuda/strata-vision";
-        mmproj = if isP16 then "/data/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
-        model = if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
-        gpu = false;
-        max_tokens = 300;
-        threads = 12;  # p16: 12 threads, server-nike: 6 threads
-      };
-      api_monitor = true;
-      idle_unload_s = 0;
-      env = { STRATA_ADAPT_OVERLAP = "0"; };
-      args_written = [
-        "--pack"
-        (if isP16 then "/data/Strata-data/packs/swift-iq3_xxs"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs")
-        "--native"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
-        "--ple-gguf"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
-        "--expert-profile"
-        (if isP16 then "/data/strata/data/expert-profile.bin"
-          else "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin")
-        "--expert-cache" "auto"
-        "--prefill" "auto"
-        "--spec" "4"
-        "--spec-min-p" "0.5"
-        "--mtp"
-        (if isP16 then "/data/Strata-data/mtp/rt"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt")
-        "--max-context" "262144"
-        "--kv" "int8"
-        "--kv-resident" "32768"
-        "--vision"
-      ];
-      api_key = config.strata.apiKey;  # always "strata"
-      open_browser = false;
-      args_derived = [
-        "--pack"
-        (if isP16 then "/data/Strata-data/packs/swift-iq3_xxs"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/packs/swift-iq3_xxs")
-        "--native"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
-        "--ple-gguf"
-        (if isP16 then "/data/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
-        "--expert-profile"
-        (if isP16 then "/data/strata/data/expert-profile.bin"
-          else "${config.home.homeDirectory}/.local/share/strata/data/expert-profile.bin")
-        "--expert-cache" "auto"
-        "--prefill" "auto"
-        "--spec" "4"
-        "--spec-min-p" "0.5"
-        "--mtp"
-        (if isP16 then "/data/Strata-data/mtp/rt"
-          else "${config.home.homeDirectory}/.local/share/Strata-data/mtp/rt")
-        "--max-context" "262144"
-        "--kv" "int8"
-        "--kv-resident" "32768"
-        "--vision"
-      ];
-    };
+    text = (import ../../lib).jsonFile (
+      let
+        strataData =
+          if isP16 then "/data/Strata-data" else "${config.home.homeDirectory}/.local/share/Strata-data";
+        strataRuntime =
+          if isP16 then "/data/strata" else "${config.home.homeDirectory}/.local/share/strata";
+        strataModel =
+          if isNike then
+            {
+              name = "swift-1.5-iq3_s";
+              pack = "swift-iq3_s";
+              dir = "swift-IQ3_S";
+              file = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf";
+              log = "iq3_s-256k.engine.log";
+            }
+          else
+            {
+              name = "swift-1.5-iq3_xxs";
+              pack = "swift-iq3_xxs";
+              dir = "swift-IQ3_XXS";
+              file = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
+              log = "iq3_xxs-256k.engine.log";
+            };
+        strataModelFile = "${strataData}/models/${strataModel.dir}/${strataModel.file}";
+        strataArgs = [
+          "--pack"
+          "${strataData}/packs/${strataModel.pack}"
+          "--native"
+          strataModelFile
+          "--ple-gguf"
+          strataModelFile
+          "--expert-profile"
+          "${strataRuntime}/data/expert-profile.bin"
+          "--expert-cache"
+          "auto"
+          "--prefill"
+          "auto"
+          "--spec"
+          "4"
+          "--spec-min-p"
+          "0.5"
+          "--mtp"
+          "${strataData}/mtp/rt"
+          "--max-context"
+          "262144"
+          "--kv"
+          "int8"
+        ]
+        # What `strata launch` wrote on laptop-p16, and what its live engine
+        # receives (verified on the engine cmdline). server-nike's engine
+        # runs without these two flags.
+        ++ lib.optionals isP16 [
+          "--ple-io"
+          "ram"
+        ]
+        ++ [
+          "--kv-resident"
+          "32768"
+          "--vision"
+        ]
+        ++ lib.optionals isP16 [ "--prompt-cache-tail" ];
+      in
+      {
+        exe = "component:strata-engine";
+        args = strataArgs;
+        cwd = strataRuntime;
+        tokenizer = "${strataData}/packs/${strataModel.pack}/tokenizer";
+        model_name = strataModel.name;
+        log = "${config.home.homeDirectory}/.local/state/strata/launch/${strataModel.log}";
+        lib_dirs = [ ];
+        port = 8080;
+        # server-nike splits the model across both cards. gpu_roles keeps the
+        # launch UI's choice: card 0 takes the first layers, card 1 is Main and
+        # is staged last. laptop-p16 serves from its single card; every other
+        # host keeps the one-card default (this file is inert there, but the
+        # value stays host-neutral like the original).
+        gpu =
+          if isNike then
+            [
+              0
+              1
+            ]
+          else
+            0;
+        gpus_asked = true;
+        vision = {
+          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.81-linux-x86_64-cuda/strata-vision";
+          mmproj = "${strataData}/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
+          model = strataModelFile;
+          gpu = false;
+          max_tokens = 300;
+          threads = if isNike then 16 else 12;
+        };
+        api_monitor = true;
+        idle_unload_s = 0;
+        env = {
+          STRATA_ADAPT_OVERLAP = "0";
+        };
+        # args_written and args_derived record what `strata --setup` last wrote;
+        # they carry the same engine arguments.
+        args_written = strataArgs;
+        args_derived = strataArgs;
+        api_key = config.strata.apiKey; # always "strata"
+        open_browser = false;
+      }
+      // lib.optionalAttrs isNike {
+        gpu_roles = {
+          "0" = "helper";
+          "1" = "main";
+        };
+        gpu_order = "as_given";
+        layer_split = "auto";
+      }
+    );
   };
 
   # agenix (home-manager module): decrypt nicky's personal API keys at activation
@@ -880,6 +892,137 @@ in
     secrets."pg-nicky-password" = {
       file = ../../secrets/pg-nicky-password.age;
       mode = "0400";
+    };
+    # NixOS login password hashes copied for Unsloth Studio (the hashing.py
+    # override in packages/unsloth-studio verifies them with libcrypt).
+    secrets."unsloth-studio-password-hashes" = {
+      file = ../../secrets/unsloth-studio-password-hashes.age;
+      mode = "0400";
+    };
+  };
+
+  # PostgreSQL 18 — user-level database server for the litellm-proxy admin UI.
+  # services.postgresql (NixOS module) does not exist in home-manager; instead
+  # we install postgresql_18 as a package and manage it via user-level systemd.
+  # Provides the PostgreSQL backend that LiteLLM requires for its admin UI
+  # (virtual keys, spend tracking, model management pages).
+  # (Its binaries are installed by packages/litellm-proxy/home.nix, inside that
+  # module's own enable gate — the same host as this gate.)
+  #
+  # Scope: the host that runs the home-manager proxy, and only there
+  # (userPostgresHere = isP16 && isCachyOS). Measured on desktop-leto with the
+  # system cluster enabled: ~/.local/share/postgresql/18/logfile ends with
+  # "could not bind IPv4 address 127.0.0.1: Address already in use" and
+  # "database system is shut down", retried every 5 s by Restart=on-failure,
+  # because initdb's default listen_addresses is localhost and the system
+  # cluster owns 5432. That log is also the reason the units mattered for this
+  # change: disabling the system cluster unblocks a trust-auth server
+  # (initdb --auth=trust, so any local process connects as superuser) on a
+  # shared family desktop, with linger keeping it up after logout. On the
+  # NixOS hosts LiteLLM's database is the system cluster's job, so these units
+  # are gated away. The ~/.pgpass activation below is NOT gated: it is a client
+  # credential file for the system cluster's nicky role (Datagrip), a file with
+  # 0600 that starts no server and stays inert where no cluster runs.
+
+  # These three units are gated as whole attributes (userPostgresHere in the let
+  # block), not only on their WantedBy: home-manager writes a unit file for every
+  # key in systemd.user.services, so a gate at the leaf leaves an empty unit
+  # behind. Gating the attribute means no unit file on the hosts that do not run
+  # the home-manager proxy: desktop-leto, laptop-hera, laptop-xps, server-nike,
+  # and the NixOS variant of laptop-p16.
+  #
+  # First-run: initialize PostgreSQL data directory and create the litellm
+  # database/role if they don't exist yet.
+  systemd.user.services.postgresql-init = lib.mkIf userPostgresHere {
+    Unit.Description = "Initialize PostgreSQL 18 data directory and litellm database";
+    # No postgresql-setup.service on CachyOS (NixOS-only); this service handles init.
+    Install.WantedBy = [ "default.target" ];
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "postgresql-init" ''
+        set -euo pipefail
+
+        PGDATA="${config.home.homeDirectory}/.local/share/postgresql/18"
+        PG=${pkgs.postgresql_18}
+
+        mkdir -p "$PGDATA"
+        if [ ! -d "$PGDATA/base" ]; then
+          echo "Initializing PostgreSQL data directory at $PGDATA" >&2
+          "$PG/bin/initdb" --auth=trust -D "$PGDATA"
+        fi
+
+        # CachyOS has no /run/postgresql; put the socket in PGDATA.
+        echo "unix_socket_directories = '.'" >> "$PGDATA/postgresql.conf"
+        export PGHOST="$PGDATA"
+
+        # If the litellm database already exists we are done — do not try to
+        # start/stop the server (the postgresql.service may already be running).
+        if "$PG/bin/psql" -X -tAc "SELECT 1 FROM pg_database WHERE datname='litellm';" -d postgres 2>/dev/null | grep -q 1; then
+          echo "litellm database already exists, skipping init" >&2
+          exit 0
+        fi
+
+        echo "Creating litellm database/role" >&2
+        "$PG/bin/pg_ctl" -D "$PGDATA" -l "$PGDATA/logfile" start
+        "$PG/bin/psql" -X -v ON_ERROR_STOP=1 -d postgres \
+          -c "CREATE ROLE litellm WITH LOGIN SUPERUSER CREATEDB;"
+        "$PG/bin/psql" -X -v ON_ERROR_STOP=1 -d postgres \
+          -c "CREATE DATABASE litellm OWNER litellm;"
+        "$PG/bin/pg_ctl" -D "$PGDATA" -l "$PGDATA/logfile" stop
+        echo "PostgreSQL init complete" >&2
+      '';
+    };
+  };
+
+  # Start and stop PostgreSQL as a user-level systemd service.
+  # Runs as the home user (nicky); PostgreSQL does not need its own
+  # system user when running under user-level systemd.
+  systemd.user.services.postgresql = lib.mkIf userPostgresHere {
+    Unit = {
+      Description = "PostgreSQL 18 — user-level database server for litellm-proxy";
+      After = [ "postgresql-init.service" ];
+      # postgresql-setup.service doesn't exist on CachyOS (NixOS-only);
+      # we rely on postgresql-init.service for data directory creation.
+    };
+    Service = {
+      ExecStart = pkgs.writeShellScript "postgresql-user-run" ''
+        exec ${pkgs.postgresql_18}/bin/postgres -D ${config.home.homeDirectory}/.local/share/postgresql/18
+      '';
+      ExecStop = pkgs.writeShellScript "postgresql-user-stop" ''
+        ${pkgs.postgresql_18}/bin/pg_ctl stop -D ${config.home.homeDirectory}/.local/share/postgresql/18
+      '';
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # Set the litellm role password from agenix. Mirrors services/postgresql.nix
+  # pattern: run after postgresql-setup so the role exists.
+  systemd.user.services.postgresql-set-litellm-password = lib.mkIf userPostgresHere {
+    Unit = {
+      Description = "Set PostgreSQL litellm role password from agenix secret";
+      After = [ "postgresql.service" ];
+    };
+    Install.WantedBy = [ "default.target" ];
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "postgresql-set-litellm-password" ''
+        set -euo pipefail
+
+        pw_file="$XDG_RUNTIME_DIR/agenix/pg-nicky-password"
+        if [ ! -r "$pw_file" ]; then
+          echo "postgresql: $pw_file is missing or unreadable - is agenix activated?" >&2
+          exit 1
+        fi
+        pw="$(cat "$pw_file")"
+
+        ${pkgs.postgresql_18}/bin/psql -X -v ON_ERROR_STOP=1 -d postgres \
+          -v pw="$pw" \
+          -c "ALTER ROLE litellm WITH PASSWORD :'pw';" || true
+      '';
     };
   };
 
@@ -924,6 +1067,12 @@ in
           . "${nickyApiKeysPath}"
           set +a
         fi
+        # Shared provider keys last: these are authoritative for every harness.
+        if [ -f "$HOME/.config/opencode/keys.env" ]; then
+          set -a
+          . "$HOME/.config/opencode/keys.env"
+          set +a
+        fi
       '';
     };
     git = {
@@ -943,8 +1092,20 @@ in
     uv = {
       enable = true;
     };
-    # Merged from the previous nicky-hm.nix config
-    firefox = {
+    # Merged from the previous nicky-hm.nix config.
+    #
+    # CachyOS only skips this: the browser there is the pacman package the
+    # desktop entry launches (/usr/lib/firefox/firefox). This Nix firefox
+    # tracks the flake's nixpkgs, so it was 160.0.1 while the profiles had
+    # already been through 162.0, and because ~/.nix-profile/bin is first in
+    # PATH, plain `firefox` refused to start any of them ("you've launched an
+    # older version"). NixOS hosts still get it from here.
+    #
+    # The one policy is installation-wide, not per-user, so on CachyOS it is
+    # declared for the pacman browser in hosts/laptop-p16/cachyos/policies.json
+    # (installed to /etc/firefox/policies/policies.json), which applies to
+    # every profile of every user on the machine.
+    firefox = lib.mkIf (!isCachyOS) {
       enable = true;
       configPath = "${config.xdg.configHome}/mozilla/firefox";
       policies = {
@@ -974,12 +1135,25 @@ in
       Service = {
         # Use full paths to be safe in systemd units
         ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p %h/nestor";
+        # The `nestor` rclone remote is not deployed to this host (there is no
+        # rclone.conf in ~/.config/rclone, and no agenix secret for it yet), so
+        # every start fails with "didn't find section in config file" and
+        # Restart=on-failure retried it every 15 s — restart counter 104 on
+        # desktop-leto at 16:00 on 2026-12-08. A Condition (not a failed
+        # start) makes the unit skip silently until the config exists, and it
+        # starts working by itself once the file is there.
+        ConditionPathExists = "%h/.config/rclone/rclone.conf";
         ExecStart = ''
           ${pkgs.rclone}/bin/rclone mount nestor:/ /home/${config.home.username}/nestor \
           --vfs-cache-mode writes
         '';
-        # fusermount3 from the Nix closure (not /usr/bin: wrong on NixOS).
-        ExecStop = "${pkgs.fuse3}/bin/fusermount3 -u %h/nestor";
+        # Unmounting a FUSE mount needs CAP_SYS_ADMIN, so only the *setuid*
+        # helper works: a Nix store fusermount3 is never setuid and fails with
+        # EPERM (which silently broke this ExecStop until it was exercised —
+        # the unit is gated by ConditionPathExists above). Take the privileged
+        # one each OS ships: NixOS wraps it in /run/wrappers/bin, CachyOS has
+        # it in /usr/bin.
+        ExecStop = "${if isCachyOS then "/usr/bin" else "/run/wrappers/bin"}/fusermount3 -u %h/nestor";
         Restart = "on-failure";
         RestartSec = "15s";
       };

@@ -9,14 +9,18 @@ NixOS flake.
 
 - User `sven` — family account on the family computer(s), running NixOS
 - Your games are installed: ktuberling, extremetuxracer, neverball and more
-- Your Steam games are installed in your own library (inside your home
-  folder), so your saves and settings stay yours. Ask mum or dad before
-  installing a big game — disk space is shared, but the system automatically
-  removes duplicate game files between the family accounts.
+- Your Steam games are installed in your own library, so your saves and settings
+  stay yours: on the family desktop that is `/data/steam/sven` on the big
+  second disk, on the laptops inside your home folder. Mum or dad added that
+  folder to Steam once (Steam → Settings → Storage → Add Drive); when you install
+  a game, pick that drive. For games from Lutris, choose `/data/lutris/sven` as
+  the install folder. Ask mum or dad before installing a big game — disk space is
+  shared; the system also collapses duplicate game files between the family
+  accounts, which reclaims space.
 
 ## Family rules (set up by the system)
 
-- You can only log in between **06:00 and 22:00** each day
+- You can only log in between **06:00 and midnight** each day
 - The apps you can run are limited to a safe list (parental controls)
 - The internet is filtered by the family-safe DNS
 - You can chat with the family AI assistant for fun, school-related questions.
@@ -25,10 +29,10 @@ NixOS flake.
 ## Screen-time reminder
 
 A pop-up will appear **30, 15 and 5 minutes** before your time runs out at
-22:00, so you can save your game and finish up. You have to click OK to close
+midnight, so you can save your game and finish up. You have to click OK to close
 it.
 
-When the clock reaches **22:00** the computer logs you out for the night — so
+When the clock reaches **midnight** the computer logs you out for the night — so
 save your work before then!
 
 ## Email

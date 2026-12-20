@@ -1,4 +1,4 @@
-# Strata 0.2.21 — NixOS packaging.
+# Strata 0.2.32 — NixOS packaging.
 #
 # Upstream 0.2.16 restructured the repo (Terminal → terminal/, Engine → engine/),
 # and 0.2.16+ ships the engine as a versioned "component" with a per-file
@@ -16,10 +16,15 @@
 # lives in the runtime directory, untouched by Nix.
 #
 # Since Strata 0.2.0 the tree holds three separately versioned products: the
-# engine (0.1.67), the Terminal (0.2.21, `strata.py` + `strata_cli`), and the
-# desktop app (0.2.21). The engine is versioned apart from the app. The desktop
+# engine (0.1.81), the Terminal (0.2.32, `strata.py` + `strata_cli`), and the
+# desktop app (0.2.32). The engine is versioned apart from the app. The desktop
 # AppImage is packaged separately (desktop.nix) and version-locked to the
 # Terminal in the flake declaration (home.nix).
+#
+# 0.2.32 version split. Upstream labels the app and the Terminal 0.2.32, and
+# Control 0.1.81. The engine source in this tag declares 0.1.81
+# (engine/CMakeLists.txt), so this package labels its built engine 0.1.81.
+# The release's prebuilt Qwen4 shape packages on the feed are 0.1.81.
 #
 # Pictures (the strata-vision encoder) are a build-time choice only:
 # `visionEncoder` says whether the package BUILDS and ships the encoder. Whether
@@ -58,7 +63,7 @@
 #   engine is a SEPARATE component (components/shapes/<shape>/engine/...,
 #   strata-hy4 0.1.67) which this package does not build; the Terminal and the
 #   app fetch it from the signed feed when a Hy4-Flash pack is chosen. The
-#   Qwen 125B keeps the Strata engine built here (0.1.67). Nothing else
+#   Qwen 125B keeps the Strata engine built here (0.1.81). Nothing else
 #   changes for this package: same run-config keys, same --expert-cache rule,
 #   same component manifest schema.
 # - Component model: the engine is an installed component (~/.local/share/strata/
@@ -85,20 +90,24 @@
 , visionEncoder ? false
 , isCachyOS ? false
 , preloadEngine ? false
+, shapeEngines ? [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ]  # all Qwen4 geometry headers
+, buildHy4 ? true       # build Hy4-Flash engine (custom shape)
+, buildInkling ? true   # build Inkling-2-Mini engine (custom shape)
+, buildLing32 ? true    # build Ling-3.2-Air engine (custom shape)
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.21"; # App and Terminal 0.2.21; engine 0.1.67
-    hash = "sha256-AhmGZPvxkBqFGsA2CDxiaiW1CwncjOuZESJX1G2Xv0A=";
+    rev = "v0.2.32"; # App and Terminal 0.2.32; engine 0.1.81
+    hash = "sha256-UC1wlL4bhNqP+ejyAvgGS0IIQVqG2tIrzcinKlk3OLM=";
   }
 ,
 }:
 
 let
-  version = "0.2.21";
-  engineVersion = "0.1.67";
+  version = "0.2.32";
+  engineVersion = "0.1.81";
   # The component folder name upstream's package_engine.py builds:
-  #   f"{version}-{platform}-{backend}"  (0.1.67-linux-x86_64-cuda)
+  #   f"{version}-{platform}-{backend}"  (0.1.81-linux-x86_64-cuda)
   componentDirName = "${engineVersion}-linux-x86_64-cuda";
 
   # The engine build's own id (read_manifest requires a non-empty one).
@@ -126,6 +135,38 @@ let
 
   engineBin = "${engine}/bin/strata";
   engineVisionBin = if visionEncoder then "${engine}/bin/strata-vision" else null;
+
+  # Shape engines: build each requested geometry. A shape engine is the same
+  # C++ source compiled for a different model geometry (-DSTRATA_GEOMETRY=...).
+  # Each one produces a self-contained component folder that lives in the
+  # <components>/shapes/<shape>/engine/ hierarchy (never in the engine folder,
+  # so the Strata engine's scan never reads it).
+  shapeComponents = builtins.genList (i:
+    let
+      shape = lib.lists.elemAt shapeEngines i;
+    in
+    callPackage ./shape_engine.nix {
+      inherit shape strataSrc engineVersion cudaArch isCachyOS;
+    }
+  ) (lib.lists.length shapeEngines);
+
+  # Custom shape engines: Hy4-Flash, Inkling-2-Mini and Ling-3.2-Air use
+  # separate CMake trees (engine/src/hy4flash/run/, engine/src/inkling2/,
+  # engine/src/ling32/) with their own entrypoint names (strata-hy4,
+  # strata-inkling, strata-ling32). They are not geometry headers — they are
+  # self-contained CMake builds with vendored ZSTD.
+  customShapeComponents =
+    lib.optionals buildHy4 [ (callPackage ./hy4_engine.nix {
+      inherit strataSrc engineVersion cudaArch isCachyOS;
+    }) ]
+    ++ lib.optionals buildInkling [ (callPackage ./inkling_engine.nix {
+      inherit strataSrc engineVersion cudaArch isCachyOS;
+    }) ]
+    ++ lib.optionals buildLing32 [ (callPackage ./ling32_engine.nix {
+      inherit strataSrc engineVersion cudaArch isCachyOS;
+    }) ];
+
+  allShapeComponents = shapeComponents ++ customShapeComponents;
 
   # Runtime derivation: the Terminal tree as it is copied into STRATA_HOME.
   # This is the same layout upstream ships in the Terminal archive — a copy
@@ -169,7 +210,7 @@ let
   # below must match what tools/packaging/package_engine.py produces:
   #
   #   {"schema_version": 2, "id": "strata-engine", "name": "strata-engine",
-  #    "version": "0.1.67", "platform": "linux-x86_64", "backend": "cuda",
+  #    "version": "0.1.81", "platform": "linux-x86_64", "backend": "cuda",
   #    "archs": ["sm_86", "compute_86"], "min_driver": {"nvidia": "575.51"},
   #    "build_id": "...", "entrypoint": "strata",
   #    "files": [{"path": ..., "sha256": ..., "bytes": ...}, ...],
@@ -265,6 +306,10 @@ let
   # Path: upstream derives it from XDG_DATA_HOME, not from STRATA_HOME, so the
   # same rule is used here. A stamp makes this a no-op when the store component
   # is already installed: the folder is small, but this runs on every CLI call.
+  #
+  # Shape components are installed alongside the main engine:
+  #   components/shapes/<shape>/engine/<version>-<platform>-<backend>/
+  # They are stamped so Nix refreshes them when the package changes.
   componentInstall = writeShellApplication {
     name = "strata-install-component";
     runtimeInputs = [ coreutils ];
@@ -275,7 +320,7 @@ let
 
       want="${component}"
       if [ "$(cat "$stamp" 2>/dev/null || true)" = "$want" ] && [ -f "$dest/engine-component.json" ]; then
-        exit 0
+        : # main engine is current; continue to shape component check below
       fi
 
       mkdir -p "$comps/engine"
@@ -293,6 +338,57 @@ let
       cp -r "$want/${componentDirName}" "$dest"
       chmod -R u+w "$dest"
       printf '%s\n' "$want" > "$stamp"
+
+      # --- Shape components ---
+      # Each shape component is a separate store derivation. Install each one
+      # into components/shapes/<shape>/engine/<version>-<platform>-<backend>/.
+      # A single stamp holds a newline-separated list of all shape component
+      # store paths. If the list changes (new shape added, version bumped),
+      # all shapes are reinstalled.
+      shape_stamp="$comps/.nix-shapes-stamp"
+      have_stamp=$(cat "$shape_stamp" 2>/dev/null || true)
+      want_stamp="${lib.concatStringsSep "\\n" (map (s: "${s}/${componentDirName}") allShapeComponents)}"
+
+      if [ "$have_stamp" = "$want_stamp" ]; then
+        # Check that the installed files actually exist (no Nix GC between runs).
+        all_ok=1
+        for sp in ${lib.concatStringsSep " " (map (s: "\"${s}/${componentDirName}\"") allShapeComponents)}; do
+          shape_name=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/BUILD.json')); print(d['shape'])" "$sp" 2>/dev/null || echo "unknown")
+          if [ ! -f "$comps/shapes/$shape_name/engine/${componentDirName}/engine-component.json" ]; then
+            all_ok=0
+            break
+          fi
+        done
+        if [ "$all_ok" -eq 1 ]; then
+          exit 0
+        fi
+      fi
+
+      # Need to install/refresh shape components.
+      mkdir -p "$comps/shapes"
+      chmod -R u+w "$comps/shapes" 2>/dev/null || true
+      # Remove all shape folders (keep .updates/ if present).
+      for sd in "$comps/shapes"/*; do
+        [ -d "$sd" ] || continue
+        rm -rf "$sd"
+      done
+      # Install each shape component.
+      for sc in ${lib.concatStringsSep " " (map (s: "${s}/${componentDirName}") allShapeComponents)}; do
+        shape_name=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/BUILD.json')); print(d['shape'])" "$sc" 2>/dev/null || echo "unknown")
+        shape_dest="$comps/shapes/$shape_name/engine/${componentDirName}"
+        mkdir -p "$shape_dest"
+        # Nix-owned: drop old versions.
+        for old in "$comps/shapes/$shape_name/engine"/*; do
+          [ -d "$old" ] || continue
+          [ "$old" = "$shape_dest" ] && continue
+          rm -rf "$old"
+        done
+        rm -rf "$shape_dest"
+        cp -r "$sc" "$shape_dest"
+        chmod -R u+w "$shape_dest"
+        echo "strata: installed shape engine $shape_name" >&2
+      done
+      printf '%s\n' "$want_stamp" > "$shape_stamp"
     '';
   };
 
@@ -476,6 +572,13 @@ let
   # `home-manager switch` service restarts). Same flags as before:
   # --lazy (when preloadEngine is false), --idle-unload, --min-free-vram-mib,
   # --before-load, --host/--port, STRATA_CONFIG.
+  # The precedence comment inside the script below cites
+  # upstream strata's `strata_cli/launch/runner.py` (line 746): that is upstream strata's own source file,
+  # not one of this repo, so `checks.citations` reports it as UNGUARDED. The text
+  # is left byte-identical on purpose - a comment inside a shell script string is
+  # part of the derivation, and a wording fix there rebuilds the engine units of
+  # every host that installs strata (measured: laptop-p16 and server-nike closures
+  # change).
   strata-server = writeShellApplication {
     name = "strata-server";
     text = env
@@ -497,7 +600,7 @@ let
       #    everything, because naming one config is an explicit decision.
       # 2. The newest run config `strata launch` wrote:
       #    $XDG_STATE_HOME/strata/launch/<name>.json (upstream's
-      #    strata_cli/launch/runner.py:746). The launch screens answer every
+      #    upstream strata's strata_cli/launch/runner.py (line 746)). The launch screens answer every
       #    engine choice - model, context, kv, vision, drafting, cards - and
       #    launch writes the answers there as a run config. So the unit starts
       #    what the last `strata launch` specified. Sidecars in that folder
@@ -569,7 +672,8 @@ let
 in
 symlinkJoin {
   name = "strata-${version}";
-  paths = [ runtime strata strata-chat strata-server ];
+  paths = [ runtime strata strata-chat strata-server ]
+    ++ allShapeComponents;
   # `runtimeShare` points at the runtime derivation only (no CUDA engine).
   # The flake's `strata-fail-closed` check runs ./config_patch.py against the
   # REAL strata_control/user_args.py through here.

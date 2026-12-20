@@ -6,9 +6,23 @@
 # Usage: session-limit-reminder.sh LOCK_AT [DIALOG] [INTERVALS]
 set -u
 
-LOCK_AT="${1:-22:00}"
+LOCK_AT="${1:-24:00}"
 DIALOG="${2:-kdialog}"
 INTERVALS="${3:-1800,900,300}" # seconds before lock, e.g. 30/15/5 minutes
+
+# GNU date rejects hour 24, so the midnight boundary is resolved as tomorrow's
+# 00:00 (a bare "today 00:00" would already be in the past and log the kid out
+# on the first pass). The label keeps the messages readable.
+case "$LOCK_AT" in
+  24:00)
+    LOCK_SPEC="tomorrow 00:00"
+    LOCK_LABEL="midnight"
+    ;;
+  *)
+    LOCK_SPEC="today $LOCK_AT"
+    LOCK_LABEL="$LOCK_AT"
+    ;;
+esac
 
 TITLE="Screen-time warning"
 
@@ -28,7 +42,7 @@ show_dialog() {
   if [ "$mins" -le 0 ]; then
     msg="Time's up! The computer is logging you out now. Good night!"
   else
-    msg="Heads up! Your account will be locked at ${LOCK_AT} in ${mins} minutes. Please save your work!"
+    msg="Heads up! Your account will be locked at ${LOCK_LABEL} in ${mins} minutes. Please save your work!"
   fi
   if [ "$DIALOG" = kdialog ]; then
     kdialog --title "$TITLE" --icon dialog-warning --msgbox "$msg" &
@@ -42,7 +56,7 @@ while [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; do sleep 10; done
 
 while true; do
   now_s=$(date +%s)
-  lock_s=$(date -d "today ${LOCK_AT}" +%s)
+  lock_s=$(date -d "$LOCK_SPEC" +%s)
   if [ "$lock_s" -le "$now_s" ]; then
     # Time's up: terminate the session. malcontent's login rule then blocks the
     # account from logging back in until the next allowed window.

@@ -1,4 +1,9 @@
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 
 {
   imports = [
@@ -20,14 +25,13 @@
   commonHm.enableDeveloperTools = true;
 
   # Global opencode provider/model config (deepseek, Z.AI GLM Coding Plan
-  # subscription, Kimi, Hetzner).
+  # subscription, Kimi, DeepSeek).
   opencode.enable = true;
   # CachyOS has no system agenix / /etc/secrets, so decrypt the shared provider
   # keys with aeiuno's user agenix key and materialize opencode's per-provider
   # key files from it; NixOS hosts keep the default /etc/secrets path (and must
   # not try to decrypt with the user key).
-  opencode.envFile =
-    lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
+  opencode.envFile = lib.mkIf config.commonHm.isCachyOS config.age.secrets."opencode-keys.env".path;
   age = lib.mkIf config.commonHm.isCachyOS {
     identityPaths = [ "${config.home.homeDirectory}/.ssh/agenix_aeiuno" ];
     secrets."opencode-keys.env" = {
@@ -64,27 +68,15 @@
   # Settings only if you accept that its agents would run as THAT user.
   orca.enable = true;
 
-  # hermes-agent: route through the LiteLLM rank gateway on server-nike. Same
-  # pattern as nicky's config (see nicky-hm.nix). No unsloth studio custom
-  # provider here — aeiuno doesn't run Unsloth Studio locally, so inference
-  # stays on the proxy.
-  #
-  # Written as an activation running after herdrIntegrations for the same
-  # reason as nicky's config.
-  home.activation.writeHermesConfig = lib.hm.dag.entryAfter [ "writeBoundary" "herdrIntegrations" ] ''
-    if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e '.model.default' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
-      $DRY_RUN_CMD ${pkgs.yq}/bin/yq -iy '
-        .model = {"default": "lieutenant", "provider": "proxy", "base_url": "http://server-nike.bee-blues.ts.net:4000/v1"}
-      ' "$HOME/.hermes/config.yaml"
-    else
-      echo "hermes: config.yaml not yet present; skipping model override" >&2
-    fi
-  '';
+  # hermes-agent provider config and .env are written by the shared
+  # users/opencode.nix activations (all configured models, all provider keys).
 
   # Unsloth Studio (packages/unsloth-studio/home.nix) is deliberately NOT
   # enabled for aeiuno: it installs per-user into $HOME and binds :8888, so a
-  # second instance on the same laptop would collide with nicky's (which runs
-  # on every host, with linger) and double the multi-GB install. aeiuno's
+  # second instance on the same laptop would collide with nicky's (which runs on
+  # the four hosts that enable it — laptop-hera, laptop-xps, laptop-p16,
+  # server-nike, with linger; desktop-leto sets it false) and double the multi-GB
+  # install. aeiuno's
   # opencode still reaches the same local System One endpoint at
   # 127.0.0.1:8888 as nicky's, so nothing is lost. On a host that is aeiuno's
   # alone, uncomment the import above and the enable below:
@@ -98,7 +90,17 @@
       stix-two # STIX Two, a Unicode font covering scientific and mathematical notation
       amarok
       anki-bin
-      (aspellWithDicts (dicts: with dicts; [ en en-computers en-science de fr nl wa ])) # for emacs
+      (aspellWithDicts (
+        dicts: with dicts; [
+          en
+          en-computers
+          en-science
+          de
+          fr
+          nl
+          wa
+        ]
+      )) # for emacs
       audacious
       audacious-plugins
       audacity
@@ -128,6 +130,8 @@
       hermes-agent
       magpie
       deepseek-harness
+      freehand
+      dial # local-first sandboxed coding agent harness (overlays/ai-unstable.nix)
       #jellyfin-media-player
       #joplin-desktop
       kdePackages.dolphin
@@ -184,10 +188,12 @@
       MOZ_ENABLE_WAYLAND = "1"; # for Firefox in Wayland sessions
       # NIXOS_OZONE_WL = "1"; # for Electron apps in Wayland sessions (VSCode, Chrome...) # disabled because VSCode/Electron/Chromium does nothing with it (unknown option), except issue a warning about it being unknown.
     };
-    /*shellAliases = {
-      ls = "lsd"; # replace ls by lsd
-      ll = "ls -lha";
-    };*/
+    /*
+      shellAliases = {
+        ls = "lsd"; # replace ls by lsd
+        ll = "ls -lha";
+      };
+    */
   };
 
   programs = {

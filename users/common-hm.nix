@@ -6,6 +6,13 @@
 {
   imports = [
     ./shell-aliases.nix
+    # The ArtCraft apps' font corpus: builds ~/.local/share/craft-fonts-corpus
+    # (the curated font directory the craft-app wrappers put on
+    # XDG_DATA_DIRS so the apps' bounded font-catalog scan lists the useful
+    # system fonts instead of exhausting its budget in /usr/share/fonts).
+    # See packages/craft-apps/default.nix "Font discovery" and the module
+    # itself for the why and how.
+    ./craft-fonts.nix
     # Per-user RetroArch glue (games/games.nix installs the app + baseline
     # system-wide): seeds the family Xbox 360 controller profile and
     # re-points RetroArch's writable dirs out of the read-only store.
@@ -21,13 +28,13 @@
     description = "Enable shared developer tools common to nicky and aeiuno.";
   };
 
-  # Whether psd (browser profiles in RAM) should be active. Set per-host based
-  # on the host having >= 48 GiB RAM (see roles/psd.nix). When disabled, the
+  # Whether psd (browser profiles in RAM) should be active. Set by
+  # roles/psd.nix; disabled on all hosts since 2026-12-15. When disabled, the
   # profile-sync-daemon package is not installed and profiles stay on disk.
   options.commonHm.enablePsd = lib.mkOption {
     type = lib.types.bool;
     default = false;
-    description = "Enable profile-sync-daemon (browser profiles in RAM) on >= 48 GiB hosts.";
+    description = "Enable profile-sync-daemon (browser profiles in RAM). Disabled on all hosts since 2026-12-15 (see roles/psd.nix).";
   };
 
   # Host this home-manager config is built for. Used to gate host-specific
@@ -92,6 +99,9 @@
     # `overrideDerivation` functions into home.packages below) so they land for
     # everyone regardless of whether the ai-unstable overlay is applied to this
     # user's pkgs; attrValues expands the attribute set into home.packages.
+    # Their document-font catalogs see the system fonts through the corpus
+    # built by craft-fonts.nix (see its header and packages/craft-apps'
+    # "Font discovery" section).
     # Calculator trio for every user: `qalc` (units, currency, diff/solve/
     # factor, statistics, dates, number bases — no integration, that needs
     # maxima/sympy), `numbat` (dimension-checked science — unit errors are type
@@ -120,6 +130,30 @@
       # ones, so buildEnv rejects the pair and fontconfig could not tell them
       # apart anyway.
       ++ lib.optionals config.commonHm.isCachyOS (with pkgs; [
+        (callPackage ../packages/extra-fonts { })
+        atkinson-hyperlegible
+        cascadia-code
+        cinzel
+        dm-sans
+        eb-garamond
+        fira-mono
+        fira-sans
+        inter
+        lato
+        lexend
+        libre-baskerville
+        libre-franklin
+        literata
+        nerd-fonts.meslo-lg
+        nunito-sans
+        plus-jakarta-sans
+        poppins
+        public-sans
+        recursive
+        source-serif
+        victor-mono
+        work-sans
+        zilla-slab
         ioskeley-mono.normal
         ioskeley-mono.normal-NL
         ioskeley-mono.normal-NF
@@ -369,8 +403,9 @@
         enable = true;
         indicator = true;
       };
-      # psd (profiles in RAM) is enabled per-host via commonHm.enablePsd, which
-      # is determined at build time from the host's actual RAM (>= 48 GiB).
+      # psd (profiles in RAM) is enabled per-host via commonHm.enablePsd
+      # (roles/psd.nix). Disabled on all hosts since 2026-12-15: profiles
+      # stay on disk.
       psd = lib.mkIf config.commonHm.enablePsd {
         enable = true;
       };

@@ -20,6 +20,18 @@ with lib;
       };
     }
 
+    # The mount-point guarantee for this host's /data (roles/data-volume.nix):
+    # ./hardware-configuration.nix:80-85 declares the LUKS /data btrfs mount with no
+    # `nofail`. Round 26 corrected the mechanism of record: a missing mount-point
+    # DIRECTORY would self-create (pinned systemd.mount(5) Where=), so the
+    # preparer's value is the residual classes in that module's header
+    # (the symlink/file states - round 27: the unit owns leaf, parents, and 0755
+    # mode per mount(5) DirectoryMode=); the boot-critical class
+    # that remains by design is a missing DISK (tmpfiles runs
+    # After=local-fs.target, too late for the mount either way). Same guarantee
+    # desktop-leto runs (ops/plans/2026-12-04-desktop-leto-data-volume.md).
+    ../../roles/data-volume.nix
+
     # laptop-hera-only modules.
     ../../apps/benchmark.nix
 
@@ -58,13 +70,12 @@ with lib;
   # logged in — same reason laptop-p16 lingers nicky (Orca runtime server).
   users.users.nicky.linger = true;
 
-  # This machine predates the fleet uid convention: aeiuno was created first
-  # here, so it is 1000 and nicky is 1001 — the opposite of hosts installed
-  # from scratch (users/aeiuno/aeiuno.nix pins 1001/1000). NixOS never changes
-  # an existing user's uid, and home-manager derives its activation UID check
-  # from these values, so without the override every home-manager-aeiuno and
-  # home-manager-nicky activation aborts with
-  #   UID is "1000", expected "1001"  (and the mirror image for nicky).
+  # laptop-hera predates the fleet UID convention: aeiuno is 1000 and nicky is
+  # 1001 (the fleet has aeiuno=1001, nicky=1000). The user modules
+  # (users/aeiuno/aeiuno.nix, users/nicky/nicky.nix) declare the fleet values;
+  # mkForce overrides them here so NixOS does not warn that existing user UIDs
+  # on disk do not match the config, and home-manager's auto-resolution of
+  # home.uid from the NixOS config then picks up the correct values.
   users.users.aeiuno.uid = mkForce 1000;
   users.users.nicky.uid = mkForce 1001;
 
@@ -121,10 +132,29 @@ with lib;
     '';
   };
 
+  # The /data directory itself, before its mount unit (see the import comment).
+  # `/sync` is a bind mount with no `nofail` (fileSystems."/sync" above, options
+  # `[bind]`), and its mount point was created only by a tmpfiles rule - which runs
+  # **after** local-fs.target. Round 26 corrected the mechanism of record: a missing
+  # mount-point leaf self-creates (pinned systemd.mount(5) Where= - for a bind, as
+  # a directory since the source is one), so the preparer's value is the residual
+  # classes in the module header (the legacy-symlink state, the file-at-path
+  # refusal) - for /sync the historical symlink risk is the live
+  # one. Round 19: the preparer covers it. tmpfiles sets the 2770 syncthing mode
+  # afterwards (it is the last writer at boot); the preparer owns the pre-mount
+  # existence and state only.
+  roles.data-volume.mountPoints = [
+    "/data"
+    "/sync"
+  ];
+
   # One-time migration: if the legacy /sync symlink is still there, swap it for
   # the mount point dir (the bind mount itself is handled by the unit above).
   system.activationScripts.syncthing-hera-data = {
-    deps = [ "users" "groups" ];
+    deps = [
+      "users"
+      "groups"
+    ];
     text = ''
       if [ -L /sync ]; then
         rm /sync
@@ -133,8 +163,11 @@ with lib;
     '';
   };
 
-  # 64 GiB RAM -> run browser profiles in RAM.
-  roles.psd.enable = true;
+  # Browser profiles stay on disk. psd was disabled on ALL hosts on
+  # 2026-12-15: profiles in tmpfs pin RAM that inference arenas and hugepage
+  # pools need, and on small hosts RAM is scarce anyway. The knob stays, so
+  # one line re-enables this host (see roles/psd.nix).
+  roles.psd.enable = false;
 
   # 64 GiB RAM -> /tmp in RAM. Volatile by nature, so no cleanOnBoot wipe
   # (deleting psd's tens of thousands of small profile files was slow at boot).

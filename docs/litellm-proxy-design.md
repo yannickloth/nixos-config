@@ -5,7 +5,7 @@
 One OpenAI-compatible endpoint for every agent on every host:
 
 ```
-http://server-nike.bee-blues.ts.net:4000/v1
+http://server-nike:4000/v1
 ```
 
 opencode, pi and any other client speak the same protocol and select a **rank
@@ -15,39 +15,135 @@ model (spelled like the upstream id), or an **unranked pay-as-you-go id**
 timeouts, cross-rank fallbacks and cost tracking.
 
 The proxy runs on **server-nike** and on **laptop-p16**, with the same config
-on both: each instance's loopback rows point at the Strata / Unsloth Studio
-engines running on its own host. laptop-p16's clients (opencode, pi, hermes)
-use the local instance on loopback (`http://127.0.0.1:4000/v1`), so its ranks
-keep resolving with no network at all. The other hosts (laptop-hera,
-laptop-xps, desktop-leto) are clients of the server-nike instance over
-Tailscale. Every proxy host exposes `tcp/4000` to the LAN and tailnet via
-`lib.privateNetRules`.
+on both. Each instance's loopback rows point at the Strata / Unsloth Studio
+engines that run on its own host. Both proxy hosts' clients (opencode, pi,
+hermes) use the local instance on loopback (`http://127.0.0.1:4000/v1`).
+**server-nike is the primary**: the laptop-p16 instance forwards every request
+to it first (see "Delegation and central logging"). server-nike then prices and
+counts the global AI use in one place. When server-nike is unreachable,
+laptop-p16 answers from its own deployments. The loopback endpoint keeps
+working. The other hosts (laptop-hera, laptop-xps, desktop-leto) are clients of
+the server-nike instance over Tailscale. Every proxy host exposes `tcp/4000` to
+the LAN and tailnet via `lib.privateNetRules`.
 
 The gateway is the primary path, not the only one. `users/opencode.nix` also
 defines one direct provider per backend (Z.ai Coding Plan, Kimi, DeepSeek,
-Hetzner, CheaperInference, the two Strata engines, Unsloth Studio), so
-opencode and pi keep working when server-nike, the `litellm-proxy` unit or
-the Tailscale path to it is down. Direct selection is explicit — neither
-client fails over across providers automatically (see "Client wiring").
+CheaperInference, the two Strata engines, Unsloth Studio), so every configured
+harness (opencode/opencode-desktop, pi, hermes, Freehand, Dial, Magpie,
+DeepSeek Harness) keeps working when server-nike, the `litellm-proxy` unit or
+the Tailscale path to it is down. Direct selection is explicit — clients do not
+fail over across providers automatically (see "Client wiring").
 
 ## Topology
 
 ```
-opencode / pi / hermes ── laptop-p16 (NixOS): http://127.0.0.1:4000/v1
-                        └─ every other host:  http://server-nike.bee-blues.ts.net:4000/v1
+opencode / pi / hermes ── server-nike (NixOS): http://127.0.0.1:4000/v1
+                        ├─ laptop-p16 (NixOS): http://127.0.0.1:4000/v1
+                        └─ every other host:   http://server-nike:4000/v1
     │
     ▼
 LiteLLM proxy (server-nike and laptop-p16, loopback for local backends)
+    ├──→ server-nike proxy server-nike:4000          (laptop-p16 order-0 delegation)
     ├──→ PostgreSQL 18    127.0.0.1:5432              (admin UI, keys, spend)
     ├──→ Strata           127.0.0.1:8080/v1          (sergeant, second-lieutenant and warrant-officer fallback)
     ├──→ Unsloth Studio   127.0.0.1:8888/v1          (sergeant order-2 tier only)
     ├──→ Strata           laptop-p16:8080/v1         (lieutenant)
-    ├──→ Hetzner          inference.hetzner.com/v1   (ranks + every Hetzner id)
     ├──→ DeepSeek         api.deepseek.com           (paid, explicit)
     ├──→ Z.AI             api.z.ai/api/coding/paas/v4 (paid subscription, explicit)
     ├──→ Kimi             api.kimi.com/coding/v1     (paid subscription, explicit)
     └──→ CheaperInference api.cheaperinference.com/v1 (paid, explicit)
 ```
+
+## Delegation and central logging
+
+server-nike is the primary instance. It is also the collector of record. The
+laptop-p16 instance forwards every model to server-nike. To do this it uses
+`delegateProxyBaseURL`: one extra `order: 0` deployment per model name. The
+primary then routes the request. The primary also writes the request to its
+PostgreSQL spend log. A delegated request is priced and counted once, on
+server-nike. The delegated row on laptop-p16 carries zero cost. The same
+usage is never counted twice. Delegation also raises `router_settings`'s
+`max_fallbacks` from 2 to 7. LiteLLM spends the fallback budget on the order
+tiers before the cross-rank cascade. The longest cascade is lieutenant to
+second-lieutenant to warrant-officer. Starting from lieutenant's delegated row,
+one hop reaches lieutenant's local tier, three walk second-lieutenant's tiers,
+and three more cover warrant-officer: 7. A LiteLLM build that carries the
+requested tier into the cascade skips the target's delegated row and needs
+fewer hops. 7 is the maximum over the documented chains, so it covers both
+behaviours.
+
+When server-nike is unreachable, the `order: 0` deployment fails. The router
+then drops to the local deployments that follow it. Those rows are unchanged.
+They keep their own order tiers and their own failover. laptop-p16 continues to
+answer ranks, explicit ids and the unranked pool from its local Strata and
+Unsloth engines. It also answers from the cloud providers directly. That
+traffic is the only part the central spend log cannot see. It is also exactly
+the traffic that a primary outage produces.
+
+This default-first rule is structural, not a property of the routing strategy.
+LiteLLM filters deployments to the lowest `order` tier **before** it applies
+`routing_strategy` (upstream LiteLLM 1.86.0 `router.py`, line 10195), so `least-busy` can never pick a local
+laptop-p16 row while the delegated row is healthy. Verified 2026-12-11 against
+the generated laptop-p16 config (33 model groups, 77 rows): every group carries
+exactly one `order: 0` row at `http://server-nike:4000/v1` with
+`num_retries: 0`, and no local row sits at order 0. `tests/unit.nix`
+(`testDelegationIsDefaultFirst`) asserts the same shape, so a later edit cannot
+quietly promote a local row above the delegation.
+
+Two operational notes:
+
+- The delegation authenticates with `LITELLM_MASTER_KEY`, which
+  `derive-keys-env.py` (NixOS) and the home-manager derive script (CachyOS)
+  export from the shared secret on every proxy host. A rotation is picked up
+  without a rebuild. The primary therefore records the traffic under the shared
+  master key, not under a per-client key. Set the OpenAI `user` field in the
+  request body to keep per-client attribution.
+- The delegated row uses larger budgets than the primary's own rows
+  (`timeout: 900` against 600, `stream_timeout: 300` against 180). A legitimate
+  Strata lazy load on the primary is then never cut off here. One attempt only
+  (`num_retries: 0`) keeps an outage short. A failed primary normally fails
+  quickly: `NXDOMAIN` for the MagicDNS name, or `ECONNREFUSED`. Only a
+  black-holed route can hold the request until the stream budget expires. This
+  wait is the cost of a correct failover during a slow primary. Resolution
+  stays on MagicDNS and adds no static host entry. A down tailnet then fails
+  the name early. It does not hold a stale address.
+- Both proxy units set `DISABLE_AIOHTTP_TRANSPORT=True`. LiteLLM 1.86.0
+  defaults to `AiohttpTransport` (`litellm/__init__.py`,
+  `llms/custom_httpx/http_handler.py`), which resolves names with
+  `aiodns`/c-ares instead of system `getaddrinfo`. c-ares bypasses NSS and
+  fails on MagicDNS short names; on Tailscale FQDNs it also aborts when the
+  empty `AAAA` answer (`NODATA`) accompanies a valid `A` record. The router
+  then drops every delegated row to the local fallback. `httpx` uses system
+  `getaddrinfo` and resolves MagicDNS names on both CachyOS and NixOS.
+
+## Load distribution across the Strata engines
+
+The two Strata engines do not run at the same speed: server-nike measures about
+65-70 tokens per second, laptop-p16 about 35-40. Each rank that uses Strata
+therefore carries a `weight` per deployment: `weight: 65` on the server-nike
+engine and `weight: 35` on the laptop-p16 engine. The weights are constants
+measured on 2026-12-01, kept for provenance only. The router runs
+`least-busy`: it picks the deployment with the fewest in-flight requests inside
+the order tier, so the free engine takes the call and the slower engine is
+chosen when the fast one is busy, not at a fixed 35 % rate. A weighted random
+pick (`simple-shuffle`, the setting before 2026-12-11) could not see queue
+depth and sent work to a saturated single-slot engine while the other idled;
+measured on 2026-12-11: request-duration p50 132 s, p95 273 s on the delegated
+rank rows, with both slots busy at once. The loopback row carries the host's own
+engine weight, so laptop-p16's NixOS instance labels its own engine 35, not 65.
+
+A weight is now provenance only: `least-busy` counts in-flight requests and never
+reads `weight`, so a row without one cannot be starved by a weighted peer. The
+values stay on every Strata row so the measured throughput of each engine is
+readable from the config, and so a future switch back to a weighted strategy
+would not silently give the other row 0.
+
+LiteLLM runs the cross-rank cascade only for a model group with more than one
+order level. The delegating host always has two levels, because delegation adds
+`order: 0`. On the primary, `lieutenant` and `lieutenant-v` have a single
+balanced level, so their cascade stays inert there. Giving them two levels
+would turn the balanced pair into a priority pair and defeat the shared load,
+so the cascade is left off for those two ranks on the primary.
 
 The proxy `After=` `user@1000.service` so it waits for the user manager,
 within which `strata.service` runs (same unit ordering on server-nike and
@@ -62,7 +158,7 @@ fallback, which answers when the resident Strata engine is absent. The direct
 `unsloth` provider in `users/opencode.nix` uses the same loopback URL, so a
 host with a local Studio reaches its own. From hosts without one, the
 server-nike Studio endpoint
-(`http://server-nike.bee-blues.ts.net:8888/v1`) carries the System One MCP
+(`http://server-nike:8888/v1`) carries the System One MCP
 and tools that need a Studio-native id.
 
 **Why the local tiers share one model.** server-nike cannot hold two different
@@ -73,25 +169,27 @@ tier, never a routine target.
 
 ### Local model policy
 
-One resident Strata model serves the whole local stack; the Studio Nemotron is
-sergeant's last-resort tier:
+One resident Strata model per instance serves the whole local stack; the Studio
+Nemotron is sergeant's last-resort tier:
 
 | Local model | Role |
 | --- | --- |
-| `swift-1.5-iq3_xxs` (Swift 1.5, served by Strata) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale); simple-shuffle picks within the order tier |
+| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count) |
+| `swift-1.5-iq3_xxs` (the same family, IQ3_XXS, served by Strata on **laptop-p16**) | the same six ranks at the same orders, weight 35. The quant differs per instance: server-nike's 48 GiB hugepage pool covers the IQ3_S arena, while laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models") |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | sergeant order 2 — only when the Strata engine cannot answer |
 
-**How the two-instance shuffle works.** LiteLLM has no cross-`model_name`
+**How the two-instance pair works.** LiteLLM has no cross-`model_name`
 deployment reference: one model_name cannot reuse another's deployments. So
 each rank that uses Strata carries the instance pair itself — two same-`order`
-deployments (one per instance), each `max_parallel_requests: 1`. `simple-shuffle`
-picks randomly within the order tier (two in-flight slots), a failure on one
+deployments (one per instance), each `max_parallel_requests: 1`. `least-busy`
+picks the instance with fewer in-flight requests (two in-flight slots), a
+failure on one
 instance promotes the other mid-retry, and only when both fail does the rank's
 fallback chain fire. The `stream_timeout` on these rows (180 s) is the
 first-token budget and must cover the engine's lazy load (~130 s after an idle
-unload). The loopback engine runs with no key set; p16's current Strata build
-requires a real key, so until that is fixed on p16 those rows 401 and their 5 s
-cooldown keeps traffic on the loopback row.
+unload). Both engines accept the literal `strata` key; verified 2026-12-01 on
+laptop-p16 over loopback and the tailnet address (401 without a key, 200 with
+it).
 
 The rest of the Studio library (`unsloth/Qwen3.6-35B-A3B-MTP-GGUF` and the
 older entries: translation, OCR, LFM2.5, Qwythos, Swift-Bonsai, Qwen3.5-9B,
@@ -106,9 +204,9 @@ its `model_list`.
 | Rank | Proxy name | Deployments (order) | Context | Notes |
 | --- | --- | --- | --- | --- |
 | Sergeant (OR-4) | `sergeant` | 1: `swift-1.5` @ Strata (shuffle server-nike + laptop-p16) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 300s timeout / 120s stream, explicit-only; order 2 is last resort |
-| Warrant Officer (OR-8) | `warrant-officer` | 1: Qwen3.6 @ Hetzner · 2: `swift-1.5` @ Strata (shuffle) | 262144 / 262144 | free-cloud primary, local Strata fallback; different models per order, same window |
-| Warrant Officer (vision) | `warrant-officer-v` | same deployments as `warrant-officer` | 262144 / 262144 | the `-v` slot carries vision (both deployments are vision-capable, verified) |
-| Second Lieutenant (OF-1a) | `second-lieutenant` | 1: Qwen3.8-27B @ Hetzner · 2: `swift-1.5` @ Strata (shuffle) | 262144 / 262144 | free cloud primary, resident local fallback |
+| Warrant Officer (OR-8) | `warrant-officer` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
+| Warrant Officer (vision) | `warrant-officer-v` | same deployments as `warrant-officer` | 262144 | the `-v` slot carries vision (both Strata engines are vision-capable, verified) |
+| Second Lieutenant (OF-1a) | `second-lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
 | Lieutenant (OF-1b) | `lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | default; two in-flight slots (one per Strata instance) via shuffle; 262144 is the window the engines serve (`--max-context`, live `n_ctx`), not the model's native 384K |
 | Lieutenant (vision) | `lieutenant-v` | same deployment as `lieutenant` | 262144 | same model; the `-v` slot carries vision |
 | Captain (OF-2) | `captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped |
@@ -129,8 +227,6 @@ upstream id — one name, one deployment, no failover in or out:
 | `k3.1-pro` · `k3` · `k3-256k` · `kimi-for-coding` | Kimi |
 | `glm-5.3` · `glm-5.3-flash` · `glm-5-turbo` | Z.AI Coding Plan |
 | `deepseek-flash` · `deepseek-v4-pro` | DeepSeek direct |
-| `Qwen/Qwen3.6-35B-A3B` · `Qwen/Qwen3.6-35B-A3B-FP8` | 35B-A3B MoE @ Hetzner (FP8 weights) — the `warrant-officer` cloud deployment, without its local Strata fallback |
-| `Qwen/Qwen3.8-27B` · `Qwen3.8-27B` | dense 27B @ Hetzner — the `second-lieutenant` deployment |
 
 Unranked pay-as-you-go (explicit selection only, never auto-fallback) is
 **CheaperInference only** — the reseller's OpenAI/Anthropic catalogue plus the
@@ -142,22 +238,23 @@ cash twin of the Coding Plan's GLM-5.3:
 | `gpt-5.6-luna` | CheaperInference |
 | `claude-sonnet-5.5` | CheaperInference |
 | `claude-opus-5.5` | CheaperInference |
-| `glm-5.3-payg` | CheaperInference pay-per-token (named `-payg` so the plan id `glm-5.3` stays the subscription) |
+| `glm-5.3-payg` | CheaperInference pay-per-token (upstream id `glm-5.3`; proxy alias `-payg` so the plan id `glm-5.3` stays the subscription; direct provider uses `glm-5.3`) |
 
 Asking for an explicit name lands on that single deployment: no local Strata
-failover (that is `warrant-officer`'s job), no cross-rank fallback in or out.
-Both Hetzner models are natively multimodal (verified by pixel-color tests), so
-their ids can carry images too; the rank names stay the recommended path.
+failover, no cross-rank fallback in or out.
 
 ## Routing behavior
 
 - **Priority is `litellm_params.order`**, not weights. Lower order is tried
-  first; `simple-shuffle` picks randomly only within the current order tier.
-  No `rpm`, `tpm` or `weight` knobs are used.
+  first; `least-busy` picks inside the current order tier by in-flight count.
+  No `rpm` or `tpm` knobs are used. `weight:` sits on the Strata rows for
+  provenance (65 / 35, measured throughput) and does not select a deployment —
+  measured 2026-12-11, a weighted lottery over two single-slot engines sent
+  work to the saturated one while the other idled.
 - **Intra-rank failover** is a same-`model_name` deployment list. The router
   retries within the tier, then moves to the next order tier. Multi-model ranks
-  order their deployments subscription → pay-per-token → free cloud → local, so
-  a quota-exhausted subscription is the first tier to be promoted through.
+  order their deployments subscription → pay-per-token → local, so a
+  quota-exhausted subscription is the first tier to be promoted through.
 - **Cross-rank fallbacks stop at warrant-officer**:
   `lieutenant → second-lieutenant → warrant-officer`. Sergeant is explicit-only:
   its swift-1.5 pool is the same Strata deployment that second-lieutenant and
@@ -169,15 +266,31 @@ their ids can carry images too; the rank names stay the recommended path.
   worse than a visible error.
 - **The pre-call context check enforces each deployment's window.** The Strata
   rows now advertise `max_input_tokens: 262144` (the window `strata launch`
-  writes and the engine reports as `n_ctx`), the same window the Hetzner rows
-  serve. The check therefore no longer moves a long prompt from a local rank to
-  the free cloud; it only separates the smaller paid rows (200K `glm-5-turbo`,
-  262K `k3-256k`) from the 1M rows. Above 262144 tokens nothing in the free
-  stack can hold the prompt.
+  writes and the engine reports as `n_ctx`). The check therefore only separates
+  the smaller paid rows (200K `glm-5-turbo`, 262K `k3-256k`) from the 1M rows.
+  Above 262144 tokens no free local deployment can hold the prompt.
+- **Reasoning effort and thinking budget are rank properties.** The Strata
+  rows carry `reasoning_effort` and a `reasoning_budget_tokens` ceiling per
+  rank; the policy, the measured dial and the `drop_params` trap live in
+  `docs/ai-ranks.md`, "Reasoning effort and thinking budget". Three facts a
+  maintainer needs here:
+  - `drop_params: true` removes any parameter LiteLLM does not associate with
+    the model. For an unknown id such as `swift-1.5-iq3_xxs` that silently
+    kills `reasoning_effort`; the escape hatch is `allowed_openai_params`, and
+    every local row that pins a level lists it. `reasoning_budget_tokens` needs
+    no allowlist: it is not an OpenAI parameter, so it rides `extra_body`.
+  - Strata maps `high` to `xhigh`, and the model template defaults to `xhigh`
+    (Strata's `serve/frontend.py`, pinned engine lines 199-202), so an unpinned local deployment already
+    thinks at the deepest level. The level is a **default**; the budget is a
+    **ceiling**.
+  - The caller's parameters win over the deployment's (`litellm/router.py`:
+    `{**litellm_params, …, **kwargs}`), so a client can override a rank's level
+    while the row's budget still applies.
+
 - **Vision lives on `-v` ranks**: the ladder ranks whose deployments see images
   get a `-v` sibling serving the same deployment list (`warrant-officer-v`,
-  `lieutenant-v` — both verified by pixel-color tests; `second-lieutenant`'s
-  Qwen3.8-27B accepts images too but stays text-only by contract). Paid
+  `lieutenant-v` — both verified by pixel-color tests; Swift 1.5 on Strata
+  accepts images too but `second-lieutenant` stays text-only by contract). Paid
   vision slots: `captain-v` (deepseek-flash, provider-spec modality),
   `major-v` (1: kimi-for-coding → 2: glm-5.3-flash — K2.8 is image-capable per
   Kimi's model table + live endpoint metadata + third-party pixel tests,
@@ -226,8 +339,8 @@ stack and every subscription deployment are explicitly zero-cost:
   `major-v`, `lieutenant-colonel`, `lieutenant-colonel-v`,
   `brigadier-general`, `brigadier-general-v`, and the Kimi / Z.ai explicit
   ids): quota, not tokens;
-- Hetzner deployments (the `warrant-officer` / `second-lieutenant` cloud
-  deployments and the four free-cloud ids): free tier, no per-token charge.
+- Hetzner Inference was removed from this stack on 2026-12-16 (the free
+  experiment ended and its Qwen models were retired).
 
 The DeepSeek rows (`captain` / `captain-v`, `captain-commandant`'s cash row,
 `major`'s order-3 row, and the `deepseek-flash` / `deepseek-v4-pro` explicit
@@ -263,9 +376,12 @@ The store never contains a key. `litellm-proxy-env.service` (root oneshot):
 The proxy unit sets `EnvironmentFile=/run/litellm-proxy.env`, so every
 `LITELLM_*` variable is exported to the LiteLLM process, and the store config
 references them through LiteLLM's `os.environ/VAR` resolver. No secret is ever
-written into the Nix store or into a second config file.
+written into the Nix store or into a second config file. The home-manager
+(CachyOS) unit writes `%t/litellm-proxy.env`
+(`$XDG_RUNTIME_DIR/litellm-proxy.env`, mode 0600) instead of `/tmp`, so
+`systemd-tmpfiles` cannot remove the env file while the proxy runs.
 
-The same secret entry under `http://server-nike.bee-blues.ts.net:4000/v1` is
+The same secret entry under `http://server-nike:4000/v1` is
 the master key. `setupOpenCodeKeys` materializes it as
 `~/.config/opencode/keys/litellm-proxy.key`; clients and gateway therefore
 always agree.
@@ -288,8 +404,9 @@ Rotating a key:
 ## Client wiring (`users/opencode.nix`)
 
 opencode and pi have the rank gateway as their primary provider (the example
-shows laptop-p16's loopback URL; every other host builds the server-nike
-Tailscale URL — see `proxyBaseURL` in `users/opencode.nix`):
+shows the loopback URL that server-nike and laptop-p16 build; every other host
+builds the server-nike Tailscale URL — see `proxyBaseURL` in
+`users/opencode.nix`):
 
 ```json
 {
@@ -308,11 +425,18 @@ Tailscale URL — see `proxyBaseURL` in `users/opencode.nix`):
 ```
 
 The full table also carries the other ranks (including every `-v` slot), the
-explicit model ids of the ranked models, the four Hetzner ids and the
-unranked CheaperInference ids. The client table only holds display names, the
+explicit model ids of the ranked models and the unranked CheaperInference ids. The client table only holds display names, the
 researched context/output limits (opencode compacts at `limit.context`) and the
 modality flags consumed by pi. Routing and deployment metadata live in the
 proxy config; keep the two in step when adding a model.
+
+**Display names.** Keep the two name classes separate. A rank card's display
+name never names a model. A model card's display name never names a rank.
+Harnesses search the model list on the id and the display name, so a mixed
+name returns the wrong entries: a search for `Warrant` must return only the
+warrant ranks, and a search for `Kimi` only the Kimi model cards. The
+rank-to-model mapping stays in `config.yaml` and `docs/ai-ranks.md`, where a
+model swap updates it in one place.
 
 **Direct providers (the no-gateway path).** One extra provider per backend
 lets the harnesses use the subscription and other models without LiteLLM, so
@@ -324,19 +448,13 @@ not leave them without a model:
 | `zai` | `https://api.z.ai/api/coding/paas/v4` | `zai.key` |
 | `kimi` | `https://api.kimi.com/coding/v1` | `kimi.key` |
 | `deepseek` | `https://api.deepseek.com` | `deepseek.key` |
-| `hetzner` | `https://inference.hetzner.com/v1` | `hetzner.key` |
 | `cheaperinference` | `https://api.cheaperinference.com/v1` | `cheaperinference.key` |
 | `strata-nike` / `strata-p16` | the two Strata engines, port 8080 | literal `strata` (the STRATA_API_KEY default) |
 | `unsloth` | `http://127.0.0.1:8888/v1` (the local Studio; keyless-localhost, shared key) | `unsloth.key` |
 
 Every direct provider reuses the model cards of the proxy table (one card per
 model in `users/opencode.nix`, grouped per backend), so display names, limits
-and modality flags cannot drift between the two paths. One known mismatch is
-inherited from the earlier client table: the four CheaperInference cards
-carry `attachment = true`, while the proxy's rows for those ids leave
-`supports_vision` unset. Harmless at runtime (LiteLLM does no vision
-pre-call filtering); tighten both sides together once the CI pool's image
-support is verified. Selection is explicit:
+and modality flags cannot drift between the two paths. Selection is explicit:
 neither opencode nor pi fails over across providers, so when the gateway is
 down, pick a direct model (for example `zai/glm-5.3`, `kimi/k3.1-pro` or
 `strata-p16/swift-1.5-iq3_xxs`). A direct call draws the same quota or
@@ -347,13 +465,16 @@ provider set from `~/.pi/agent/models.json`, generated from the same Nix
 table, with `apiKey: "!cat ~/.config/opencode/keys/<name>.key"` (literal
 keys, such as Strata's `strata`, pass through unchanged).
 
-hermes (Nicky only, `users/nicky/nicky-hm.nix`) is wired through the same
-secret: a `proxy` custom provider carries the gateway master key via
-`key_env: LITELLM_MASTER_KEY`, and `zai-coding` / `kimi-code` custom providers
-point straight at the two subscription endpoints via `ZAI_CODING_API_KEY` /
-`KIMI_CODE_API_KEY` — all upserted into `~/.hermes/.env` from the
-`opencode-keys` agenix secret by the `writeHermesEnv` activation. So hermes,
-too, can switch off the gateway and call the plan endpoints directly.
+hermes (all users, `users/opencode.nix`) is wired through the same shared
+provider table: its `providers` dict carries `proxy` plus every direct backend
+(`zai-coding`, `kimi-code`, `deepseek`, `cheaperinference`, and the local
+engines on inference hosts), each with its full configured model list and
+`key_env`. `writeHermesEnv` upserts the same keys into `~/.hermes/.env` from
+the shared key source. The other AI tools use one shared provider table too:
+Freehand (`~/.freehand/config.json` + `auth.json`), Dial (`~/.dial/config.toml`),
+Magpie (`~/.config/magpie/providers.json`), and DeepSeek Harness
+(`~/.dsh/cordis.patch.yml` + `~/.dsh/.env`). They all route through the gateway
+and keep the direct providers available.
 
 ## Deployment
 
@@ -393,7 +514,7 @@ downloads happen at runtime. The first proxy start applies the schema with
 ## Admin UI
 
 ```
-http://server-nike.bee-blues.ts.net:4000/ui/
+http://server-nike:4000/ui/
 ```
 
 Login with username `admin` and the proxy master key (the same value as
@@ -407,7 +528,7 @@ the exported HTML routes; `/ui/login.html` is not needed.
 Health and model list:
 
 ```sh
-KEY=$(sudo cat /etc/secrets/opencode-keys.env | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().split("=",1)[1])["http://server-nike.bee-blues.ts.net:4000/v1"])')
+KEY=$(sudo cat /etc/secrets/opencode-keys.env | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().split("=",1)[1])["http://server-nike:4000/v1"])')
 curl -s http://127.0.0.1:4000/health/liveliness
 curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:4000/v1/models
 ```
@@ -433,9 +554,10 @@ Adding a model: add the deployment to `services/litellm-proxy.nix`, add the
 model card to the backend's shared card group in `users/opencode.nix` (it
 then appears on the gateway and on that backend's direct provider), commit,
 switch on each proxy host (server-nike, laptop-p16), then run the health +
-completion checks. For a local model, confirm its id and served context
-first: `GET http://127.0.0.1:8080/v1/models` for Strata, `GET
-http://127.0.0.1:8888/api/inference/models` for Studio.
+completion checks. Name the card `<model id> @ <backend> (<cost class>)`; do
+not put a rank name in it (see **Display names** above). For a local model,
+confirm its id and served context first: `GET http://127.0.0.1:8080/v1/models`
+for Strata, `GET http://127.0.0.1:8888/api/inference/models` for Studio.
 
 ## References
 

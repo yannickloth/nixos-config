@@ -1,20 +1,23 @@
 # LiteLLM proxy — the rank gateway in front of every LLM backend.
 #
 # One OpenAI-compatible endpoint (port 4000) for opencode, pi and any other
-# agent client: laptop-p16 uses its own instance on loopback
-# (http://127.0.0.1:4000/v1, so its ranks resolve with no network at all),
-# every other host reaches the server-nike instance over Tailscale
-# (http://server-nike.bee-blues.ts.net:4000/v1). server-nike hosts the proxy
-# next to the swift-1.5 pool (two Strata instances: loopback on server-nike,
-# one Tailscale hop from laptop-p16).
+# agent client: server-nike and laptop-p16 each use their own instance on
+# loopback (http://127.0.0.1:4000/v1). laptop-p16 delegates every model to
+# server-nike first (see delegateProxyBaseURL) and falls back to its local
+# deployments when server-nike is unreachable, so server-nike is where the
+# global spend log and latency metrics live. Every other host reaches the
+# server-nike instance over Tailscale (http://server-nike:4000/v1). server-nike
+# hosts the proxy next to the swift-1.5 pool: two Strata instances, one per
+# host (server-nike serves swift-1.5-iq3_s, laptop-p16 serves
+# swift-1.5-iq3_xxs — see "Local model policy" in docs/litellm-proxy-design.md).
 # Three classes of model name:
 #   - the rank ladder of docs/ai-ranks.md. Every model of every ranked provider
-#     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API,
-#     Hetzner Inference — plus the two local models (Swift 1.5 on Strata,
+#     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API —
+#     plus the two local models (Swift 1.5 on Strata,
 #     Nemotron on Studio) holds a rank slot, so a model swap never needs a
 #     client-config change;
 #   - one explicit name per ranked model, spelled exactly like the upstream id
-#     (k3.1-pro, glm-5.3-flash, deepseek-flash, the four Hetzner ids, ...), for
+#     (k3.1-pro, glm-5.3-flash, deepseek-flash, ...), for
 #     callers that want the model itself rather than a rank;
 #   - the unranked pay-as-you-go pool: CheaperInference only (the ladder does
 #     not cover its OpenAI/Anthropic models) plus glm-5.3-payg, the cash twin
@@ -38,7 +41,12 @@
 # running on its own host. The host firewall exposes tcp 4000 to the private
 # ranges (LAN + tailnet) via lib.privateNetRules.
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.litellm-proxy;
@@ -47,25 +55,28 @@ let
   # pkgs.litellm. nixpkgs does not run `prisma generate`, so do it at build time
   # in a writable copy of the prisma Python package. The generated package is
   # put first on PYTHONPATH by the proxy service.
-  prismaPython = pkgs.runCommand "litellm-prisma-python" {
-    nativeBuildInputs = [
-      pkgs.nodejs
-      pkgs.openssl
-      pkgs.prisma_6
-      pkgs.python3Packages.prisma
-    ];
-  } ''
-    mkdir -p $out
-    cp -a ${pkgs.python3Packages.prisma}/lib/python3.13/site-packages/prisma $out/prisma
-    chmod -R u+w $out/prisma
-    cp ${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/schema.prisma ./schema.prisma
-    export PYTHONPATH=$out
-    export PRISMA_PY_DEBUG_GENERATOR=1
-    export PATH=${pkgs.prisma_6}/bin:${pkgs.python3Packages.prisma}/bin:${pkgs.nodejs}/bin:$PATH
-    prisma generate --schema ./schema.prisma
-    rm -f $out/prisma/generator/debug-*.json
-    find $out/prisma -name __pycache__ -type d -prune -exec rm -rf {} +
-  '';
+  prismaPython =
+    pkgs.runCommand "litellm-prisma-python"
+      {
+        nativeBuildInputs = [
+          pkgs.nodejs
+          pkgs.openssl
+          pkgs.prisma_6
+          pkgs.python3Packages.prisma
+        ];
+      }
+      ''
+        mkdir -p $out
+        cp -a ${pkgs.python3Packages.prisma}/lib/python3.13/site-packages/prisma $out/prisma
+        chmod -R u+w $out/prisma
+        cp ${pkgs.litellm}/lib/python3.13/site-packages/litellm/proxy/schema.prisma ./schema.prisma
+        export PYTHONPATH=$out
+        export PRISMA_PY_DEBUG_GENERATOR=1
+        export PATH=${pkgs.prisma_6}/bin:${pkgs.python3Packages.prisma}/bin:${pkgs.nodejs}/bin:$PATH
+        prisma generate --schema ./schema.prisma
+        rm -f $out/prisma/generator/debug-*.json
+        find $out/prisma -name __pycache__ -type d -prune -exec rm -rf {} +
+      '';
 
   # Read-only Prisma CLI cache for LiteLLM's runtime `prisma db push` and
   # `prisma migrate diff` calls. All engines are supplied via environment
@@ -125,9 +136,11 @@ let
     # LITELLM_UNSLOTH_API_KEY backs sergeant's order-2 tier (Studio Nemotron),
     # used only when the resident Strata engine cannot answer.
     mapping = {
-        "LITELLM_MASTER_KEY": "http://server-nike.bee-blues.ts.net:4000/v1",
-        "LITELLM_UNSLOTH_API_KEY": "http://server-nike.bee-blues.ts.net:8888/v1",
-        "LITELLM_HETZNER_API_KEY": "https://inference.hetzner.com/api/v1",
+        # Local services try hostname first, loopback as fallback.
+        # This keeps the proxy working regardless of which URL the secret
+        # file was encrypted with (server-nike vs 127.0.0.1).
+        "LITELLM_MASTER_KEY": ["http://server-nike:4000/v1", "http://127.0.0.1:4000/v1"],
+        "LITELLM_UNSLOTH_API_KEY": ["http://server-nike:8888/v1", "http://127.0.0.1:8888/v1"],
         "LITELLM_DEEPSEEK_API_KEY": "https://api.deepseek.com",
         "LITELLM_ZAI_API_KEY": "https://api.z.ai/api/paas/v4/",
         "LITELLM_KIMI_API_KEY": "https://api.kimi.com/coding/v1",
@@ -140,13 +153,19 @@ let
 
     missing = []
     lines = []
-    for var, url in mapping.items():
-        value = keys.get(url)
-        if not value:
+    for var, urls in mapping.items():
+        # Support both single URL (str) and priority list (list of str)
+        urlList = urls if isinstance(urls, list) else [urls]
+        found = False
+        for url in urlList:
+            value = keys.get(url)
+            if value:
+                lines.append(f"{var}={value}")
+                found = True
+                break
+        if not found:
             missing.append(var)
-            print(f"litellm-proxy: no key for {url} in {SRC}; {var} unset", file=sys.stderr)
-            continue
-        lines.append(f"{var}={value}")
+            print(f"litellm-proxy: no key for {urlList[0]} in {SRC}; {var} unset", file=sys.stderr)
 
     if missing:
         print(f"litellm-proxy: refusing to start with missing keys: {', '.join(missing)}", file=sys.stderr)
@@ -173,19 +192,30 @@ let
 
   # The proxy configuration. Rationale for every section:
   # docs/litellm-proxy-design.md ("The configuration" + doc references).
+  # Measured Strata throughput per engine: server-nike ~65-70 tok/s,
+  # laptop-p16 ~35-40. The loopback row is this host's own engine, so its
+  # weight and model follow the host, not the file: server-nike serves
+  # swift-1.5-iq3_s, laptop-p16 serves swift-1.5-iq3_xxs (one model per
+  # instance; docs/ai-ranks.md, "Local models"). CachyOS is the same machine
+  # as laptop-p16 (packages/litellm-proxy/home.nix), so its rows are all 35
+  # and IQ3_XXS.
+  localStrataWeight = if config.networking.hostName == "laptop-p16" then "35" else "65";
+  localStrataModel =
+    if config.networking.hostName == "laptop-p16" then "swift-1.5-iq3_xxs" else "swift-1.5-iq3_s";
+
   proxyConfig = ''
     # =============================================================================
     # LiteLLM proxy — rank gateway (server-nike:4000)
     #
     # - One model_name = one rank, or one explicit model id of a ranked model.
     #   Same-named deployments are ordered by litellm_params.order (lower =
-    #   tried first): subscription -> pay-per-token -> free cloud -> local. The
+    #   tried first): subscription -> pay-per-token -> local. The
     #   router retries within a tier, then fails over to the next tier, then to
     #   cross-rank fallbacks (free ranks only).
     # - A 429 puts a deployment on a 5s cooldown immediately and promotes the
     #   next order tier mid-retry, so a quota-exhausted subscription costs at
     #   most one probe per cycle.
-    # - Local, free-cloud and subscription deployments are explicitly zero-cost:
+    # - Local and subscription deployments are explicitly zero-cost:
     #   spend tracking still logs tokens/latency/model_group, and budget checks
     #   treat quota as free (it is: hardware + subscriptions). The DeepSeek rows
     #   behind captain / captain-commandant / major are priced by the cost map;
@@ -200,12 +230,12 @@ let
       # RANK LADDER
       #
       # Every model of the ranked providers — Z.ai Coding Plan, Kimi Code (legacy
-      # Allegretto plan), DeepSeek API, Hetzner Inference — plus the two local
-      # models (Swift 1.5 on Strata, Nemotron on Studio) holds a rank slot;
+      # Allegretto plan), DeepSeek API — plus the two local models (Swift 1.5 on
+      # Strata, Nemotron on Studio) holds a rank slot;
       # docs/ai-ranks.md carries the mapping and its evidence. Two rules govern
       # the ladder:
       #   - Intra-rank deployment order (litellm_params.order, lowest first):
-      #     subscription quota -> pay-per-token API -> free cloud -> local.
+      #     subscription quota -> pay-per-token API -> local.
       #     A quota-exhausted subscription falls to the next tier, never the
       #     other way round.
       #   - Anything paid is an explicit selection: no cross-rank fallback in or
@@ -218,24 +248,30 @@ let
       # ===========================================================================
 
       # ---------------------------------------------------------------------------
-      # Standing stack (local + free cloud): the auto-fallback ladder
+      # Standing stack (local): the auto-fallback ladder
       #
-      # One Strata model (swift-1.5-iq3_xxs) runs on two machines: server-nike
-      # (loopback, co-located with the proxy) and laptop-p16 (one Tailscale hop).
+      # One Strata model per instance: server-nike serves swift-1.5-iq3_s
+      # (loopback, co-located with the proxy) and laptop-p16 serves
+      # swift-1.5-iq3_xxs (one Tailscale hop). Same family, different quant:
+      # server-nike's 48 GiB hugepage pool covers the IQ3_S arena, and
+      # laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models").
       # LiteLLM has NO cross-model_name deployment reference: a model_name cannot
       # "use" another model_name's deployments. So every rank that uses Strata
       # carries the instance pair itself — two same-order deployments, one per
-      # instance, each max_parallel_requests: 1. simple-shuffle picks randomly
-      # within the order tier (two in-flight slots, vs. 1 on any single
-      # instance); a failure on one instance promotes the other mid-retry, and
-      # only when both fail does the rank's fallback chain fire.
+      # instance, each max_parallel_requests: 1. The router picks with
+      # least-busy (see router_settings): the engine with fewer in-flight
+      # requests wins, which is what keeps an idle instance working while the
+      # other is saturated. The rows still carry `weight:` (65 server-nike, 35
+      # laptop-p16, measured ~65-70 vs ~35-40 tok/s) for provenance only —
+      # least-busy ignores weights, so the old weighted lottery is not what
+      # runs. A failure on one instance promotes the other mid-retry, and only
+      # when both fail does the rank's fallback chain fire.
       #
-      # Keys: the loopback engine runs with no key set (it accepts any value);
-      # p16's current Strata build requires a real key, so the p16 rows 401
-      # until that is fixed on p16 (separate effort). Each 401 parks the p16
-      # row in the 5s cooldown and keeps traffic on the loopback row. If a real
-      # key is configured on p16, point those api_key values at it (via the
-      # shared keys secret + derive-keys-env.py, not in this file).
+      # Keys: both engines accept the literal `strata` key (the STRATA_API_KEY
+      # default). Verified 2026-12-01 on laptop-p16 over loopback and over the
+      # tailnet address: /v1/models answers 401 without a key and 200 with it.
+      # Any rotation goes through the shared keys secret + derive-keys-env.py,
+      # not this file.
       #
       # Timeouts: stream_timeout is the first-token budget and must cover the
       # engine's lazy load (~130 s after an idle unload), so the Strata rows
@@ -245,12 +281,28 @@ let
       # Sergeant (OR-4) — fast executor. Local first: the Strata instance pair
       # at order 1 (shuffle server-nike + laptop-p16), Unsloth Studio fallback
       # only when Strata is absent (order 2, costs a model load).
+      #
+      # reasoning_effort: low — the fast-executor tier buys speed with a small
+      # accuracy loss on purpose. Strata maps high->xhigh and the template's
+      # default is xhigh (Strata's serve/frontend.py, pinned engine lines 199-202), so an unpinned rank thinks
+      # at the deepest level; `low` is the real step down from there. The Swift
+      # 1.5 card measures the dial (GPQA-D / mean thinking tokens): xhigh
+      # 89.60/7,823 against low 84.75/2,645 - a 2.96x reduction for 4.85 points.
+      # `low` is chosen over `medium` for quality, not speed: low is 1.01 points
+      # higher at 162 more tokens (2,645 vs 2,483).
+      #
+      # Do not set this on lieutenant: the same 4.9 points land on the default
+      # rank, and the measured 3x is not worth the answer quality there.
       - model_name: "sergeant"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
-          temperature: 0.1        # deterministic execution
+          temperature: 0.1        # determinism; the card's thinking recipe is 1.0
+          reasoning_effort: low            # fast-executor tier; Strata defaults to high
+          reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 300
           stream_timeout: 180      # first-token budget covers the lazy load
@@ -264,9 +316,13 @@ let
       - model_name: "sergeant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16.bee-blues.ts.net:8080/v1  # laptop-p16
-          api_key: strata            # p16 key pending; see standing-stack note
-          temperature: 0.1        # deterministic execution
+          api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
+          api_key: strata            # both engines accept the strata key
+          temperature: 0.1        # determinism; the card's thinking recipe is 1.0
+          reasoning_effort: low            # same tier, same dial (see the rank comment)
+          reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 300
           stream_timeout: 180
@@ -294,35 +350,21 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (OR-8) — Qwen3.6-35B-A3B on Hetzner, with Strata
-      # (swift-1.5) as the fallback. No Unsloth Studio deployment: one local
-      # model, and a cloud outage must not swap in (and later swap out) a
-      # second set of weights.
-      # order 1 = Hetzner free cloud (FP8, 262K ctx) — default: no local model
-      #           load, and the GPU stays free for the Strata engines.
-      # order 2 = swift-1.5 (shuffle picks between server-nike and laptop-p16).
-      # The two orders serve different models; the rank is the workhorse slot,
-      # not a single-model pair.
+      # Warrant Officer (OR-8) — local Strata (swift-1.5). No cloud
+      # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
+      # reasoning_effort: low on the two Strata rows: shorter think. `low` is
+      # chosen over `medium` for quality (1.01 points higher at 162 more tokens).
+      # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
+      # thinking budget".
       - model_name: "warrant-officer"
         litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: warrant-officer-hetzner
-          max_input_tokens: 262144
-          supports_vision: false  # text rank; images route via warrant-officer-v
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "warrant-officer"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -340,8 +382,12 @@ let
       - model_name: "warrant-officer"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16.bee-blues.ts.net:8080/v1  # laptop-p16
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
+          api_key: strata            # both engines accept the strata key
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -354,30 +400,17 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (vision) — same two deployments as warrant-officer: the
-      # Hetzner FP8 copy (natively multimodal, verified) and the local Strata
-      # Swift 1.5 fallback. The -v suffix exposes the vision slot, keeping the
-      # text rank text-only.
+      # Warrant Officer (vision) — the local Strata Swift 1.5 deployment. The
+      # -v suffix exposes the vision slot, keeping the text rank text-only.
       - model_name: "warrant-officer-v"
         litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: warrant-officer-v-hetzner
-          max_input_tokens: 262144
-          supports_vision: true
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "warrant-officer-v"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -394,8 +427,12 @@ let
       - model_name: "warrant-officer-v"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16.bee-blues.ts.net:8080/v1  # laptop-p16
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
+          api_key: strata            # both engines accept the strata key
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -408,33 +445,19 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Second Lieutenant (OF-1a) — Qwen3.8-27B (Swift 1.5's base), free cloud,
-      # with swift-1.5 as fallback.
-      # order 1 = Hetzner free cloud (256K ctx)
-      # order 2 = swift-1.5 (shuffle picks between server-nike and laptop-p16)
-      #           — the same model as sergeant's local pool, so the fallback
-      #           needs no model load. Both orders hold the same window, so
-      #           the context check never picks one.
+      # Second Lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
+      # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
+      # reasoning_effort: low on the Strata rows, same trade as warrant-officer
+      # (docs/ai-ranks.md, "Reasoning effort and thinking budget").
       - model_name: "second-lieutenant"
         litellm_params:
-          model: openai/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          order: 1
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: second-lieutenant-hetzner
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "second-lieutenant"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -450,8 +473,12 @@ let
       - model_name: "second-lieutenant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16.bee-blues.ts.net:8080/v1  # laptop-p16
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
+          api_key: strata            # both engines accept the strata key
+          reasoning_effort: low           # fallback tier: speed over depth
+          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
           timeout: 600
           stream_timeout: 180
@@ -466,7 +493,8 @@ let
 
       # Lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
       # The Strata instance pair at order 1 (see the standing-stack note):
-      # simple-shuffle picks between server-nike and laptop-p16.
+      # least-busy picks the instance with fewer in-flight requests, so the
+      # free engine takes the call instead of a weighted coin either way.
       # max_parallel_requests: 1 on each instance — each engine is single-slot:
       # a 429 from one promotes the other mid-retry (same order tier), not the
       # next rank. When both Strata instances fail, lieutenant falls through to
@@ -474,12 +502,13 @@ let
       # behavior).
       # 256K window: both Strata instances serve --max-context 262144 (live
       # n_ctx), so the rank no longer drops a long prompt early. A prompt
-      # above 262144 tokens has no local or free-cloud deployment left in this
+      # above 262144 tokens has no free local deployment left in this
       # ladder.
       - model_name: "lieutenant"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 1
           timeout: 600
@@ -495,8 +524,9 @@ let
       - model_name: "lieutenant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16.bee-blues.ts.net:8080/v1  # laptop-p16
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
+          api_key: strata            # both engines accept the strata key
           order: 1
           timeout: 600
           stream_timeout: 180
@@ -520,8 +550,9 @@ let
       # itself (fast 429 -> the router falls through to the next vision rank).
       - model_name: "lieutenant-v"
         litellm_params:
-          model: openai/swift-1.5-iq3_xxs
+          model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
+          weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 1
           timeout: 600
@@ -537,8 +568,9 @@ let
       - model_name: "lieutenant-v"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16.bee-blues.ts.net:8080/v1  # laptop-p16
-          api_key: strata            # p16 key pending; see standing-stack note
+          api_base: http://laptop-p16:8080/v1  # laptop-p16
+          weight: 35
+          api_key: strata            # both engines accept the strata key
           order: 1
           timeout: 600
           stream_timeout: 180
@@ -561,6 +593,7 @@ let
       # note in the DeepSeek explicit block).
       - model_name: "captain"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-flash
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -575,6 +608,7 @@ let
       # input_modalities [text, image] for deepseek-flash.
       - model_name: "captain-v"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-flash
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -839,6 +873,7 @@ let
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           reasoning_effort: high   # provider default; thinking cannot be off
           timeout: 600
@@ -860,6 +895,7 @@ let
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           reasoning_effort: high
           timeout: 600
@@ -889,6 +925,7 @@ let
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           reasoning_effort: high
           timeout: 600
@@ -905,6 +942,7 @@ let
         litellm_params:
           model: openai/k3
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -920,6 +958,7 @@ let
         litellm_params:
           model: openai/k3-256k
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -935,6 +974,7 @@ let
         litellm_params:
           model: openai/kimi-for-coding
           api_base: https://api.kimi.com/coding/v1
+          order: 1
           api_key: os.environ/LITELLM_KIMI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -956,6 +996,7 @@ let
         litellm_params:
           model: openai/glm-5.3
           api_base: https://api.z.ai/api/coding/paas/v4
+          order: 1
           api_key: os.environ/LITELLM_ZAI_API_KEY
           reasoning_effort: max   # Z.ai: thinking always on; docs recommend max
           timeout: 600
@@ -971,6 +1012,7 @@ let
         litellm_params:
           model: openai/glm-5.3-flash
           api_base: https://api.z.ai/api/coding/paas/v4
+          order: 1
           api_key: os.environ/LITELLM_ZAI_API_KEY
           reasoning_effort: max   # Z.ai: thinking always on; docs recommend max
           timeout: 600
@@ -986,6 +1028,7 @@ let
         litellm_params:
           model: openai/glm-5-turbo
           api_base: https://api.z.ai/api/coding/paas/v4
+          order: 1
           api_key: os.environ/LITELLM_ZAI_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -1009,6 +1052,7 @@ let
       #       output_cost_per_token: ...
       - model_name: "deepseek-flash"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-flash
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -1019,6 +1063,7 @@ let
 
       - model_name: "deepseek-v4-pro"
         litellm_params:
+          order: 1
           model: deepseek/deepseek-v4-pro
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
           timeout: 600
@@ -1029,89 +1074,11 @@ let
           supports_vision: false
 
       # ---------------------------------------------------------------------------
-      # HETZNER FREE CLOUD — the ladder's two Hetzner deployments, exposed under
-      # their own upstream ids (explicit selection: one name = exactly one
-      # deployment, no intra-name failover, no cross-rank fallback in or out)
-      # ---------------------------------------------------------------------------
-      # Official docs: the base URL is https://inference.hetzner.com/api/v1;
-      # the 2026-11-21 live probe found BOTH /v1 (used here) and /api/v1
-      # answering (401 without a key). Rate limits per key: 4M input / 100K
-      # output tokens, 10 requests per 60s window. Free while the Inference
-      # experiment runs.
-      # GET https://inference.hetzner.com/v1/models answers four ids over two
-      # serving deployments, every one of them max_model_len 262144: the 35B MoE
-      # is served from the FP8 weights under both `Qwen/Qwen3.6-35B-A3B` and
-      # `Qwen/Qwen3.6-35B-A3B-FP8`, and the dense 27B answers both
-      # `Qwen/Qwen3.8-27B` and `Qwen3.8-27B`. Free tier -> zero cost, like the
-      # ranks. The rank names keep their own routing: warrant-officer still
-      # fails over to the local Strata engine, which these ids deliberately do
-      # not (asking for a Hetzner id means asking for Hetzner).
-      - model_name: "Qwen/Qwen3.6-35B-A3B"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.6-35b-a3b
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen/Qwen3.6-35B-A3B-FP8"
-        litellm_params:
-          model: openai/Qwen/Qwen3.6-35B-A3B-FP8
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 300
-          stream_timeout: 60
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.6-35b-a3b-fp8
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen/Qwen3.8-27B"
-        litellm_params:
-          model: openai/Qwen/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.8-27b-prefixed
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      - model_name: "Qwen3.8-27B"
-        litellm_params:
-          model: openai/Qwen3.8-27B
-          api_base: https://inference.hetzner.com/v1
-          api_key: os.environ/LITELLM_HETZNER_API_KEY
-          timeout: 600
-          stream_timeout: 120
-          num_retries: 2
-        model_info:
-          id: hetzner-qwen3.8-27b
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-
-      # ---------------------------------------------------------------------------
       # UNRANKED — CheaperInference only (wallet-backed reseller, ci_live_ keys):
       # OpenAI/Anthropic models the ladder does not cover, plus the pay-per-token
       # twin of GLM-5.3. Explicit selection, cost-ordered tiers (docs/ai-ranks.md
       # "Pay-as-you-go"), promoted to a general-officer rank only when one moves
-      # into standing use. Every model of the four ranked providers is in a rank;
+      # into standing use. Every model of the ranked providers is in a rank;
       # nothing here is.
       #
       # Cost-tracked: these are real money. LiteLLM looks up pricing in its cost
@@ -1124,6 +1091,7 @@ let
         litellm_params:
           model: openai/deepseek-v4.1-flash
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -1138,6 +1106,7 @@ let
         litellm_params:
           model: openai/gpt-5.6-luna
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -1150,6 +1119,7 @@ let
         litellm_params:
           model: openai/claude-sonnet-5.5
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -1164,6 +1134,7 @@ let
         litellm_params:
           model: openai/claude-opus-5.5
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -1182,6 +1153,7 @@ let
         litellm_params:
           model: openai/glm-5.3
           api_base: https://api.cheaperinference.com/v1
+          order: 1
           api_key: os.environ/LITELLM_CHEAPERINFERENCE_API_KEY
           timeout: 600
           stream_timeout: 120
@@ -1198,10 +1170,21 @@ let
     # Router
     # -----------------------------------------------------------------------------
     router_settings:
-      # simple-shuffle (the recommended default): random pick within the
-      # current order tier. No rpm/tpm/weight anywhere, so order is a pure
-      # priority: local primary, redundant/cheaper tiers behind it.
-      routing_strategy: simple-shuffle
+      # least-busy: pick the deployment with the fewest in-flight requests in
+      # the current order tier. The two Strata engines are single-slot
+      # (`max_parallel_requests: 1` each), and a weighted random pick
+      # (simple-shuffle, the former setting) cannot see queue depth: it sent a
+      # request to the busy engine while the other sat free, because it
+      # weighted *throughput per engine* (65 / 35) rather than *availability*.
+      # Measured 2026-12-11 on the `delegate-lieutenant` rows: request-duration
+      # p50 132 s, p95 273 s; four parallel 16-token probes finished one in
+      # 139.6 s and three exceeded 300 s; both slots busy at the same moment.
+      # Two saturated single-slot engines under a lottery is what piled work on
+      # laptop-p16 while server-nike idled. The `weight:` values stay on the
+      # rows for provenance; least-busy does not read them.
+      # No rpm/tpm anywhere; order stays a pure priority between tiers: local
+      # primary, redundant/cheaper tiers behind it.
+      routing_strategy: least-busy
 
       # LiteLLM's own retry loop. `max_retries` in a request is IGNORED by the
       # proxy (the provider SDK is pinned to 0 to avoid double retries).
@@ -1220,15 +1203,12 @@ let
       # k3-256k and the 10K studio copy without burning a provider call).
       enable_pre_call_checks: true
 
-      # Session affinity: pin a conversation to the deployment that served its
-      # first request (x-litellm-session-id / x-<vendor>-session-id header or
-      # metadata.session_id) — keeps provider prompt caches (Z.ai, Kimi) warm.
-      # No-op for clients that send no session id; a cooled-down pin falls
-      # through to the healthy deployments and is kept for when it recovers.
-      optional_pre_call_checks:
-        - session_affinity
+      # No session affinity for local Strata: least-busy spreads requests
+      # across server-nike + laptop-p16 by in-flight count, without a pinning
+      # layer that would route every session to whichever instance served
+      # first.
 
-      # Cross-rank fallbacks — local + free-cloud only. Sergeant is deliberately
+      # Cross-rank fallbacks — local only. Sergeant is deliberately
       # NOT in this chain: its swift-1.5 pool is the same Strata deployment
       # that warrant-officer and second-lieutenant use as their fallback, so a
       # rank entry would add no new capacity (only its Studio Nemotron tier would
@@ -1258,6 +1238,24 @@ let
     litellm_settings:
       # Local GGUF backends reject parameters they don't know; drop them
       # instead of failing the request.
+      #
+      # TRAP: drop_params also drops parameters this LiteLLM does not believe
+      # the model supports. `reasoning_effort` is gated per model, and for an
+      # id LiteLLM does not know (`swift-1.5-iq3_xxs`, any custom `openai/`
+      # model) it is silently removed - no error, no warning, no effect. Every
+      # local row that pins reasoning_effort therefore also lists it in
+      # allowed_openai_params, which is the documented escape hatch
+      # (litellm/utils.py: `allowed_openai_params` is popped from the passed
+      # params before the support check). Only the LEVEL needs it:
+      # reasoning_budget_tokens is not an OpenAI parameter, so LiteLLM routes it
+      # into extra_body via add_provider_specific_params_to_optional_params
+      # (upstream LiteLLM 1.86.0 utils.py, lines 4816-4846) and it survives with no allowlist entry; listing it
+      # anyway is harmless and keeps each row self-describing.
+      # Verified against the pinned LiteLLM
+      # 1.86.0: without the allowlist get_optional_params returns
+      # {'temperature': 0.1, 'stream': False, 'extra_body': {}} - the effort is
+      # gone; with it, {'reasoning_effort': 'low', 'extra_body':
+      # {'reasoning_budget_tokens': 4096}} survives.
       drop_params: true
       # Proxy-wide default for deployments without their own timeout.
       request_timeout: 600
@@ -1267,6 +1265,23 @@ let
       # virtual keys, budgets and spend logs (see the design doc).
       master_key: os.environ/LITELLM_MASTER_KEY
   '';
+
+  # ---------------------------------------------------------------------------
+  # Primary-proxy delegation (see the delegateProxyBaseURL option below).
+  #
+  # lib/litellm-delegation.nix prepends one order-0 deployment per model name,
+  # forwarding to the primary proxy with the master key. The local deployments
+  # that follow are untouched, so they answer only when the primary is
+  # unreachable, with the pre-delegation failover. The helper is shared with
+  # packages/litellm-proxy/home.nix and unit-tested in tests/unit.nix.
+  # ---------------------------------------------------------------------------
+  delegation = import ../lib/litellm-delegation.nix;
+
+  configText = delegation.apply {
+    inherit proxyConfig;
+    delegateProxyBaseURL = cfg.delegateProxyBaseURL;
+    hostName = config.networking.hostName;
+  };
 in
 {
   options.services.litellm-proxy = {
@@ -1276,11 +1291,27 @@ in
       default = 4000;
       description = "TCP port the proxy listens on (all interfaces; the host firewall scopes it to the private ranges).";
     };
+    delegateProxyBaseURL = lib.mkOption {
+      # Reject values that would loop (this host's own loopback) or that lack
+      # the /v1 suffix the OpenAI SDK needs (a 404 there would silently drop
+      # every request to the local rows).
+      type = lib.types.addCheck lib.types.str delegation.validBaseURL;
+      default = "";
+      example = "http://server-nike:4000/v1";
+      description = ''
+        Base URL of the primary LiteLLM proxy this instance forwards to before
+        serving a request itself. When set, every model gets one extra order-0
+        deployment that calls this URL with the master key; the local
+        deployments stay as the fallback when the primary is unreachable. Empty
+        means no delegation: this instance is the primary (server-nike).
+        laptop-p16 sets http://server-nike:4000/v1.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
     environment.etc = {
-      "litellm/config.yaml".text = proxyConfig;
+      "litellm/config.yaml".text = configText;
       "litellm/derive-keys-env.py".text = deriveKeysEnv;
     };
 
@@ -1315,7 +1346,10 @@ in
           StateDirectory = "litellm";
           ExecStart = prepareUi;
         };
-        path = [ pkgs.coreutils pkgs.findutils ];
+        path = [
+          pkgs.coreutils
+          pkgs.findutils
+        ];
         wantedBy = [ "multi-user.target" ];
       };
 
@@ -1359,6 +1393,10 @@ in
             + "--host 0.0.0.0 --port ${toString cfg.port} "
             + "--use_prisma_db_push";
           Environment = [
+            # Use httpx instead of LiteLLM 1.86.0's default AiohttpTransport.
+            # aiohttp resolves names with aiodns/c-ares, which bypasses NSS and
+            # fails on MagicDNS names such as laptop-p16.
+            "DISABLE_AIOHTTP_TRANSPORT=True"
             # Writable UI copy: LiteLLM restructures exported HTML routes
             # (e.g. login.html -> login/index.html) on first start.
             "LITELLM_UI_PATH=/var/lib/litellm/ui"

@@ -9,6 +9,13 @@ with lib;
     # Shared family-laptop module set (IVP; see the file header for the deltas).
     ../../environments/family-laptop.nix
 
+    # The mount-point preparer module (roles/data-volume.nix): laptop-xps
+    # declares no secondary volume, so mountPoints stays empty and no unit is
+    # generated - but the module's always-evaluated assertions (the
+    # reverse-inclusion one in particular) must exist on every host, or a host
+    # could add a mount with no declaration and no warning (round 22).
+    ../../roles/data-volume.nix
+
     # Pinned age host identity (services/host-age.nix): the keypair in
     # ssh-keys/hosts/laptop-xps is pinned as the /etc/ssh host key (private key installed per
     # secrets-structure/README.md) and audited against secrets.nix at build time.
@@ -62,24 +69,61 @@ with lib;
   # logged in — same reason laptop-p16 lingers nicky (Orca runtime server).
   users.users.nicky.linger = true;
 
-  # Rootless podman (the Unsloth Studio container backend) maps the user's
-  # UIDs through /etc/subuid; nixpkgs' virtualisation.podman does not manage
-  # these files, and without them a user's `podman run` fails with "no subuid
-  # ranges found". Values match what was already on disk (manual step,
-  # 2026-11-04), so this manages the existing files without remapping. The
-  # other hosts get the same when their rootless storage is first created.
-  environment.etc."subuid".text = ''
-    nicky:100000:65536
-    aeiuno:165536:65536
-    sven:231072:65536
-    aaron:296608:65536
-  '';
-  environment.etc."subgid".text = ''
-    nicky:100000:65536
-    aeiuno:165536:65536
-    sven:231072:65536
-    aaron:296608:65536
-  '';
+  # Rootless podman maps the user's UIDs through /etc/subuid. Do NOT write
+  # these files with environment.etc: that creates /etc/subuid as a symlink,
+  # and shadow's newuidmap opens it with O_NOFOLLOW and fails with
+  # "cannot open /etc/subuid: Too many levels of symbolic links". The
+  # users-groups activation writes real files from these ranges instead.
+  # Values match what was already on disk (manual step, 2026-11-04), so this
+  # keeps the existing mappings without remapping.
+  users.users.nicky.subUidRanges = [
+    {
+      startUid = 100000;
+      count = 65536;
+    }
+  ];
+  users.users.nicky.subGidRanges = [
+    {
+      startGid = 100000;
+      count = 65536;
+    }
+  ];
+  users.users.aeiuno.subUidRanges = [
+    {
+      startUid = 165536;
+      count = 65536;
+    }
+  ];
+  users.users.aeiuno.subGidRanges = [
+    {
+      startGid = 165536;
+      count = 65536;
+    }
+  ];
+  users.users.sven.subUidRanges = [
+    {
+      startUid = 231072;
+      count = 65536;
+    }
+  ];
+  users.users.sven.subGidRanges = [
+    {
+      startGid = 231072;
+      count = 65536;
+    }
+  ];
+  users.users.aaron.subUidRanges = [
+    {
+      startUid = 296608;
+      count = 65536;
+    }
+  ];
+  users.users.aaron.subGidRanges = [
+    {
+      startGid = 296608;
+      count = 65536;
+    }
+  ];
 
   # Syncthing device name for this host (see services/syncthing/pool.nix).
   services.syncthing.self = "laptop-xps";
@@ -93,7 +137,12 @@ with lib;
   boot.loader.systemd-boot.configurationLimit = 5;
 
   # Btrfs swapfile on the root filesystem (in addition to zram) as disk-swap overflow.
-  swapDevices = [{ device = "/swapfile"; size = 16384; }]; # 16 GiB; adjust to match RAM/disk
+  swapDevices = [
+    {
+      device = "/swapfile";
+      size = 16384;
+    }
+  ]; # 16 GiB; adjust to match RAM/disk
 
   # 16 GiB RAM -> 25% zram (shared default is 50%, sized for >=64 GiB hosts).
   # Keeps page cache RAM free while still giving compressed overflow on top of the swapfile.
@@ -111,7 +160,11 @@ with lib;
   # resolver; to keep family-safe filtering on those too, set the tailnet's
   # custom resolver to 1.1.1.3/1.0.0.3 in the Tailscale admin console.
   # Note: DNS applies machine-wide, not per-user.
-  networking.networkmanager.insertNameservers = [ "100.100.100.100" "1.1.1.3" "1.0.0.3" ];
+  networking.networkmanager.insertNameservers = [
+    "100.100.100.100"
+    "1.1.1.3"
+    "1.0.0.3"
+  ];
 
   # Suspend on lid close. suspend-then-hibernate is NOT enabled because NixOS
   # cannot resume a hibernation image from a btrfs swapfile (no resume_offset

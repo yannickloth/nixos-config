@@ -21,7 +21,12 @@
 # private key never leaves the .age files). Hosts without one let Syncthing
 # generate a fresh identity on first boot (hasSyncthingIdentity).
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 with lib;
 
@@ -29,50 +34,77 @@ let
   pool = import ./pool.nix;
   cfg = config.services.syncthing;
 
+  # /sync is a declared mount of THIS config on some hosts only (laptop-hera
+  # and server-nike, binds under /data); on the rest it is the plain root-FS
+  # data directory (cfg.dataDir). The activation guards below need exactly
+  # this fact: "skip the /sync writes" is correct only in the state where a
+  # declared /sync mount is currently unmounted (the root-FS placeholder, not
+  # the volume) - and never on the hosts where /sync has no mount at all,
+  # because there the body IS the permission design (round 22: the round-21
+  # bare `mountpoint -q` test was never true on those hosts and skipped the
+  # body permanently).
+  hasSyncMount = builtins.any (fs: (fs.mountPoint or "") == "/sync") (
+    builtins.attrValues config.fileSystems
+  );
+
   selfName = cfg.self;
 
   # The full device list for this host. The local node stays in the map: the
   # nixpkgs module resolves folder peers through settings.devices by name (self
   # included), and Syncthing itself ignores its own ID as a remote device.
-  devices =
-    mapAttrs (name: dev: { inherit name; inherit (dev) id; }) pool.devices;
+  devices = mapAttrs (name: dev: {
+    inherit name;
+    inherit (dev) id;
+  }) pool.devices;
 
   # Folders this host should sync: those whose share matrix includes self.
   # Each is shared with exactly the peers listed in the matrix.
-  folders =
-    mapAttrs
-      (label: f: {
-        inherit (f) id;
-        inherit label;
-        type = "sendreceive";
-        rescanIntervalS = 3600;
-        versioning = {
-          type = "staggered";
-          params.maxAge = "31536000"; # 1 year
-        };
-        path = "${cfg.dataDir}/${label}";
-        inherit (f) devices;
-      })
-      (helpers.selectFoldersForHost pool.folders selfName);
+  folders = mapAttrs (label: f: {
+    inherit (f) id;
+    inherit label;
+    type = "sendreceive";
+    rescanIntervalS = 3600;
+    # Do not apply permissions/ownership from the sending side. The pool syncs
+    # person folders authored on other machines, so files here arrive owned by
+    # uids this host may not have (or by other local users) and syncthing runs
+    # as `syncthing`, without CAP_FOWNER: each scan then fails with
+    #   chmod … operation not permitted
+    # and retries, which showed up as rescan bursts holding 76-94 % of a core
+    # on desktop-leto (2026-12-08) and stalling the desktop. Access here is
+    # carried by the setgid dirs and ACLs on /sync (see the module comments),
+    # not by synced modes, so nothing is lost by not syncing perms.
+    ignorePerms = true;
+    versioning = {
+      type = "staggered";
+      params.maxAge = "31536000"; # 1 year
+    };
+    path = "${cfg.dataDir}/${label}";
+    inherit (f) devices;
+  }) (helpers.selectFoldersForHost pool.folders selfName);
 
   # Device groups for Syncthing's Web UI folder sharing interface. Folders
   # declare which groups they share with; Syncthing resolves each group to its
   # member devices at runtime.
-  groups =
-    mapAttrs
-      (name: members: {
-        inherit name;
-        devices = map (d: pool.devices.${d}.id) members;
-      })
-      pool.groups;
+  groups = mapAttrs (name: members: {
+    inherit name;
+    devices = map (d: pool.devices.${d}.id) members;
+  }) pool.groups;
 
   # Person folders synced on this host (used for the XDG subdirs and the
   # recursive ACL repair below).
   helpers = import ../../lib;
-  syncedPersonFolders = helpers.filterExistingFolders folders [ "yannick" "christine" "sven" "aaron" ];
+  syncedPersonFolders = helpers.filterExistingFolders folders [
+    "yannick"
+    "christine"
+    "sven"
+    "aaron"
+  ];
   # Stamp for the expensive recursive ACL repair: it only needs to run when the
   # folder set changes (or on a fresh install), not on every switch.
-  aclStamp = helpers.aclStamp syncedPersonFolders [ "sven" "aaron" ];
+  aclStamp = helpers.aclStamp syncedPersonFolders [
+    "sven"
+    "aaron"
+  ];
   # Full ACL (access + default) for the /sync root, shared between the
   # tmpfiles rule (boot) and the activation script (every switch, and the
   # full-tree repair below): the parents' group is rwx; the kids can list the
@@ -163,8 +195,14 @@ in
     # authenticated sync port on 22000 (TCP and UDP, LAN and tailnet), and
     # local discovery on UDP 21027 (LAN-only, broadcasts).
     networking.firewall = {
-      allowedTCPPorts = [ 8384 22000 ];
-      allowedUDPPorts = [ 22000 21027 ];
+      allowedTCPPorts = [
+        8384
+        22000
+      ];
+      allowedUDPPorts = [
+        22000
+        21027
+      ];
     };
 
     # --- Access control ---
@@ -176,7 +214,10 @@ in
     # them, so they can cd into them but never list or read their contents.
     # The web UI needs the shared GUI password, which is provisioned by
     # services/secrets.nix from secrets/.
-    users.groups.syncthing.members = [ "nicky" "aeiuno" ];
+    users.groups.syncthing.members = [
+      "nicky"
+      "aeiuno"
+    ];
 
     # NOTE: the firewall ports live in the `networking.firewall` block next to
     # the services.syncthing settings above (GUI 8384 on LAN/Wi-Fi + tailnet,
@@ -232,7 +273,33 @@ in
     # for the kids on their own folders. Idempotent.
     system.activationScripts.syncthing-acl = stringAfter [ "users" "groups" "syncthing-data-dir" ] ''
       ACL_STAMP="${aclStamp}"
-      if [ -d /sync ]; then
+      # Round 22: the state this guard names, exactly. The skip condition is a
+      # conjunction: /sync is a declared mount of this config (eval time -
+      # hasSyncMount: true on laptop-hera and server-nike only) AND it is not
+      # mounted right now (the mount test, packages/strata/home.nix:404's
+      # idiom) - i.e. the root-FS placeholder, not the volume. In that state
+      # the body would build the 2770 + ACL tree on the root filesystem, the
+      # contamination writer the round-20 audit named. The round-21 bare
+      # `mountpoint -q` test was the wrong shape: it is never true on the
+      # hosts without a /sync mount (desktop-leto, laptop-xps, laptop-p16),
+      # where /sync is the plain root-FS data directory and this body - XDG
+      # subdirs, roms, FileDrop, the kids' named-entry strip - is the whole
+      # permission design, so the round-21 fix skipped it permanently there.
+      # The conjunction makes the same script correct on all five hosts:
+      # always runs without a /sync mount, runs when the mount is up, skips
+      # only the placeholder window. The mount test itself holds for the
+      # bind case this host class uses: /sync on laptop-hera/server-nike is a
+      # bind of a directory on the volume (same filesystem, so the device
+      # numbers alone cannot distinguish it), and `mountpoint` (util-linux
+      # 2.42.4, the binary at /run/current-system/sw/bin/mountpoint,
+      # measured on desktop-leto 2026-12-07) consults the mount table, not
+      # just the st_dev comparison: this host's /nix/store, a same-filesystem
+      # bind of /nix with equal st_dev, is reported "is a mountpoint"
+      # (exit 0). A /sync bind under a mounted /data is therefore seen as
+      # mounted; the guard skips only while no mount at all covers the path.
+      if ! { ${
+        if hasSyncMount then "true" else "false"
+      } && ! ${pkgs.util-linux}/bin/mountpoint -q /sync; }; then
         # The root's full ACL (access + default, see syncRootAcl) on every
         # switch: self-heals if anything clobbers it between switches.
         ${pkgs.acl}/bin/setfacl -m ${syncRootAcl} /sync 2>/dev/null || true
@@ -275,7 +342,12 @@ in
           chmod 2770 "$romsDir/$sysDir" "$romsDir/$sysDir/Homebrew"
           chown syncthing:syncthing "$romsDir/$sysDir" "$romsDir/$sysDir/Homebrew"
         done
-        ${pkgs.acl}/bin/setfacl -R -m u:sven:rX,u:aaron:rX "$romsDir"
+        # Files copied or moved into the roms directory can keep their source
+        # group (nicky:nicky) instead of the setgid group, which leaves the
+        # syncthing daemon without any access. Normalize the group and restore
+        # the group access entry on every switch.
+        chgrp -R syncthing "$romsDir"
+        ${pkgs.acl}/bin/setfacl -R -m u:sven:rX,u:aaron:rX,g::rwX "$romsDir"
         ${pkgs.acl}/bin/setfacl -R -d -m u:sven:rX,u:aaron:rX "$romsDir"
 
         # Shared drop folder: rw for the kids (they are not in the `syncthing`
@@ -293,10 +365,12 @@ in
         ${pkgs.acl}/bin/setfacl -R -d -m ${fileDropKidsAcl} "${fileDropDir}"
 
         # Expensive part: full-tree ACL repair (can take minutes on large
-        # photo/music trees). Runs when the .acl-strip-v1 marker is missing
+        # photo/music trees). Runs when the .acl-strip-v2 marker is missing
         # (ONE-TIME repair: the tree inherited from the original laptop-p16
         # setup carries r-x named entries for the kids on every top-level
-        # folder, leaking the parents' folder/file NAMES to them) or when the
+        # folder, leaking the parents' folder/file NAMES to them; v2 also
+        # repairs files whose group is not syncthing, which blocks the daemon
+        # because it is neither owner nor in the owning group) or when the
         # folder set changes (.acl-stamp). Deleting either file under
         # /var/lib/syncthing forces a full repair.
         #
@@ -305,7 +379,7 @@ in
         # no matter what the tree contained: parents' group rwx everywhere,
         # the kids rw on their own folder and in the shared drop, rX under the
         # roms, nothing else.
-        if [ ! -f /var/lib/syncthing/.acl-strip-v1 ] \
+        if [ ! -f /var/lib/syncthing/.acl-strip-v2 ] \
           || [ "$(cat /var/lib/syncthing/.acl-stamp 2>/dev/null)" != "$ACL_STAMP" ]; then
           # Strip the kids' named entries wherever they leaked in. Files
           # without an entry make setfacl error per file — expected and
@@ -320,20 +394,32 @@ in
           ${pkgs.acl}/bin/setfacl -m ${syncRootAcl} /sync 2>/dev/null || true
           ${pkgs.acl}/bin/setfacl -m u:sven:--x,u:aaron:--x "/sync/90-99 - Public stuff" 2>/dev/null || true
 
-          # Parents: recursive group rwx (synced files arrive with their
-          # original permissions, often owner-only).
+          # Parents and the syncthing daemon reach content through the
+          # `syncthing` group. Normalize the ownership group first: files
+          # copied in from outside the setgid tree keep their source group
+          # (e.g. nicky:nicky), and a group ACL entry on another group grants
+          # the daemon no access.
+          chgrp -R syncthing /sync
+          # Recursive group rwx (synced files arrive with their original
+          # permissions, often owner-only).
           ${pkgs.acl}/bin/setfacl -R -m g::rwx /sync 2>/dev/null || true
 
           # Kids are not in the syncthing group, so grant each of them rw on
           # their own folder only (named + default ACL, so new synced content
           # stays writable by them). Adults reach their folders through the
           # group, so they need no per-user ACL.
-          ${concatMapStringsSep "\n" (d: ''
-            ${pkgs.acl}/bin/setfacl -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-            ${pkgs.acl}/bin/setfacl -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-            ${pkgs.acl}/bin/setfacl -R -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-            ${pkgs.acl}/bin/setfacl -R -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
-          '') [ "sven" "aaron" ]}
+          ${concatMapStringsSep "\n"
+            (d: ''
+              ${pkgs.acl}/bin/setfacl -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+              ${pkgs.acl}/bin/setfacl -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+              ${pkgs.acl}/bin/setfacl -R -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+              ${pkgs.acl}/bin/setfacl -R -d -m u:${d}:rwx /sync/${d} 2>/dev/null || true
+            '')
+            [
+              "sven"
+              "aaron"
+            ]
+          }
 
           # Roms: rX for the kids — the strip above removed what the
           # per-switch pass set earlier in this script.
@@ -347,7 +433,7 @@ in
           ${pkgs.acl}/bin/setfacl -R -d -m ${fileDropKidsAcl} "${fileDropDir}" 2>/dev/null || true
 
           ${pkgs.coreutils}/bin/mkdir -p /var/lib/syncthing
-          ${pkgs.coreutils}/bin/touch /var/lib/syncthing/.acl-strip-v1
+          ${pkgs.coreutils}/bin/touch /var/lib/syncthing/.acl-strip-v2
           ${pkgs.coreutils}/bin/printf '%s\n' "$ACL_STAMP" > /var/lib/syncthing/.acl-stamp
         fi
       fi
@@ -358,12 +444,41 @@ in
     # (tmpfiles only runs at boot, which is after the switch). This runs before
     # the home-manager-<user> boot services, which is what users/common-hm.nix
     # linkSyncDir relies on. tmpfiles still enforces ownership/ACLs at boot.
+    # Round 23: the creation moved inside the state guard (round 22 guarded
+    # only the mode/ownership writes). In the unmounted state (a declared
+    # /sync mount, not mounted right now) the root-FS placeholder is the
+    # tmpfiles rule's and the sync-mountpoint preparer's to create, and this
+    # script's earlier unguarded `mkdir -p` was the same placeholder-writer
+    # class the guard exists to close. Nothing the guard changed is
+    # observable at the end of a switch: on the hosts without a /sync mount
+    # the guard always runs, so the creation guarantee is theirs; on
+    # laptop-hera/server-nike a mounted /sync makes mkdir a no-op, and in the
+    # unmounted switch-window state the same activation re-runs tmpfiles
+    # (pinned switch-to-configuration-ng/src/main.rs:2439-2452, ahead of the
+    # restart batch at :2514-2541 and the starts that follow), whose `d /sync 2770 syncthing syncthing`
+    # rule creates the placeholder with the same mode and owner the guarded
+    # lines would have written - the accepted unmounted-state boundary
+    # (ops/plans/2026-12-04-desktop-leto-data-volume.md §7), not a new one.
     system.activationScripts.syncthing-data-dir = {
-      deps = [ "groups" "users" ];
+      deps = [
+        "groups"
+        "users"
+      ];
       text = ''
-        mkdir -p /sync
-        chmod 2770 /sync
-        chown syncthing:syncthing /sync
+        # Round 22/23: the same state guard as syncthing-acl, wrapping the
+        # creation as well: in the unmounted state every write below - mkdir,
+        # chmod 2770, chown - would land on the root-FS placeholder, and on
+        # the hosts without a /sync mount the unmounted state does not exist
+        # at all (the directory is this script's to create; the tmpfiles rule
+        # is the boot-time creator, this the switch-time one, ahead of the
+        # ~/sync symlinks).
+        if ! { ${
+          if hasSyncMount then "true" else "false"
+        } && ! ${pkgs.util-linux}/bin/mountpoint -q /sync; }; then
+          mkdir -p /sync
+          chmod 2770 /sync
+          chown syncthing:syncthing /sync
+        fi
         # Link each syncthing group member's ~/sync right after /sync exists.
         # Mirrors users/common-hm.nix linkSyncDir (needed for standalone
         # home-manager, e.g. CachyOS laptop-p16).

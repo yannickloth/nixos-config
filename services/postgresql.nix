@@ -1,20 +1,37 @@
-# PostgreSQL 18 — fleet-wide database server.
+# PostgreSQL 18 — fleet-wide database server, enabled per host.
 #
-# Data directory lives on /data/postgres/18 on every host. laptop-hera and
-# laptop-p16 mount /data via LUKS+btrfs so the database is encrypted on disk;
-# the other hosts create /data as a plain root-FS directory, so their copy is
-# not encrypted (no second drive on those machines).
+# Every family host imports this module through environments/family-host.nix and
+# gets the cluster by default (roles.postgres.enable = true). Hosts where nothing
+# consumes a database set roles.postgres.enable = false - desktop-leto is one, and
+# its /data is a secondary volume where a cluster directory has no business being.
+#
+# Data directory: /data/postgres/18. laptop-hera, laptop-p16 and server-nike
+# mount /data as a LUKS+btrfs volume, so the cluster is encrypted on disk there;
+# laptop-xps has no second drive, so its /data is a plain root-FS directory and
+# its copy is not encrypted at rest. desktop-leto mounts a volume at /data too,
+# and switches this service off (roles.postgres.enable = false).
+# environments/family-host.nix creates the /data/postgres parent only while this
+# service is on.
 #
 # Authentication:
 #   - Unix socket: peer auth (psql/pgcli as nicky, no password needed)
-#   - TCP localhost (127.0.0.1): scram-sha-256 using the secret
-#     /run/agenix/pg-nicky-password — applied by the oneshot service below.
-#     This is what IDEs (Datagrip, JetBrains IDEs) use.
+#   - TCP scram-sha-256 using the secret /run/agenix/pg-nicky-password — applied
+#     by the oneshot service below. This is what IDEs (Datagrip, JetBrains IDEs)
+#     use. nixpkgs defaults enableTCPIP to false and sets listen_addresses to
+#     "localhost" (pinned services/databases/postgresql.nix:510-512, :641); this
+#     module sets enableTCPIP = true, so the port binds "*" and is reachable from
+#     the network. Who may connect is decided by the auth lines below and the
+#     firewall, not by the bind address.
 #
 # Mirrors services/nix-serve.nix pattern: values are set directly in the
 # module body (not inside mkIf), relying on the nixpkgs postgresql module's
 # internal mkIf to activate the service when enable = true.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.postgresql;
@@ -78,25 +95,35 @@ let
   '';
 in
 {
+  imports = [ ./postgresql-enable.nix ];
+
   # Direct configuration of the nixpkgs postgresql module — enable flag and
   # all service parameters are set here, unconditionally. The nixpkgs module
   # wraps the actual activation in its own `mkIf cfg.enable` so this is safe
   # and avoids any option-evaluation recursion.
   services.postgresql = {
-    # Every family host imports this module via environments/family-host.nix,
-    # so postgres is an explicit, unconditional opt-in (mkForce keeps it on
-    # regardless of any base default).
-    enable = lib.mkForce true;
-    package = pkgs.postgresql_18;                     # 18.6, latest in pinned nixpkgs
-    dataDir = "/data/postgres/18";                    # non-default → module sets ReadWritePaths
+    # Every family host imports this module via environments/family-host.nix.
+    # The fleet opt-in used to be `mkForce true`, which no host could refuse; it
+    # is now the roles.postgres.enable option (default true, so every existing
+    # host is unchanged) because desktop-leto has no consumer for a cluster and
+    # its /data is now a secondary volume, where a cluster directory does not
+    # belong. The data dir, the password units and the setup hook below all
+    # follow the flag.
+    enable = config.roles.postgres.enable;
+    package = pkgs.postgresql_18; # 18.7 in the pinned nixpkgs
+    dataDir = "/data/postgres/18"; # non-default → module sets ReadWritePaths
 
     # Default role and database for nicky. Peer auth via Unix socket gives
     # nicky full access to the "nicky" database with no password. On hosts
     # running the LiteLLM proxy, also create its dedicated role/database.
     ensureDatabases = [ "nicky" ] ++ lib.optional litellmEnabled "litellm";
     ensureUsers = [
-      { name = "nicky"; ensureDBOwnership = true; }
-    ] ++ lib.optional litellmEnabled {
+      {
+        name = "nicky";
+        ensureDBOwnership = true;
+      }
+    ]
+    ++ lib.optional litellmEnabled {
       name = "litellm";
       ensureDBOwnership = true;
     };
@@ -124,15 +151,18 @@ in
   # (which runs in preStart, i.e. after the mount namespace is set up) can
   # create it. Create the full path here, owned by postgres, 0700 as initdb
   # wants it; tmpfiles runs before postgresql.service.
-  systemd.tmpfiles.rules = [
+  systemd.tmpfiles.rules = lib.mkIf cfg.enable [
     "d /data/postgres/18 0700 postgres postgres -"
   ];
 
   # --- password provisioning ---
 
-  systemd.services.postgresql-set-nicky-password = {
+  systemd.services.postgresql-set-nicky-password = lib.mkIf cfg.enable {
     description = "Set PostgreSQL nicky role password from agenix secret";
-    after = [ "postgresql-setup.service" "agenix.service" ];
+    after = [
+      "postgresql-setup.service"
+      "agenix.service"
+    ];
     wants = [ "postgresql-setup.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
@@ -148,12 +178,24 @@ in
       # The secret lives in /run/agenix, outside what ProtectSystem covers.
       ReadOnlyPaths = [ "/run/agenix" ];
     };
-    path = [ config.services.postgresql.finalPackage pkgs.coreutils pkgs.gnugrep ];
+    path = [
+      config.services.postgresql.finalPackage
+      pkgs.coreutils
+      pkgs.gnugrep
+    ];
   };
 
-  systemd.services.postgresql-set-litellm-password = lib.mkIf litellmEnabled {
+  # Gated on the cluster as well as on the proxy: the secret this unit reads is
+  # mounted only while the cluster is on (services/secrets.nix:113-121, the `mkIf` is
+  # line 114), so a
+  # host with the proxy on and the cluster off must not start a unit whose
+  # secret is never decrypted.
+  systemd.services.postgresql-set-litellm-password = lib.mkIf (cfg.enable && litellmEnabled) {
     description = "Set PostgreSQL litellm role password from agenix secret";
-    after = [ "postgresql-setup.service" "agenix.service" ];
+    after = [
+      "postgresql-setup.service"
+      "agenix.service"
+    ];
     wants = [ "postgresql-setup.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
@@ -169,14 +211,23 @@ in
       # The secret lives in /run/agenix, outside what ProtectSystem covers.
       ReadOnlyPaths = [ "/run/agenix" ];
     };
-    path = [ config.services.postgresql.finalPackage pkgs.coreutils pkgs.gnugrep ];
+    path = [
+      config.services.postgresql.finalPackage
+      pkgs.coreutils
+      pkgs.gnugrep
+    ];
   };
 
   # The race-proof half. postgresql-setup is what runs ensureUsers, so its
   # postStart is the first moment the role is guaranteed to exist - the oneshot
   # above may already have fired (and failed) against a fresh cluster.
   # mkAfter keeps nixpkgs' own postStart (the .first_startup cleanup) first.
-  systemd.services.postgresql-setup.postStart = lib.mkAfter (
-    "${setPassword}" + lib.optionalString litellmEnabled "\n${setLitellmPassword}"
-  );
+  # The gate is on the whole attribute: gating only the postStart value still
+  # creates an (empty, un-wanted) postgresql-setup entry in the config, which is
+  # noise on a host that runs no cluster.
+  systemd.services.postgresql-setup = lib.mkIf cfg.enable {
+    postStart = lib.mkAfter (
+      "${setPassword}" + lib.optionalString litellmEnabled "\n${setLitellmPassword}"
+    );
+  };
 }

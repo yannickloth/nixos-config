@@ -7,7 +7,7 @@
 # `strata-server`, and the desktop AppImage.
 #
 # The engine is installed as an upstream engine component (~/.local/share/strata/
-# components/engine/0.1.67-linux-x86_64-cuda/) with a per-file SHA-256 manifest,
+# components/engine/0.1.81-linux-x86_64-cuda/) with a per-file SHA-256 manifest,
 # built in the Nix store by engine.nix. The component folder holds a small
 # `strata` wrapper, the picture reader and BUILD.json; the engine binary itself
 # stays in the store. The Terminal tree (setup.py, strata.py, serve/,
@@ -45,18 +45,85 @@ in
   options.strata = {
     enable = mkEnableOption "Strata (local Qwen3.8-Flash-Next 125B MoE inference, OpenAI/Anthropic API on localhost)";
 
+    # Which shape engines to build alongside the main engine. Each shape is a
+    # geometry-specific build of the same C++ source, installed as its own
+    # component under components/shapes/<shape>/engine/. The shapes are
+    # available to `strata launch` / the desktop app at launch time.
+    #
+    # Available shapes (geometry headers in the upstream source):
+    #   q4_lite    compact Qwen4 (~7 GB VRAM) — fits all supported GPUs
+    #   q4_mid     medium Qwen4 (~12 GB VRAM) — fits 16 GB GPUs
+    #   q4_big     large Qwen4 (~18 GB VRAM) — fits 24 GB+ GPUs
+    #   q4_deep    deep Qwen4 (~28 GB VRAM) — fits 30 GB+ GPUs
+    #
+    # Hy4-Flash, Inkling-2-Mini and Ling-3.2-Air are "custom shapes" — they
+    # use separate CMake builds (not geometry headers). Set `buildHy4`,
+    # `buildInkling` and `buildLing32` to true to include them.
+    #
+    # The actual model weights (the .strata or GGUF packs) are downloaded at
+    # runtime by `strata launch` and live in the runtime directory — they are
+    # NOT shipped by Nix.
+    shapeEngines = mkOption {
+      type = types.listOf types.str;
+      default = [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ];
+      example = [ "q4_lite" "q4_big" ];
+      description = ''
+        Shape engines to build and install. Each entry is a geometry name
+        (see above). The main engine (flash_next) is always built. Shape
+        engines are installed into `components/shapes/<shape>/engine/` and
+        selected by `strata launch` when a model of that shape is chosen —
+        no manual engine switching is needed.
+      '';
+    };
+
+    buildHy4 = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Build the Hy4-Flash shape engine (component: strata-hy4). The Hy4-Flash
+        engine is built from `engine/src/hy4flash/run/` with its own CMake
+        build. It is not a Qwen4 geometry header. When enabled, the engine
+        is installed into `components/shapes/hy4/engine/` alongside the
+        Qwen4 shapes.
+      '';
+    };
+
+    buildInkling = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Build the Inkling-2-Mini shape engine (component: strata-inkling).
+        The Inkling-2-Mini engine is built from `engine/src/inkling2/` with
+        its own CMake build. It is not a Qwen4 geometry header. When enabled,
+        the engine is installed into `components/shapes/inkling2/engine/`
+        alongside the Qwen4 shapes.
+      '';
+    };
+
+    buildLing32 = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Build the Ling-3.2-Air shape engine (component: strata-ling32). The
+        Ling-3.2-Air engine is built from `engine/src/ling32/` with its own
+        CMake build. It is not a Qwen4 geometry header. When enabled, the
+        engine is installed into `components/shapes/ling32/engine/`
+        alongside the Qwen4 shapes.
+      '';
+    };
+
     package = mkOption {
       type = types.package;
       default = pkgs.callPackage ./default.nix {
         # Build-time choices and the service's start behaviour. Every engine
         # knob (context window, KV format, rope, pcie fraction, ...) is a
         # `strata launch` answer in the run config, decided at runtime.
-        inherit (cfg) preloadEngine visionEncoder;
+        inherit (cfg) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling buildLing32;
         # CachyOS needs the /usr/lib/libcuda shim; NixOS uses the driver runpath
         # (set by the standalone CachyOS flake / left false on NixOS).
         inherit (config.commonHm) isCachyOS;
       };
-      defaultText = literalExpression "pkgs.callPackage ./default.nix { inherit (config.strata) preloadEngine visionEncoder; inherit (config.commonHm) isCachyOS; }";
+      defaultText = literalExpression "pkgs.callPackage ./default.nix { inherit (config.strata) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling buildLing32; inherit (config.commonHm) isCachyOS; }";
       description = "The Strata package providing the engine and the setup/start wrappers.";
     };
 
@@ -153,8 +220,8 @@ in
         phone on the LAN or a tailnet peer. Note the server's Host-header
         check (DNS-rebinding protection): beyond loopback it answers to its
         own name and LAN addresses automatically, and IP-address Host headers
-        always pass, but a MagicDNS name (`.bee-blues.ts.net`) needs an
-        `allowedHosts` entry.
+        always pass, but a MagicDNS name (`.bee-blues.ts.net`) or a non-local
+        short hostname needs an `allowedHosts` entry.
       '';
       example = "0.0.0.0";
     };

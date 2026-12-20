@@ -37,15 +37,15 @@
 | B4 | `services/tor.nix:30-31` | Uses `iptables` while the firewall is nftables-only (`environments/laptop-firewall.nix:11`); rules live outside the declarative firewall and are not reverted on removal; only blocks `127.0.0.1`. | Convert to nftables (`extraInputRules`), or drop and document. |
 | B5 | `services/network-manager.nix:18` | Comment says "disable wpasupplicant" but code is `wireless.enable = lib.mkForce true`; also `appendNameservers` dilutes the XPS family-DNS ordering; `dnsmasq.enable = false` with settings is dead. | Fix comment/code, use `insertNameservers`, remove dead dnsmasq block. |
 | B6 | `roles/base.nix:19-20` | Comment "use UTC… do not leak location" but sets `Europe/Luxembourg` (forced again in `environments/laptop.nix:51`). | Reconcile comment with value. |
-| B7 | `apps/bittorrent.nix:11` | Opens TCP 51413 while Transmission is commented out → firewall hole. | Remove or re-enable. |
+| B7 | `apps/bittorrent.nix`, line 11 as the file stood then | Opens TCP 51413 while Transmission is commented out → firewall hole. | Remove or re-enable. |
 | B8 | `services/openssh.nix` | Duplicates `services/system.nix` openssh enable; hardcodes `networking.nat.externalInterface = "wlp58s0"` and reopens port 22. | Fold into `services/system.nix`; drop the hardcoded interface. |
-| B9 | `packages/strata/engine.nix:160,205` | Hardcodes `/usr/lib/libcuda.so.1` (CachyOS host path) into a derivation; RUNPATH dangles on NixOS and the package cannot build in CI. | Use `autoAddDriverRunpath`/guard the symlink. |
+| B9 | `packages/strata/engine.nix`, lines 160 and 205 as the file stood then (numbers historical - the merged file is 149 lines, so re-measure before acting) | Hardcodes `/usr/lib/libcuda.so.1` (CachyOS host path) into a derivation; RUNPATH dangles on NixOS and the package cannot build in CI. | Use `autoAddDriverRunpath`/guard the symlink. |
 | B10 | `users/nicky/nicky-hm.nix:590` | `ExecStop = "/usr/bin/fusermount3"` hardcodes a CachyOS path; unit fails on NixOS. | Reference a Nix-provided `fusermount3`. |
 | B11 | `users/aeiuno/aeiuno-hm.nix` + `users/opencode.nix:305` | aeiuno has no `nodejs`, but the Jev MCP runs `npx -y`; likely broken for aeiuno. | Add `nodejs` or resolve the executable with `lib.getExe`. |
 | B12 | `games/games.nix:49` vs `users/{sven,aaron}/*-hm.nix` | `gcompris` installed both system-wide and per-kid → duplicate. Same file installs adult games for the kids; `services/malcontent.nix:20-24` claims AppArmor defines no kid profiles, but `security/apparmor.nix:11-53` does. | Remove the duplicate; reconcile the malcontent comment. |
 | B13 | `docs/ivp-analysis.md` | Analyzes a `modules/` dir and files (`modules/llama-server.nix`, `users/nicky/home.nix`, `localai.nix`, `packages/development/ffmpeg`, …) that no longer exist. | Replace with this doc's IVP section, or delete. |
 | B14 | `.github/workflows/ci.yml` | Cannot pass: private `git+ssh://…forksStrata` input has no runner key; `nix flake check` would also try to build the CUDA `strata` package. | Add a deploy-key secret, and/or eval with a dummy `--override-input` + `--no-build`. |
-| B15 | `hosts/laptop-xps/laptop-xps.nix:77-80` | HM modules are `import`ed without `commonHm.hostName` (defaults `""`), unlike hera/p16. Functionally OK today but a latent trap. | Use the same hostName-passing form, or document the default. |
+| B15 | `hosts/laptop-xps/laptop-xps.nix:84-87` | HM modules are `import`ed without `commonHm.hostName` (defaults `""`), unlike hera/p16. Functionally OK today but a latent trap. | Use the same hostName-passing form, or document the default. |
 
 ---
 
@@ -332,4 +332,32 @@ right analogue: declarative, no always-on dependency, rotation via rebuild.
 - **Verification:** 122 files parse; uids render `1000-1003`; the nft chain
   renders `meta skuid { 1002, 1003 }`. (Full host eval was interrupted on
   request; re-run `nixos-rebuild test` on a host to confirm.)
+- **Still open:** Phase 4 (restic backup).
+
+### 2026-11-24 — CI download fix, snapshot scrub, lint cleanup, lint gate
+
+- **CI 429:** `packages/hermes-agent/default.nix` now passes
+  `curlOpts = lib.fetchRetryOpts` (`--retry 10 --retry-delay 15
+  --retry-max-time 300`) to `fetchurl`. The `NIX_CURL_FLAGS` route does not
+  work: the daemon reads `impureEnvVars` from its own environment, not from the
+  client shell, so a CI step cannot set it.
+- **Snapshot fragility:** `lib.scrubStorePaths` removes the store-hash prefix
+  from the two unit-script snapshots (`home-readme-unit-script`,
+  `ssh-keys-unit-script`). A version bump no longer breaks them.
+- **deadnix:** `deadnix --edit` removed 77 unused bindings.
+- **statix:** fixed 35 findings in code (W03 `manual_inherit`, W06
+  `collapsible_let_in`, W10 `empty_pattern`, W23 `empty_list_concat`). Disabled
+  rule W20 `repeated_keys` in `statix.toml`. NixOS modules assign a top-level
+  key once per concern, and Nix merges the disjoint assignments. Merging them by
+  key-name prefix would regroup code by naming convention, not by change
+  driver. The rule guards `{ a = 1; a = 2; }`, which Nix reports at evaluation.
+- **Gate:** `nix-lint` is now blocking. Removed `continue-on-error` from the
+  statix and deadnix steps.
+- **Verification:** all five hosts evaluate to the same toplevel drvPath before
+  and after the lint commit `d8cad5f` (xps `gx6i470ircnyvjrj5nyxkx7cg6vq7hi9`,
+  hera `qgg830sjmfzw0iw5412y42hszga07za5`, p16
+  `0l21wj9y1pd0w5wn32yk7fpbmq1a1brk`, leto
+  `kl73a6k1rzg26zsijkmp7dnlxz380gv3`, nike
+  `5c1b4vjmidgb82j0i4nwjv12yivwivc1`). All nine checks build; every namaka
+  snapshot passes. `statix check .` and `deadnix --fail .` exit 0.
 - **Still open:** Phase 4 (restic backup).

@@ -13,11 +13,18 @@ Et voilà!
 
 ## Family shared folders & permissions
 
-- Steam games — each account has its own library in `~/.local/share/Steam`
+- Steam games — each account has its own library: `~/.local/share/Steam` on the
+  laptops and server-nike, `/data/steam/<your-name>` on desktop-leto, whose
+  second disk is the game volume
   (`games/steam.nix`); Proton needs a per-user Wine prefix, so a library
-  cannot be shared between accounts. btrfs deduplication (`roles/bees.nix`)
-  keeps duplicate game data at one physical copy. The legacy `/steamlib`
-  subvolume can be deleted once every account has reinstalled its games.
+  cannot be shared between accounts, so duplicate installs are accepted - that
+  is how Steam is meant to be used. btrfs deduplication (`roles/bees.nix`)
+  collapses the duplicate data to one physical copy: a space saving, not a
+  condition of the layout. It runs offline and collapses only byte-identical
+  extents, so the volume budget is the accounts’ **unique** bytes (their chosen
+  libraries are 130-150 GiB each, before dedup). The legacy `/steamlib`
+  subvolume (laptop-xps only — desktop-leto has none) can be deleted once every
+  account has reinstalled its games.
 - `/sync` — Syncthing data (`services/syncthing/`): parents only; kids
   blocked by default, per-folder `kids`-group ACL whitelist later.
 - `/filedrop` — family drop folder (`users/filedrop.nix`): all accounts
@@ -69,7 +76,9 @@ identity are derived automatically.
 ### AI chat and LLM provider keys
 
 The local chat UI is Unsloth Studio (`http://localhost:8888`; per-user module
-`packages/unsloth-studio/home.nix`, one instance per host, run as nicky).
+`packages/unsloth-studio/home.nix`, one instance per machine that enables it -
+laptop-hera, laptop-p16, laptop-xps and server-nike, run as nicky; desktop-leto
+disables it).
 
 opencode talks to OpenAI-compatible providers. Base URLs and models are kept in
 git (`users/opencode.nix`); API keys are decrypted by agenix from
@@ -81,7 +90,6 @@ home-manager activation materializes them as per-provider key files (see
 | --- | --- |
 | DeepSeek | `https://api.deepseek.com` |
 | Kimi for Coding | `https://api.kimi.com/coding/v1` |
-| Hetzner AI | `https://inference.hetzner.com/api/v1` |
 | z.ai / GLM | `https://api.z.ai/api/coding/paas/v4` |
 | Unsloth Studio (local) | `http://127.0.0.1:8888/v1` |
 | Cheaper Inference | `https://api.cheaperinference.com/v1` |

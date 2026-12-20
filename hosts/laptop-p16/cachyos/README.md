@@ -5,20 +5,47 @@ the NixOS system modules do not apply here. Two engine requirements therefore
 live in `/etc`:
 
 - **2 MiB hugetlb pool** large enough for Strata's whole expert arena. The
-  arena is one ~40 GiB anonymous mmap with `MAP_HUGETLB|MAP_HUGE_2MB`
+  arena is one large anonymous mmap with `MAP_HUGETLB|MAP_HUGE_2MB`
   (`src/core/pinned.cu`); the mmap is all-or-nothing, so a pool even one page
-  short makes the whole arena fall back to 4 KiB pages (8.3M TLB entries). The
-  IQ3_XXS arena is 39.97 GiB = 20465 pages; `22528` = 44 GiB.
+  short makes the whole arena fall back to 4 KiB pages (8.3M TLB entries). Size
+  it for the arena this host serves (engine logs from server-nike, 2026-11-29):
+  IQ3_XXS is 39.97 GiB = 20465 pages and IQ3_S is 46.84 GiB = 23983 pages.
+  This host serves **IQ3_XXS only**, so `22528` = 44 GiB covers it with 2063
+  pages (4.03 GiB) of headroom and returns 4 GiB to a host that runs at ~3 GiB
+  free. IQ3_S lives on server-nike (48 GiB pool there). A move to IQ3_S here
+  needs `25600` = 50 GiB and the RAM to back it: on 44 GiB an IQ3_S run misses
+  its arena by 1455 pages and reads experts from the file (3.6 tok/s measured,
+  against 67-70 tok/s when covered).
 - **Unlimited `RLIMIT_MEMLOCK`** for nicky's shells and for the systemd user
   manager, because `MAP_HUGETLB` charges the mapping to `MEMLOCK`. The strata
   user unit already sets `LimitMEMLOCK=infinity` (`packages/strata/home.nix`),
   but that is capped by the user manager's inherited 8 MiB without the drop-in.
 
-Install (needs root):
+Install (needs root, **once per CachyOS install** — not per boot, not per
+`home-manager switch`):
 
 ```sh
 sudo ./install.sh
 ```
+
+The script *copies* into `/etc`, and nothing applies these files automatically:
+`home-manager switch` never touches `/etc`, which is exactly why the script
+exists (on CachyOS no NixOS module declares this state). The copies persist
+across reboots and package updates, so re-run it only after you edit one of the
+files in this directory. To see whether the host still matches the repo (no root
+needed, exits non-zero when stale):
+
+```sh
+./install.sh --check
+#   ok       /etc/sysctl.d/99-strata-hugepages.conf
+#   MISSING  /etc/firefox/policies/policies.json
+```
+
+A comment-only edit shows up as `DIFFERS` too; re-running is idempotent. On
+CachyOS this whole directory is transitional — after the migration to NixOS
+these four files are declarative (`boot.kernel.sysctl`,
+`security.pam.loginLimits`, `programs.firefox.policies`, and
+`hosts/laptop-p16/data-volume.nix` for `/data`).
 
 Then **reboot** (or re-login). The hugepage pool is reserved by systemd-sysctl
 early at boot, before Strata starts, so it never competes with the live pinned
@@ -52,10 +79,59 @@ The NixOS host config in `hosts/laptop-p16/` (`hardware-configuration.nix`,
 reinstalled with NixOS; nothing in the shared home-manager modules depends on
 which of the two is in use.
 
+This directory also carries the **Firefox policy** for the pacman browser, for
+the same reason (no NixOS module runs here to declare it): see
+[Firefox policies](#firefox-policies-policiesjson) below.
+
+### Firefox policies (`policies.json`)
+
+The browser on this host is the **pacman** package (`/usr/lib/firefox/firefox`,
+the one the KDE menu entry launches), not the Nix one: `programs.firefox` in
+`users/nicky/nicky-hm.nix` is gated on `!commonHm.isCachyOS`. The Nix firefox
+tracks the flake's nixpkgs rather than pacman's, so it fell behind (160.0.1
+while the profiles were at 162.0) while `~/.nix-profile/bin` comes first in
+`PATH` — plain `firefox` then refused to start any profile at all.
+
+A Firefox *policy* is installation-wide and cannot be set per user, so the one
+nicky's config used to carry (`StartDownloadsInTempDirectory`) is installed for
+the pacman browser instead:
+
+```sh
+install -Dm644 policies.json /etc/firefox/policies/policies.json
+```
+
+`install.sh` above does this. It applies to every profile of every user on the
+machine — `nicky` (1000) and `aeiuno` (1001) are the only accounts here — and
+is picked up on the next Firefox start; `about:policies` shows it as active.
+The kids have no account on CachyOS (their home-manager configs are NixOS-only),
+so `users/kid-firefox-policies.nix` is deliberately *not* merged in: locking DoH
+to the family filter and disabling Firefox Home machine-wide would apply to
+nicky and aeiuno too.
+
+### Why `fuse3` is not in nicky's `home.packages`
+
+Unmounting a FUSE mount needs `CAP_SYS_ADMIN`, so only a *setuid* helper can do
+it, and nothing installed from the Nix store ever is. On CachyOS
+`~/.nix-profile/bin` precedes `/usr/bin` in `PATH`, so a Nix `fusermount3`
+shadowed the setuid `/usr/bin/fusermount3` and every unmount returned
+`EPERM`. On 2026-12-13 that coincided with `profile-sync-daemon` 7.04 → 8.0
+(which switched from copying profiles into RAM to `fuse-overlayfs`) and left
+the Firefox profiles half-torn-down: psd could not unmount its overlays,
+"detached lazily", hit its 90 s stop timeout and was killed mid-restore.
+
+Each OS now provides the privileged helper and the nestor-mount unit names it
+directly (`/usr/bin/fusermount3` here, `/run/wrappers/bin/fusermount3` on
+NixOS). Verify on this host with:
+
+```sh
+which -a fusermount3        # /usr/bin/fusermount3 only
+ls -l /usr/bin/fusermount3  # -rwsr-xr-x root root
+```
+
 ## nix-serve cache (nicky user service)
 
 The peer Nix cache the other laptops substitute from (`roles/nix.nix` lists
-`http://laptop-p16.bee-blues.ts.net:5000/`) is a **nicky user service**
+`http://laptop-p16:5000/`) is a **nicky user service**
 managed by the standalone home-manager deployment (`users/nix-serve.nix`);
 the NixOS `services/nix-serve.nix` system unit does not apply on CachyOS. It
 starts at login and keeps running after logout because the orca-server
@@ -76,7 +152,7 @@ home-manager switch --flake ~/code/nixos-config/users#nicky
 systemctl --user status nix-serve
 curl -s http://127.0.0.1:5000/nix-cache-info
 # from a peer laptop (xps/hera):
-curl -s http://laptop-p16.bee-blues.ts.net:5000/nix-cache-info
+curl -s http://laptop-p16:5000/nix-cache-info
 ```
 
 ## /data automount (`automount-data.sh`)

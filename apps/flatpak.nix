@@ -11,6 +11,10 @@
 # Install runs in each user's session (needs network). `flatpak install
 # --or-update` is a no-op once the ref is already present.
 #
+# Each user's installation also gets the NVIDIA GL/Vulkan extension matching the
+# host driver (nvidiaGlRef below). Without it Flatpak's sandbox has no GPU and
+# renders on llvmpipe - silently, at software speed.
+#
 # Keep apps.flatpak.apps in sync with the malcontent allowlist
 # (services/malcontent.nix). Browsers stay in Nix so the Firefox kid policies
 # (users/kid-firefox-policies.nix) keep applying.
@@ -20,6 +24,27 @@ with lib;
 
 let
   cfg = config.apps.flatpak;
+
+  # The NVIDIA GL/Vulkan runtime extension the Flatpak sandbox needs on an
+  # NVIDIA host. Flatpak pulls it into a user's installation on demand, but only
+  # for whoever installs at the current driver version: a user whose apps landed
+  # under a different driver, or whose install ran when the extension could not
+  # be resolved, ends up without it and silently renders on llvmpipe - the app
+  # still runs, at software speed, with the GPU idle. Measured 2026-12-11 on
+  # desktop-leto: sven's net.supertuxkart.SuperTuxKart flatpak ran "ultraslow"
+  # while nicky's installation had org.freedesktop.Platform.GL.nvidia-620-73-04.
+  #
+  # The ref is driver-pinned (620.73.04 -> ...nvidia-620-73-04...), so it is
+  # derived from the driver the host actually runs instead of hardcoded, and it
+  # follows the driver when the flake bumps it. Branch 1.4 is the GL extension's
+  # branch for both the 470 and 620 drivers seen on this fleet.
+  nvidiaGlRef =
+    if lib.elem "nvidia" config.services.xserver.videoDrivers then
+      "runtime/org.freedesktop.Platform.GL.nvidia-${
+        lib.replaceStrings [ "." ] [ "-" ] config.hardware.nvidia.package.version
+      }/x86_64/1.4"
+    else
+      null;
 in
 {
   options.apps.flatpak = {
@@ -42,7 +67,9 @@ in
     overrides = mkOption {
       type = types.attrsOf (types.listOf types.str);
       default = { };
-      example = { "org.libreoffice.LibreOffice" = [ "--filesystem=/filedrop" ]; };
+      example = {
+        "org.libreoffice.LibreOffice" = [ "--filesystem=/filedrop" ];
+      };
       description = "Per-app extra `flatpak override --user` CLI arguments (e.g. filesystem grants for shared folders like /filedrop). Applied for every user who has the app.";
     };
   };
@@ -56,23 +83,35 @@ in
     # don't also get from Nixpkgs).
     home-manager.sharedModules = [
       (
-        { config, pkgs, lib, ... }:
+        {
+          config,
+          pkgs,
+          lib,
+          ...
+        }:
         let
-          userApps = {
-            nicky = cfg.adultApps;
-            aeiuno = cfg.adultApps;
-            sven = cfg.apps;
-            aaron = cfg.apps;
-          }.${config.home.username} or [ ];
+          userApps =
+            {
+              nicky = cfg.adultApps;
+              aeiuno = cfg.adultApps;
+              sven = cfg.apps;
+              aaron = cfg.apps;
+            }
+            .${config.home.username} or [ ];
+
+          # Installed alongside the apps but deliberately not part of userApps:
+          # this is a runtime ref, and appIdsOf/overrides only understand app
+          # refs. Every user who gets apps also gets the driver-matched GL
+          # extension, so nobody has to run `flatpak install` by hand after a
+          # driver bump to stop rendering on llvmpipe.
+          extraRefs = lib.optional (nvidiaGlRef != null) nvidiaGlRef;
           userOverrides =
             let
               ids = (import ../lib).appIdsOf userApps;
             in
-            mapAttrsToList
-              (id: args: {
-                inherit id args;
-              })
-              (filterAttrs (id: _: builtins.elem id ids) cfg.overrides);
+            mapAttrsToList (id: args: {
+              inherit id args;
+            }) (filterAttrs (id: _: builtins.elem id ids) cfg.overrides);
         in
         {
           config = lib.mkIf (userApps != [ ]) {
@@ -114,16 +153,20 @@ in
                     echo "flatpak: remote flathub unavailable - skipping installs, will retry next login" >&2
                     exit 1
                   fi
-                  ${concatStringsSep "\n" (map (app: ''
-                    echo "flatpak: ensuring ${app} for ${config.home.username}"
-                    retry "$FLATPAK" install --user --noninteractive --or-update flathub ${escapeShellArg app} \
-                      || failed="$failed ${app}"
-                  '') userApps)}
-                  ${concatStringsSep "\n" (map (o: ''
-                    echo "flatpak: override ${o.id}"
-                    retry "$FLATPAK" override --user ${escapeShellArgs o.args} ${escapeShellArg o.id} \
-                      || failed="$failed override:${o.id}"
-                  '') userOverrides)}
+                  ${concatStringsSep "\n" (
+                    map (app: ''
+                      echo "flatpak: ensuring ${app} for ${config.home.username}"
+                      retry "$FLATPAK" install --user --noninteractive --or-update flathub ${escapeShellArg app} \
+                        || failed="$failed ${app}"
+                    '') (userApps ++ extraRefs)
+                  )}
+                  ${concatStringsSep "\n" (
+                    map (o: ''
+                      echo "flatpak: override ${o.id}"
+                      retry "$FLATPAK" override --user ${escapeShellArgs o.args} ${escapeShellArg o.id} \
+                        || failed="$failed override:${o.id}"
+                    '') userOverrides
+                  )}
                   if [ -n "$failed" ]; then
                     echo "flatpak: these could not be installed:$failed" >&2
                     echo "flatpak: check the id resolves: flatpak remote-info flathub app/<id>/x86_64/stable" >&2

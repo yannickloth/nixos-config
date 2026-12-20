@@ -32,12 +32,85 @@
 # exports and runs under /opt/unsloth-studio) and dataDir on the host (HF cache
 # and the /workspace/host drop). The named volume is required: Studio needs
 # symlinks there, which a host folder may refuse.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 with lib;
 let
   cfg = config.unsloth-studio;
   home = config.home.homeDirectory;
   containerName = "unsloth-studio";
+
+  hostName = config.commonHm.hostName or "";
+  isServerNike = hostName == "server-nike";
+  isP16 = hostName == "laptop-p16";
+  localLitellmURL = "http://host.containers.internal:4000/v1";
+  serverNikeLitellmURL = if isServerNike then localLitellmURL else "http://server-nike:4000/v1";
+
+  managedConnections = [
+    {
+      key = "server-nike";
+      display_name = "LiteLLM (server-nike)";
+      base_url = serverNikeLitellmURL;
+    }
+  ]
+  ++ optional isP16 {
+    key = "local";
+    display_name = "LiteLLM (local)";
+    base_url = localLitellmURL;
+  };
+
+  managedAccounts = [
+    {
+      username = "unsloth";
+      role = "owner";
+      login_alias = "nicky";
+      password_user = "nicky";
+      double_password = false;
+    }
+    {
+      username = "aeiuno";
+      role = "user";
+      password_user = "aeiuno";
+      double_password = false;
+    }
+    {
+      username = "sven";
+      role = "user";
+      password_user = "sven";
+      double_password = true;
+    }
+    {
+      username = "aaron";
+      role = "user";
+      password_user = "aaron";
+      double_password = true;
+    }
+  ];
+
+  provisionConfig = pkgs.writeText "unsloth-studio-provision.json" (
+    builtins.toJSON {
+      accounts = managedAccounts;
+      connections = managedConnections;
+      master_key_urls = [
+        "http://server-nike:4000/v1"
+        "http://127.0.0.1:4000/v1"
+      ];
+    }
+  );
+
+  provisionState = builtins.hashString "sha256" (
+    builtins.toJSON {
+      accounts = managedAccounts;
+      connections = managedConnections;
+      passwordHashes = builtins.toString ../../secrets/unsloth-studio-password-hashes.age;
+      provision = builtins.toString ./provision.py;
+      verifier = builtins.toString ./nixos-hashing.py;
+    }
+  );
 
   # The run line. Kept as a file in ~/.local/bin (like the native launcher) so
   # `podman run` can be read and copy-pasted when debugging.
@@ -74,12 +147,24 @@ let
     # visible, and exits 1 below that. On a host without a supported card leave
     # gpu off: the image then starts in CPU mode (UNSLOTH_IMAGE_ALLOW_CPU=1).
     gpu_args=()
-    ${optionalString cfg.gpu ''gpu_args=(--device nvidia.com/gpu=all)''}
+    ${optionalString cfg.gpu "gpu_args=(--device nvidia.com/gpu=all)"}
 
     # A container left behind by a podman that systemd killed (the stop timeout)
     # would make every subsequent `run` fail with "name already in use" and the
     # unit would restart-loop. --ignore keeps the first start clean.
     ${cfg.podman} rm -f --ignore ${containerName} >/dev/null 2>&1 || true
+
+    # Accounts and LiteLLM connections. hashing.py is bind-mounted read-only
+    # so Studio can verify the existing NixOS SHA-512 crypt hashes with
+    # libcrypt; the helper script is mounted separately and runs with Studio's
+    # own storage functions.
+    provision_args=()
+    ${optionalString cfg.manageAccounts ''
+      provision_args+=(
+        -v ${escapeShellArg ./provision.py}:/run/unsloth-studio-provision.py:ro
+        -v ${escapeShellArg ./nixos-hashing.py}:/opt/unsloth-studio-app/src/studio/backend/auth/hashing.py:ro
+      )
+    ''}
 
     # Detached on purpose. A foreground `podman run` keeps the CLI alive as the
     # unit's main process, and that CLI holds libpod's storage lock for the whole
@@ -87,11 +172,12 @@ let
     # Podman Desktop's socket) then blocks indefinitely. `podman wait` is the
     # blocker instead - it observes the container and takes no storage lock.
     net_args=()
-    ${optionalString cfg.hostLoopback ''net_args=(--network=pasta:--map-host-loopback,169.254.1.2)''}
+    ${optionalString cfg.hostLoopback "net_args=(--network=pasta:--map-host-loopback,169.254.1.2)"}
 
     ${cfg.podman} run -d --rm --name ${containerName} \
       "''${net_args[@]}" \
       "''${gpu_args[@]}" \
+      "''${provision_args[@]}" \
       --ipc=host \
       --ulimit memlock=-1 --ulimit stack=67108864 \
       -p ${toString cfg.host}:${toString cfg.port}:8000 \
@@ -100,6 +186,23 @@ let
       -v ${escapeShellArg cfg.dataDir}/hf:/workspace/.cache/huggingface \
       -v ${escapeShellArg cfg.dataDir}/host:/workspace/host \
       "$image"
+
+    ${optionalString cfg.manageAccounts ''
+      # Wait for Studio to initialize auth.db, then create accounts and provider
+      # connections through Studio's own Python functions. Exit 10 means state
+      # changed; restart once so Studio reloads its account policy cache.
+      provision_rc=0
+      ${pkgs.python3}/bin/python3 ${./provision.py} \
+        --config ${provisionConfig} \
+        --podman ${escapeShellArg cfg.podman} \
+        --container ${escapeShellArg containerName} \
+        --wait 120 || provision_rc=$?
+      if [ "$provision_rc" = "10" ]; then
+        ${cfg.podman} restart -t 30 ${containerName} >/dev/null 2>&1 || true
+      elif [ "$provision_rc" != "0" ]; then
+        echo "unsloth-studio: account provisioning failed (exit $provision_rc); continuing" >&2
+      fi
+    ''}
 
     # Blocks until the container exits, so systemd tracks liveness and
     # Restart=always still applies. ExecStop below stops the container itself.
@@ -130,7 +233,10 @@ in
 {
   options.unsloth-studio = {
     backend = mkOption {
-      type = types.enum [ "native" "container" ];
+      type = types.enum [
+        "native"
+        "container"
+      ];
       default = "native";
       description = ''
         "native" runs upstream's install.sh into $HOME (see ./home.nix).
@@ -251,18 +357,52 @@ in
         (hosts/laptop-p16/cachyos/automount-data.sh) must be installed.
       '';
     };
+
+    manageAccounts = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Provision the Studio accounts and LiteLLM connections from the copied
+        NixOS login password hashes. A read-only hashing.py override verifies
+        those SHA-512 crypt hashes with libcrypt; sven and aaron type their
+        password twice because Studio's password floor is 8 characters. Set to
+        false to manage Studio accounts only in its web UI.
+      '';
+    };
   };
 
   config = mkIf (cfg.enable && cfg.backend == "container") {
     # Seed the image file once. A switch must never reset it: that file is the
     # update channel.
-    home.activation.unslothStudioImage =
-      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        $DRY_RUN_CMD ${pkgs.coreutils}/bin/mkdir -p ${escapeShellArg (dirOf cfg.imageFile)}
-        if [ ! -e ${escapeShellArg cfg.imageFile} ]; then
-          printf '%s\n' ${escapeShellArg cfg.image} > ${escapeShellArg cfg.imageFile}
+    home.activation.unslothStudioImage = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      $DRY_RUN_CMD ${pkgs.coreutils}/bin/mkdir -p ${escapeShellArg (dirOf cfg.imageFile)}
+      if [ ! -e ${escapeShellArg cfg.imageFile} ]; then
+        printf '%s\n' ${escapeShellArg cfg.image} > ${escapeShellArg cfg.imageFile}
+      fi
+    '';
+
+    # Restart a running Studio when the account map, connections, a NixOS
+    # password hash or the hashing/provision helper changed, so the run
+    # script's provisioning step picks the new values up. Run after
+    # reloadSystemd so agenix has mounted the new secret before the restart.
+    # The state file makes an unchanged rebuild a no-op.
+    home.activation.unslothStudioProvision = lib.mkIf cfg.manageAccounts (
+      lib.hm.dag.entryAfter [ "writeBoundary" "reloadSystemd" ] ''
+        state_dir=${escapeShellArg (dirOf cfg.imageFile)}
+        state_file="$state_dir/provision-state"
+        desired=${escapeShellArg provisionState}
+        $DRY_RUN_CMD ${pkgs.coreutils}/bin/mkdir -p "$state_dir"
+        if [ ! -f "$state_file" ] || [ "$(cat "$state_file" 2>/dev/null || true)" != "$desired" ]; then
+          $DRY_RUN_CMD printf '%s\n' "$desired" > "$state_file"
+          # Make sure the new NixOS password hashes are exported before the
+          # Studio unit runs its provisioning step.
+          $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user restart agenix.service || true
+          if ${pkgs.systemd}/bin/systemctl --user is-active --quiet unsloth-studio.service 2>/dev/null; then
+            $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user restart unsloth-studio.service || true
+          fi
         fi
-      '';
+      ''
+    );
 
     xdg.configFile = mkIf (cfg.podmanStorageRoot != null) {
       "containers/storage.conf" = {
@@ -285,7 +425,10 @@ in
     systemd.user.services.unsloth-studio = {
       Unit = {
         Description = "Unsloth Studio (container) - local inference web UI + API";
-        After = [ "network-online.target" ];
+        After = [
+          "network-online.target"
+          "agenix.service"
+        ];
       };
       Install = {
         WantedBy = [ "default.target" ];

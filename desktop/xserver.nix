@@ -12,8 +12,8 @@ with lib;
       ssh.askPassword = lib.mkForce "${pkgs.kdePackages.ksshaskpass}/bin/ksshaskpass"; # resolves the conflict between seahorse (gnome) and ksshaskpass (plasma). Is just useful if both KDE and Gnome are installed.
     };
     services = {
-      desktopManager={
-        # plasma5 = { 
+      desktopManager = {
+        # plasma5 = {
         #   enable = false; # Enable the KDE Plasma 5 Desktop Environment.
         # };
         plasma6 = {
@@ -32,17 +32,22 @@ with lib;
       # the now-removed desktop/hyprland.nix).
       gvfs.enable = true;
       displayManager = {
-        defaultSession = "plasma";# = "gnome";
-        sddm={
+        defaultSession = "plasma"; # = "gnome";
+        sddm = {
           autoNumlock = true;
           enable = true;
-          # sddm.wayland is configured in desktop/plasma.nix to false for
-          # NVIDIA open driver compatibility (kwin_wayland spins on open
-          # NVIDIA KMS/drm-mode paths).
+          # Nothing here pins sddm.wayland: it keeps plasma6.nix's default
+          # (true), i.e. the greeter itself runs on Wayland. A host that has
+          # reasons of its own to keep the greeter on X11 turns it off in its
+          # own file — desktop-leto does, as a preference carried over from the
+          # Kepler era; the 620 open modules it runs now can do either. This is
+          # not a driver-class rule: the Ampere hosts run proprietary modules
+          # (laptop-p16 is not a NixOS target at runtime, only evaluated here)
+          # and evaluate the Wayland greeter.
         };
       };
       # gnome.gnome-keyring.enable = lib.mkForce false;
-      
+
       # enable xserver on workstations
       xserver = {
         # By default, enable the X11 windowing system

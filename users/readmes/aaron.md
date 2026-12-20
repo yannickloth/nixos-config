@@ -8,14 +8,17 @@ delete or change it**. Source of truth: `users/readmes/aaron.md`.
 
 - User `aaron` — a family account on the family computer(s), running NixOS
 - You have fun games to play: ktuberling, extremetuxracer, neverball and more
-- Your games are installed in your own library (inside your home folder), so
-  your saves are yours. Ask mum or dad before installing a big game — the
-  system automatically removes duplicate game files between the family
-  accounts to save space.
+- Your games are installed in your own library, so your saves are yours: on the
+  family desktop that is `/data/steam/aaron` on the big second disk, on the
+  laptops inside your home folder. Mum or dad added that folder to Steam once
+  (Steam → Settings → Storage → Add Drive); when a game is installed, it goes in
+  that drive. Ask mum or dad before installing a big game — the system
+  also collapses duplicate game files between the family accounts, which reclaims
+  space.
 
 ## Family rules (set up by the system)
 
-- You can use the computer between **06:00 and 22:00**
+- You can use the computer between **06:00 and midnight**
 - You can only run the apps and games your parents chose (parental controls)
 - The internet is filtered so you stay safe
 - You can chat with the family AI assistant for fun questions about animals,
@@ -42,9 +45,9 @@ family, so leave them where they are.
 ## Screen-time reminder
 
 A pop-up will tell you **30, 15 and 5 minutes** before your time is up at
-22:00. Click OK and save your game!
+midnight. Click OK and save your game!
 
-At **22:00** the computer logs you out for the night — so remember to save!
+At **midnight** the computer logs you out for the night — so remember to save!
 
 ## Your files
 

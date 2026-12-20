@@ -2,6 +2,7 @@
 # Run with: nix-unit tests/unit.nix   (or `nix flake check`)
 let
   helpers = import ../lib;
+  delegation = import ../lib/litellm-delegation.nix;
   # Minimal stand-ins for the NixOS `users.users` attrset.
   users = {
     alice = { uid = 1000; home = "/home/alice"; };
@@ -81,6 +82,77 @@ in
     expected = "none";
   };
 
+  testJsonFileIndented = {
+    expr = helpers.jsonFile { a = 1; b = [ "x" ]; };
+    expected = "{\n  \"a\": 1,\n  \"b\": [\n    \"x\"\n  ]\n}\n";
+  };
+
+  testJsonFileEmptyContainers = {
+    expr = helpers.jsonFile { a = { }; b = [ ]; };
+    expected = "{\n  \"a\": { },\n  \"b\": [ ]\n}\n";
+  };
+
+  testJsonFileScalarRendering = {
+    # Floats, null, bools and escapes render exactly as builtins.toJSON does.
+    expr =
+      let
+        value = {
+          f = 0.35;
+          n = null;
+          b = true;
+          s = "a\nb\"c\\d";
+        };
+      in builtins.toJSON (builtins.fromJSON (helpers.jsonFile value)) == builtins.toJSON value;
+    expected = true;
+  };
+
+  testJsonFileMatchesCompactDocument = {
+    # The indented text describes the same document as the one-line text.
+    expr =
+      let
+        value = {
+          model = "proxy/lieutenant";
+          providers = {
+            proxy = {
+              npm = "ai";
+              options = {
+                baseURL = "http://127.0.0.1:4000/v1";
+                ranks = [
+                  "lieutenant"
+                  {
+                    name = "sergeant";
+                    cost = 0.25;
+                  }
+                ];
+              };
+            };
+          };
+        };
+      in builtins.toJSON (builtins.fromJSON (helpers.jsonFile value)) == builtins.toJSON value;
+    expected = true;
+  };
+
+  testJsonFileDerivationIsOutPath = {
+    # builtins.toJSON renders a derivation as its outPath; the indented text
+    # must not expand the derivation into its attributes.
+    expr =
+      let
+        value = {
+          tool = derivation {
+            name = "fake";
+            system = "x86_64-linux";
+            builder = "/bin/sh";
+            args = [ "-c" "true" ];
+          };
+        };
+      in
+      builtins.length
+        (builtins.filter (l: builtins.match ".*drvPath.*" l != null)
+          (builtins.filter builtins.isString (builtins.split "\n" (helpers.jsonFile value))))
+      == 0;
+    expected = true;
+  };
+
   testParseAppRefMalformed = {
     expr = helpers.parseAppRef "not-an-app-ref";
     expectedError.type = "ThrownError";
@@ -147,6 +219,174 @@ in
         keys = [ { user = "alice"; home = "/home/alice"; secret = "/run/agenix/ssh-user-alice"; } ];
       }
     ) != null;
+    expected = true;
+  };
+
+  # LiteLLM proxy delegation (lib/litellm-delegation.nix).
+  testDelegationDisabled = {
+    expr = delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n";
+      delegateProxyBaseURL = "";
+    };
+    expected = "model_list:\n  - model_name: \"a\"\n";
+  };
+
+  testDelegationPerModel = {
+    expr =
+      let
+        out = delegation.apply {
+          proxyConfig = "model_list:\n  - model_name: \"a\"\n  - model_name: \"b\"\n  max_fallbacks: ${delegation.fromCap}\n";
+          delegateProxyBaseURL = "http://server-nike:4000/v1";
+        };
+        count = sep: s: builtins.length (builtins.filter builtins.isString (builtins.split sep s)) - 1;
+      in
+      [
+        (count "order: 0" out)
+        (count "max_fallbacks: ${delegation.toCap}" out)
+        (count "api_base: http://server-nike:4000/v1" out)
+      ];
+    expected = [
+      2
+      1
+      2
+    ];
+  };
+
+  # The requirement the delegating host must keep: by default it delegates EVERY model to the primary,
+  # and answers locally only when the primary fails. Structural shape of that promise:
+  #   * one order-0 row per model name, all pointing at the primary proxy;
+  #   * no local row is promoted to order 0, and no local order changes;
+  #   * the delegated row fails fast (num_retries 0) so a dead primary costs one attempt, then local;
+  #   * every delegated row precedes the local rows in the document (so a reader sees the default first).
+  testDelegationIsDefaultFirst = {
+    expr =
+      let
+        out = delegation.apply {
+          proxyConfig = "model_list:\n  - model_name: \"a\"\n    litellm_params:\n      order: 1\n  - model_name: \"b\"\n    litellm_params:\n      order: 1\n  - model_name: \"a\"\n    litellm_params:\n      order: 2\n  max_fallbacks: ${delegation.fromCap}\n";
+          delegateProxyBaseURL = "http://server-nike:4000/v1";
+        };
+        count = sep: builtins.length (builtins.filter builtins.isString (builtins.split sep out)) - 1;
+        beforeFirstLocal = builtins.head (builtins.split "order: 1" out);
+      in
+      [
+        (count "  - model_name: ")
+        (count "order: 0")
+        (count "api_base: http://server-nike:4000/v1")
+        (count "num_retries: 0")
+        (count "order: 1")
+        (count "order: 2")
+        (builtins.match ".*PRIMARY-PROXY DELEGATION.*" beforeFirstLocal != null)
+      ];
+    expected = [
+      5
+      2
+      2
+      2
+      2
+      1
+      true
+    ];
+  };
+
+  # The cap explanation must land on both module paths.
+  testDelegationHeaderLands = {
+    expr =
+      let
+        out = delegation.apply {
+          proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+          delegateProxyBaseURL = "http://server-nike:4000/v1";
+        };
+      in
+      builtins.length (builtins.filter (l: builtins.match ".*rises to ${delegation.toCap}.*" l != null) (delegation.lines out));
+    expected = 1;
+  };
+
+  # An unquoted model name would silently lose its rank; the guard must throw.
+  testDelegationGuard = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: a\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://server-nike:4000/v1";
+    })).success;
+    expected = true;
+  };
+
+  testDelegationBaseURL = {
+    expr = map delegation.validBaseURL [
+      "http://server-nike:4000/v1"
+      "https://server-nike:4000/v1"
+      "http://100.127.64.5:4000/v1"
+      "http://127.0.0.1:4000/v1"
+      "http://127.1.2.3:4000/v1"
+      "http://[::1]:4000/v1"
+      "http://localhost.localdomain:4000/v1"
+      "http://LOCALHOST:4000/v1"
+      "http://user:pass@server-nike:4000/v1"
+      "http://server-nike:4000"
+      "http://:4000/v1"
+      "http://[::1/v1"
+      "http://server-nike:4000/v1\nx: y"
+      ""
+    ];
+    expected = [
+      true
+      true
+      true
+      false
+      false
+      false
+      false
+      false
+      false
+      false
+      false
+      false
+      false
+      true
+    ];
+  };
+
+  # The cap guard must fire when the literal carries another value.
+  testDelegationCapGuard = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: 3\n";
+      delegateProxyBaseURL = "http://server-nike:4000/v1";
+    })).success;
+    expected = true;
+  };
+
+  # Delegating to this host would recurse through the same model group.
+  testDelegationSelfHost = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://laptop-p16:4000/v1";
+      hostName = "laptop-p16";
+    })).success;
+    expected = true;
+  };
+
+  testDelegationSelfHostFqdn = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://laptop-p16.bee-blues.ts.net:4000/v1";
+      hostName = "laptop-p16";
+    })).success;
+    expected = true;
+  };
+
+  testDelegationRejectsBadURL = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://evil.example:9/v1\n  - model_name: \"evil\"";
+    })).success;
+    expected = true;
+  };
+
+  testDelegationRejectsTrailingDotHostname = {
+    expr = !(builtins.tryEval (delegation.apply {
+      proxyConfig = "model_list:\n  - model_name: \"a\"\n  max_fallbacks: ${delegation.fromCap}\n";
+      delegateProxyBaseURL = "http://laptop-p16:4000/v1";
+      hostName = "laptop-p16.";
+    })).success;
     expected = true;
   };
 }

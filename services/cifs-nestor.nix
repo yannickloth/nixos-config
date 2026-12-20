@@ -2,7 +2,7 @@ _:
 
 {
   fileSystems."/nestor/DA" = {
-    device = "//nestor.bee-blues.ts.net/usbshare1/DA/";
+    device = "//nestor/usbshare1/DA/";
     fsType = "cifs";
     options =
       let
@@ -12,7 +12,7 @@ _:
       [ "${automount_opts},credentials=/etc/nixos/cifs/nestor.secrets,uid=1000" ];
   };
   fileSystems."/nestor/multimedia" = {
-    device = "//nestor.bee-blues.ts.net/multimedia/";
+    device = "//nestor/multimedia/";
     fsType = "cifs";
     options =
       let

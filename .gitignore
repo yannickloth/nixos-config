@@ -45,3 +45,4 @@ network-devices.md
 
 # direnv cache (local per-shell state, not source)
 .direnv/
+/.tmp/cargo-target

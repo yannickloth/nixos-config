@@ -2,14 +2,25 @@
 # Values transcribed from the running system (lsblk, /etc/nixos, /sys).
 #
 # Dell Precision Tower 5810 hardware (serial J35FZG2):
-# - CPU: 2× Xeon E5-2699C v4 (Broadwell-EP, dual-socket, 22C/44T total, 2.2 GHz)
-# - GPU: NVIDIA RTX 3060 12GB (Ampere GA106, sm_86) — PCIe 3.0 x16, Slot 1 (only GPU)
-#   - the former NVIDIA GT 730 (Kepler) in Slot 3 was removed
+# - CPU: 1× Xeon E5-2699C v4 (Broadwell-EP, 22C/44T, 2.2 GHz). The T5810 is a
+#   single-socket board and lscpu confirms Socket(s) 1 / Core(s) per socket 22.
+# - GPU: NVIDIA RTX 3060 12GB (Ampere sm_86), two cards, per lspci + dmesg:
+#   Slot 1 (physical PCIe x8): GA104, 10de:2487 (01:00.0, Gigabyte
+#     "GeForce RTX 3060", full-size card; x8 link at 8.0 GT/s via
+#     upstream port 0000:00:01.0)
+#   Slot 4 (physical PCIe x16): GA106, 10de:2504 (02:00.0, Dell
+#     "GeForce RTX 3060 Lite Hash Rate", shorter card; x16 link at
+#     8.0 GT/s via upstream port 0000:00:03.0)
+#   Platform is Broadwell-EP: PCIe 3.0 (8.0 GT/s) is the link-speed
+#   ceiling, so both run below the cards' Gen4 capability. The former
+#   NVIDIA GT 730 (Kepler) in Slot 3 was removed.
 # - RAM: DDR4 ECC Registered (Xeon platform)
 # - Storage:
 #   - sdb (1.8T): /boot (vfat), LUKS root (btrfs: /, /home, /nix subvolumes), LUKS swap
 #   - sda (1.8T): LUKS data disk (btrfs) at /data, unlocked in the initrd
-#     with the same passphrase as root (boot.initrd.luks.reusePassphrases)
+#     with the same passphrase as root (the crypttab password-cache default makes
+#     that one prompt; boot.initrd.luks.reusePassphrases is inert in systemd
+#     stage 1 - see the generated comment below)
 # - Network: DHCP
 { config, lib, modulesPath, ... }:
 
@@ -126,7 +137,7 @@
       enable32Bit = true;
     };
     nvidia = {
-      # NVIDIA RTX 3060 12GB (Ampere GA106, compute capability 8.6)
+      # Both cards are Ampere sm_86 (GA104 01:00.0 + GA106 LHR 02:00.0).
       dynamicBoost.enable = false;
       gsp.enable = true;
       modesetting.enable = true;
@@ -139,9 +150,10 @@
         finegrained = false;
       };
       prime = {
-        # Single-GPU system: the RTX 3060 (Slot 1) is the only and display GPU.
-        # The former GT 730 (Slot 3) was removed, so there is no dual-GPU offload.
-        # Verified on the machine: 0000:01:00.0, 10de:2504 (GA106).
+        # No prime offload: the Xeon platform has no iGPU, so both dGPUs
+        # serve the display and CUDA stacks directly (verified on the
+        # machine: 01:00.0 = 10de:2487 GA104, 02:00.0 = 10de:2504 GA106
+        # LHR). Inert anyway — no prime.*.enable is set.
         nvidiaBusId = "PCI:1:0:0";
       };
       videoAcceleration = true;

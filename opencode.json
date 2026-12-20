@@ -13,7 +13,8 @@
     "../llm-harness-plugins/ivp/opencode",
     "../llm-harness-plugins/codify-first/opencode",
     "../llm-harness-plugins/systemone/opencode",
-    "../llm-harness-plugins/general-skills/opencode"
+    "../llm-harness-plugins/general-skills/opencode",
+    "../llm-harness-plugins/configure-software/opencode"
   ],
   "agents": {
     "driver-identifier": {

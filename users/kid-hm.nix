@@ -6,7 +6,7 @@
 # Each per-kid file keeps only the account identity plus that kid's own extras.
 #
 # The policy side is already symmetric and lives on the system: malcontent
-# allowlist + the 06:00-22:00 session limit (services/malcontent.nix), the
+# allowlist + the 06:00-24:00 local session limit (services/malcontent.nix), the
 # never-a-wheel-member assertion (security/kids.nix), the Tor port block
 # (services/tor.nix), the kid Firefox policies (users/kid-firefox-policies.nix),
 # the rw ACLs on /sync/<name>, /sync/FileDrop and the roms
@@ -18,16 +18,42 @@
 # can gate them without a rebuild. One source per user, never native + flatpak
 # both (rule of thumb in users/readmes/parents.md). sven-hm.nix used to install
 # libreoffice-qt6 next to the flatpak; that is why it is not here.
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
+let
+  # The AI harnesses (opencode, pi-coding-agent, hermes-agent) live in the
+  # AI-unstable overlay (overlays/ai-unstable.nix). The NixOS hosts apply it to
+  # every family account (users/ai-pkgs.nix); the standalone flake
+  # (users/flake.nix, p16 on CachyOS) deliberately keeps the kids on plain
+  # stable, where those attributes do not exist. The whole AI block below
+  # (packages, opencode provider config, hermes activations) only applies when
+  # the overlay is present, so the stable build keeps evaluating.
+  hasAIPkgs = pkgs ? opencode && pkgs ? pi-coding-agent && pkgs ? hermes-agent;
+in
 {
   imports = [
     ./common-hm.nix
     ./emacs.nix
     ./kid-firefox-policies.nix
     ./natural-scroll.nix
+    ./opencode.nix # opencode + pi provider/model config (proxy gateway + direct backends)
   ];
 
+  # Enable the shared opencode/pi provider/model config. Uses the default
+  # /etc/secrets path on NixOS hosts (the system agenix secret is shared).
+  # Only applies where the AI overlay is present (see hasAIPkgs).
+  opencode.enable = lib.mkIf hasAIPkgs true;
+
+  # No jetbrains-toolbox here: the kids are too young for the IDEs it
+  # manages (asked 2026-12-08). That also removes the last reference to
+  # the stable channel's toolbox build, whose 3.1.0.62320 tarball host
+  # 404s (the URL fix is in unstable only) — the kids' standalone
+  # generation would have failed to fetch it.
   home.packages =
     with pkgs;
     [
@@ -35,7 +61,6 @@
       extremetuxracer # high-speed arctic penguin racing game
       gcompris # educational game suite for young children
       google-chrome # web browser
-      jetbrains-toolbox # JetBrains IDEs (IntelliJ, PyCharm, ...) via Toolbox
       kdePackages.dolphin # native file manager (ACL access to /filedrop; see users/filedrop.nix)
       kdePackages.ktuberling # fun "potato head" constructor game for young kids
       keepassxc # password manager
@@ -49,7 +74,12 @@
       supertuxkart # Tux kart racing
       tuxpaint # kid-friendly drawing
       tuxtype # touch typing tutor for kids
-    ];
+    ]
+    # AI harnesses, overlay-gated (see hasAIPkgs): the thunks are only forced
+    # when the overlay is present, so the stable build never looks them up.
+    ++ lib.optional hasAIPkgs opencode
+    ++ lib.optional hasAIPkgs pi-coding-agent
+    ++ lib.optional hasAIPkgs hermes-agent;
 
   home.sessionVariables = {
     MOZ_ENABLE_WAYLAND = "1";
@@ -93,4 +123,7 @@
       configPath = "${config.xdg.configHome}/mozilla/firefox";
     };
   };
+
+  # hermes-agent provider config and .env are written by the shared
+  # users/opencode.nix activations (only when the AI overlay is present).
 }

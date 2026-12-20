@@ -35,7 +35,17 @@ with lib;
       enable = true; # Whether to enable input-remapper, an easy to use tool to change the mapping of your input device buttons.
       # enableUdevRules = false; # Whether to enable udev rules added by input-remapper to handle hotplugged devices. Currently disabled by default due to https://github.com/sezanzeb/input-remapper/issues/140.
     };
-    joycond.enable = true; # Whether to enable support for Nintendo Pro Controllers and Joycons.
+    # Disabled: the in-kernel hid-nintendo driver already exposes
+    # Pro-Controller-class gamepads (Nintendo, UnderControl, MiniBird, …) as a
+    # complete evdev/js device. joycond ships udev rules that strip the
+    # `uaccess` ACL from that real device and re-expose it as a virtual
+    # "Nintendo Switch Virtual Pro Controller". Over Bluetooth it never manages
+    # to create that virtual device (kernel: "joycon_enforce_subcmd_rate_strict:
+    # exceeded max attempts" / "input report cadence does not fit the 8-17ms
+    # window"), so the gamepad ends up with no accessible device and KDE's
+    # Game Controller panel / games see nothing. joycond is only genuinely
+    # needed to merge two Joy-Cons into one controller, which we don't use.
+    joycond.enable = false;
     switcherooControl.enable = true; # Whether to enable switcheroo-control, a D-Bus service to check the availability of dual-GPU.
     system76-scheduler.enable = true;
   };

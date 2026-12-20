@@ -46,6 +46,14 @@ with lib;
         # waiting 15 s × 5 retries per cache during evaluation (direnv, nixd).
         connect-timeout = 3;
 
+        # A peer cache that is down, rebooting or off the tailnet is NOT a build
+        # failure: the substituters below are a speed-up when they answer and
+        # nothing more, so Nix must fall back to cache.nixos.org and then to a
+        # local build. Nix defaults this to false, which turns one unreachable
+        # peer into "error: unable to download ...narinfo" and aborts the whole
+        # switch (seen on 2026-11-29 with desktop-leto and laptop-xps both down).
+        fallback = true;
+
         #         # set explicit binary cache and add additional binary caches
         # CachyOS kernel binary cache; re-enable together with a
         # kernels.cachyos-bore-lto module (see the `kernels` set in flake.nix):
@@ -56,10 +64,10 @@ with lib;
         # laptop-firewall.nix). desktop-leto now also participates: it serves
         # and substitutes from peers (has a per-host signing key in secrets/).
         substituters =
-          [ "http://192.168.178.156:5000/" ] # desktop-leto nix-serve (192.168.178.156)
-          ++ (if (config.networking.hostName != "laptop-xps") then [ "http://laptop-xps.bee-blues.ts.net:5000/" ] else [ ]) # any other hosts should use laptop-xps as a nix store cache
-          ++ (if (config.networking.hostName != "laptop-hera") then [ "http://laptop-hera.bee-blues.ts.net:5000/" ] else [ ]) # any other hosts should use laptop-hera as a nix store cache
-          ++ (if (config.networking.hostName != "laptop-p16") then [ "http://laptop-p16.bee-blues.ts.net:5000/" ] else [ ]) # any other hosts should use laptop-p16 as a nix store cache
+          [ "http://192.168.178.36:5000/" ] # desktop-leto nix-serve (192.168.178.36)
+          ++ (if (config.networking.hostName != "laptop-xps") then [ "http://laptop-xps:5000/" ] else [ ]) # any other hosts should use laptop-xps as a nix store cache
+          ++ (if (config.networking.hostName != "laptop-hera") then [ "http://laptop-hera:5000/" ] else [ ]) # any other hosts should use laptop-hera as a nix store cache
+          ++ (if (config.networking.hostName != "laptop-p16") then [ "http://laptop-p16:5000/" ] else [ ]) # any other hosts should use laptop-p16 as a nix store cache
         ;
         #         trusted-substituters = [
         #           "https://cache.nixos.org/"

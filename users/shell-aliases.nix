@@ -120,5 +120,13 @@ _:
     bindkey '^[[1;5F' end-of-buffer-or-history
     # Ctrl+Shift+Backspace: delete previous word (matches many GUI editors)
     bindkey '^[[2;5~' delete-word
+
+    # Provider keys materialized by users/opencode.nix for CLI harnesses that
+    # read environment variables (dial, and any shell-launched tool).
+    if [ -r "$HOME/.config/opencode/keys.env" ]; then
+      set -a
+      . "$HOME/.config/opencode/keys.env"
+      set +a
+    fi
   '';
 }

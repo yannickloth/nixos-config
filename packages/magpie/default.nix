@@ -20,25 +20,32 @@
 
 buildGoModule rec {
   pname = "magpie";
-  version = "0.1.3383";
+  version = "0.1.6631";
 
   src = fetchFromGitHub {
     owner = "yetone";
     repo = "magpie";
-    rev = "9dd7aabca8af76c9467039979076e58d59d3f03b"; # v0.1.3383
+    rev = "baf6f86d6fd034b033d1076f09a5b2130369e168"; # v0.1.6631
     # fetchzip recursive hash of the unpacked source tree (fetchFromGitHub's
     # default for public repos); not the hash of the .tar.gz bytes.
-    hash = "sha256-wJWgFaNKqXXVnuKMYwcizFxYM8TQ3o0LELTkUhYZI58=";
+    hash = "sha256-PdVdONrM/Jl2ixcLkaePsamEFCXlwudgBfh0JBtQ72M=";
   };
 
   # SRI hash of the vendored dependencies (the recursive output of `go mod
-  # vendor`, computed by buildGoModule) - not the hash of go.sum.
-  vendorHash = "sha256-9x4oBEHBN1gbREjzwLrPKjwlCq3847nLjP5QHBFEy4E=";
+  # vendor`, computed by buildGoModule) - not the hash of go.sum. Unchanged
+  # across 0.1.5736..0.1.5899 (verified 2026-12-07); changed at 0.1.6631
+  # (verified 2026-12-16 via the go-modules FOD mismatch).
+  vendorHash = "sha256-abIR7/UhljflfPlRyKOJRUlT2VRpG/ytAW1ADlv4GSU=";
 
   # Terminal-only build: no cgo, no WebKit/GTK. Cross-compiles cleanly and
   # avoids the broken WebKit rendering path on NVIDIA/Plasma/Wayland.
   env.CGO_ENABLED = "0";
   tags = [ "nogui" ];
+  # Upstream vendors jsonschema v6 and yaml.v3 under third_party/ as full Go
+  # module roots, wired in through go.mod `replace` directives. buildGoModule
+  # scans all subdirectories and tries to build them as packages; restrict to
+  # the main package to skip the third_party subtree.
+  subPackages = [ "." ];
 
   # Upstream's tests shell out to hardcoded /bin/cat, /bin/mkdir and fetch
   # release URLs, so they cannot run in the build sandbox. The build itself is
