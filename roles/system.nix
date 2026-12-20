@@ -38,6 +38,13 @@ in {
       # is new. Revisit when podman-desktop bumps electron_42 (or upstream
       # ends the package's own EOL status).
       "electron-42.11.18"
+      # cloud-hypervisor-53.1 (added 2026-12-18): the nixpkgs libvirtd module
+      # unconditionally adds pkgs.cloud-hypervisor to systemd.services.virtchd.path
+      # (nixpkgs nixos/modules/virtualisation/libvirtd.nix:573-575), and the
+      # 2026-12-16 nixpkgs snapshot marks 53.1 insecure (GHSA-v7p5-939x-236r,
+      # guest-triggered QCOW2 metadata corruption). No host here uses
+      # cloud-hypervisor VMs; the package is only in the unused unit's path.
+      "cloud-hypervisor-53.1"
     ];
     home-manager.useGlobalPkgs = true; # with this, HomeManager will use the same pkgs config as nixos, amongst others the same value for config.allowUnfree
 
