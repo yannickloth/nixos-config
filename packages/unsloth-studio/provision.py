@@ -3,35 +3,38 @@
 #
 # Provision Unsloth Studio accounts and LiteLLM connections.
 #
-# There are two halves in this one file:
+# Host mode reads the exported NixOS password hashes (exported by
+# services/unsloth-studio-passwords.nix on NixOS, or the CachyOS installer
+# helper on laptop-p16) and the shared LiteLLM master key, then sends them over
+# stdin to a process inside the Studio container.
 #
-#   host mode (default)  Runs as nicky on the host, reads the agenix-decrypted
-#                        password file and the shared LiteLLM master key, then
-#                        sends them over stdin to a process inside the Studio
-#                        container.
-#   --inner              Runs inside the container with Studio's own Python
-#                        environment and calls its official account/provider
-#                        storage functions. It never patches Studio code and
-#                        never writes a table or encrypted secret by hand.
-#
-# Exit code 10 means state changed and the container must be restarted so
-# Studio reloads its in-process account policy cache.
+# Inner mode writes the NixOS hash markers into auth.db and uses Studio's own
+# Python storage functions for the provider connections.
+# Exit code 10 means state changed and the container must be restarted.
 
 import argparse
 import hashlib
 import json
 import os
+import secrets
 import sqlite3
 import subprocess
 import sys
 import time
 import urllib.request
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 CONTAINER_PYTHON = "/opt/unsloth-studio/unsloth_studio/bin/python"
 CONTAINER_SCRIPT = "/run/unsloth-studio-provision.py"
 CONTAINER_STUDIO_HOME = "/opt/unsloth-studio"
 CONTAINER_BACKEND = "/opt/unsloth-studio/src/studio/backend"
+PASSWORD_USERS = ("nicky", "aeiuno", "sven", "aaron")
+
+
+def iso_now():
+    return datetime.now(timezone.utc).isoformat()
 
 
 def load_master_key(cfg):
@@ -75,22 +78,20 @@ def load_master_key(cfg):
     return None
 
 
-def read_password_file(path):
+def read_hashes(path):
     values = {}
     try:
         text = Path(path).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise SystemExit(f"unsloth-studio-provision: cannot read {path}: {exc}")
+    except OSError:
+        return values
     for raw in text.splitlines():
         line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if "=" not in line:
+        if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
         key = key.strip().lower()
         value = value.strip()
-        if key and value:
+        if key and value.startswith("$"):
             values[key] = value
     return values
 
@@ -98,42 +99,38 @@ def read_password_file(path):
 def host_main(args):
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    password_file = args.password_file or f"{runtime}/agenix/unsloth-studio-passwords"
-    try:
-        values = read_password_file(password_file)
-    except SystemExit as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
+    password_file = cfg.get("password_file") or f"{runtime}/agenix/unsloth-studio-password-hashes"
+    users = [str(a.get("password_user", a["username"])).lower() for a in cfg.get("accounts", [])]
+    hashes = {}
+    deadline = time.monotonic() + 15.0
+    while True:
+        hashes = read_hashes(password_file)
+        missing = [user for user in users if not hashes.get(user)]
+        if not missing or time.monotonic() >= deadline:
+            break
+        time.sleep(0.5)
+    if missing:
+        print(
+            "unsloth-studio-provision: missing NixOS password hash for "
+            + ", ".join(sorted(set(missing)))
+            + f" in {password_file}",
+            file=sys.stderr,
+        )
 
     accounts = []
-    missing_passwords = []
     for account in cfg.get("accounts", []):
         user = str(account.get("password_user", account["username"])).lower()
-        base = values.get(user)
-        if not base or base == "CHANGE_ME":
-            missing_passwords.append(user)
+        crypt_hash = hashes.get(user)
+        if not crypt_hash:
             continue
-        password = base + base if account.get("double_password") else base
         accounts.append(
             {
                 "username": account["username"],
                 "role": account.get("role", "user"),
                 "login_alias": account.get("login_alias"),
-                "password": password,
+                "double_password": bool(account.get("double_password")),
+                "crypt_hash": crypt_hash,
             }
-        )
-    if not accounts:
-        print(
-            "unsloth-studio-provision: no filled password entries in "
-            f"{password_file}; skipping account passwords, provisioning connections only",
-            file=sys.stderr,
-        )
-    elif missing_passwords:
-        print(
-            "unsloth-studio-provision: no filled password for "
-            + ", ".join(missing_passwords)
-            + "; those accounts are skipped",
-            file=sys.stderr,
         )
 
     master_key = load_master_key(cfg)
@@ -184,8 +181,7 @@ def inner_wait_for_owner(seconds):
     while True:
         if os.path.isfile(auth_db):
             try:
-                uri = f"file:{auth_db}?mode=ro"
-                conn = sqlite3.connect(uri, uri=True, timeout=2.0)
+                conn = sqlite3.connect(f"file:{auth_db}?mode=ro", uri=True, timeout=2.0)
                 try:
                     row = conn.execute(
                         "SELECT 1 FROM auth_user WHERE username = 'unsloth'"
@@ -225,11 +221,148 @@ def fetch_models(base_url, api_key, timeout=2.0):
     )
 
 
+def password_marker(crypt_hash, double):
+    return ("nixos-double:" if double else "nixos:") + crypt_hash
+
+
+def apply_auth_hashes(auth_storage, accounts):
+    changed = False
+    conn = auth_storage.get_connection()
+    try:
+        for account in accounts:
+            username = str(account["username"]).casefold()
+            role = str(account.get("role", "user"))
+            marker = password_marker(account["crypt_hash"], bool(account.get("double_password")))
+            row = conn.execute(
+                "SELECT * FROM auth_user WHERE username = ?", (username,)
+            ).fetchone()
+            with conn:
+                if username == "unsloth" and role == "owner":
+                    if row is None:
+                        jwt_secret = secrets.token_urlsafe(64)
+                        conn.execute(
+                            """
+                            INSERT INTO auth_user (
+                                username, password_salt, password_hash, jwt_secret,
+                                must_change_password, account_id, role, is_active,
+                                created_at, setup_code_hash, setup_code_expires_at,
+                                account_password_salt, account_password_hash,
+                                account_jwt_secret, model_allowlist, login_alias
+                            ) VALUES (?, 'nixos-crypt', ?, ?, 0, 'owner', 'owner', 1, ?,
+                                      NULL, NULL, NULL, NULL, NULL, NULL, ?)
+                            """,
+                            (
+                                username,
+                                marker,
+                                jwt_secret,
+                                iso_now(),
+                                account.get("login_alias"),
+                            ),
+                        )
+                        changed = True
+                    else:
+                        updates = {}
+                        if row["password_hash"] != marker:
+                            updates["password_salt"] = "nixos-crypt"
+                            updates["password_hash"] = marker
+                            updates["jwt_secret"] = secrets.token_urlsafe(64)
+                            updates["must_change_password"] = 0
+                            updates["setup_code_hash"] = None
+                            updates["setup_code_expires_at"] = None
+                            conn.execute(
+                                "DELETE FROM refresh_tokens WHERE username = ?", (username,)
+                            )
+                        elif row["must_change_password"] != 0:
+                            updates["must_change_password"] = 0
+                        alias = account.get("login_alias")
+                        if alias is not None and row["login_alias"] != alias:
+                            updates["login_alias"] = alias
+                        if updates:
+                            cols = ", ".join(f"{k} = ?" for k in updates)
+                            conn.execute(
+                                f"UPDATE auth_user SET {cols} WHERE username = ?",
+                                (*updates.values(), username),
+                            )
+                            changed = True
+                    continue
+                if username == "unsloth":
+                    continue
+                if row is None:
+                    account_id = uuid.uuid4().hex
+                    legacy_salt = secrets.token_hex(16)
+                    legacy_secret = secrets.token_urlsafe(64)
+                    conn.execute(
+                        """
+                        INSERT INTO auth_user (
+                            username, password_salt, password_hash, jwt_secret,
+                            must_change_password, account_id, role, is_active,
+                            created_at, setup_code_hash, setup_code_expires_at,
+                            account_password_salt, account_password_hash,
+                            account_jwt_secret, model_allowlist, login_alias
+                        ) VALUES (?, ?, 'managed-account', ?, 0, ?, 'user', 1, ?,
+                                  NULL, NULL, 'nixos-crypt', ?, ?, NULL, NULL)
+                        """,
+                        (
+                            username,
+                            legacy_salt,
+                            legacy_secret,
+                            account_id,
+                            iso_now(),
+                            marker,
+                            secrets.token_urlsafe(64),
+                        ),
+                    )
+                    changed = True
+                else:
+                    updates = {}
+                    if row["account_password_hash"] != marker:
+                        updates["account_password_salt"] = "nixos-crypt"
+                        updates["account_password_hash"] = marker
+                        updates["account_jwt_secret"] = secrets.token_urlsafe(64)
+                        updates["must_change_password"] = 0
+                        updates["setup_code_hash"] = None
+                        updates["setup_code_expires_at"] = None
+                        conn.execute(
+                            "DELETE FROM refresh_tokens WHERE username = ?", (username,)
+                        )
+                    elif row["account_jwt_secret"] is None:
+                        updates["account_jwt_secret"] = secrets.token_urlsafe(64)
+                    elif row["must_change_password"] != 0:
+                        updates["must_change_password"] = 0
+                    if row["is_active"] != 1:
+                        updates["is_active"] = 1
+                    if updates:
+                        cols = ", ".join(f"{k} = ?" for k in updates)
+                        conn.execute(
+                            f"UPDATE auth_user SET {cols} WHERE username = ?",
+                            (*updates.values(), username),
+                        )
+                        changed = True
+        # Ensure each managed account has its private workspace directory.
+        for row in conn.execute(
+            "SELECT account_id, role FROM auth_user WHERE role != 'owner'"
+        ).fetchall():
+            account_dir = Path(
+                os.path.join(
+                    os.environ.get("UNSLOTH_STUDIO_HOME", CONTAINER_STUDIO_HOME),
+                    "accounts",
+                    str(row["account_id"]),
+                )
+            )
+            try:
+                account_dir.mkdir(parents=True, exist_ok=True)
+                os.chmod(account_dir, 0o700)
+            except OSError:
+                pass
+    finally:
+        conn.close()
+    return changed
+
+
 def inner_main(args):
     os.environ.setdefault("UNSLOTH_STUDIO_HOME", CONTAINER_STUDIO_HOME)
     backend = os.environ.get("UNSLOTH_PROVISION_BACKEND", CONTAINER_BACKEND)
     sys.path.insert(0, backend)
-
     if args.wait and not inner_wait_for_owner(args.wait):
         print(
             "unsloth-studio-provision: Studio auth database did not initialize; skipping",
@@ -244,7 +377,6 @@ def inner_main(args):
 
     from auth import policy as auth_policy
     from auth import storage as auth_storage
-    from auth.hashing import verify_password
     from storage import credential_secrets, providers_db
     from utils.account_context import OWNER, run_as
     from utils.managed_provider_url_settings import (
@@ -252,78 +384,8 @@ def inner_main(args):
         set_managed_private_provider_urls_allowed,
     )
 
-    changed = False
+    changed = apply_auth_hashes(auth_storage, payload.get("accounts", []))
 
-    # Owner account: set the requested password and login alias first, because
-    # Studio refuses to create managed accounts while the owner still has the
-    # bootstrap password. With an unfilled password file there is nothing to
-    # set for passwords, but existing accounts still get their connections.
-    owner = next(
-        (a for a in payload.get("accounts", []) if a.get("role") == "owner"), None
-    )
-    if owner is not None and owner.get("password"):
-        record = auth_storage.get_user_and_secret("unsloth")
-        want_owner_update = (
-            record is None
-            or record[3]
-            or not verify_password(owner["password"], record[0], record[1])
-        )
-        if want_owner_update:
-            auth_storage.update_password(
-                "unsloth", owner["password"], revoke_refresh_tokens=True
-            )
-            changed = True
-    if owner is not None:
-        alias = owner.get("login_alias")
-        if alias:
-            accounts = auth_storage.list_accounts()
-            owner_row = next(
-                (a for a in accounts if a.get("username") == "unsloth"), None
-            )
-            if owner_row is None or owner_row.get("login_alias") != alias:
-                auth_storage.set_owner_login_alias(alias)
-                changed = True
-
-    # Managed accounts.
-    for account in payload.get("accounts", []):
-        username = str(account["username"]).lower()
-        if account.get("role") == "owner" or not account.get("password"):
-            continue
-        password = account["password"]
-        record = auth_storage.get_user_record(username)
-        needs_update = True
-        if record is not None and record.get("role") != "owner":
-            if (
-                int(record.get("is_active") or 0) == 1
-                and int(record.get("must_change_password") or 0) == 0
-                and verify_password(
-                    password, record["password_salt"], record["password_hash"]
-                )
-            ):
-                needs_update = False
-        if not needs_update:
-            continue
-        if record is None:
-            setup = auth_storage.issue_account_setup_code(username=username)
-        else:
-            account_id = record["account_id"]
-            if int(record.get("is_active") or 0) != 1:
-                auth_storage.set_account_active(account_id, True)
-            setup = auth_storage.issue_account_setup_code(account_id=account_id)
-        login = auth_storage.authenticate_account_login(username, setup["setup_code"])
-        if login is None:
-            raise RuntimeError(f"setup code refused for {username}")
-        updated = auth_storage.update_account_password(
-            username,
-            password,
-            expect_password_hash=login[1],
-            expect_secret=login[2],
-        )
-        if updated is None:
-            raise RuntimeError(f"password update refused for {username}")
-        changed = True
-
-    # Managed accounts must be allowed to use LAN/loopback provider URLs.
     if not get_managed_private_provider_urls_allowed():
         set_managed_private_provider_urls_allowed(True)
         changed = True
@@ -334,7 +396,6 @@ def inner_main(args):
 
     def apply_for(account):
         nonlocal changed
-
         for connection in connections:
             provider_id = hashlib.sha256(
                 ("unsloth-studio-litellm-" + str(connection["key"])).encode("utf-8")
@@ -386,9 +447,6 @@ def inner_main(args):
                     credential_secrets.save_provider_api_key(provider_id, master_key)
                     changed = True
 
-    # Apply connections to every active account, including accounts that were
-    # already created before this provisioning run (and while the password
-    # file still has placeholders).
     for row in auth_storage.list_accounts():
         if not row.get("is_active", True):
             continue
@@ -414,7 +472,6 @@ def main():
     parser.add_argument("--inner", action="store_true")
     parser.add_argument("--wait", type=int, default=120)
     parser.add_argument("--config")
-    parser.add_argument("--password-file")
     parser.add_argument("--podman", default="podman")
     parser.add_argument("--container", default="unsloth-studio")
     args = parser.parse_args()

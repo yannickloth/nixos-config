@@ -106,8 +106,9 @@ let
     builtins.toJSON {
       accounts = managedAccounts;
       connections = managedConnections;
-      passwordFile = builtins.toString ../../secrets/unsloth-studio-passwords.age;
+      passwordHashes = builtins.toString ../../secrets/unsloth-studio-password-hashes.age;
       provision = builtins.toString ./provision.py;
+      verifier = builtins.toString ./nixos-hashing.py;
     }
   );
 
@@ -153,13 +154,15 @@ let
     # unit would restart-loop. --ignore keeps the first start clean.
     ${cfg.podman} rm -f --ignore ${containerName} >/dev/null 2>&1 || true
 
-    # Accounts and LiteLLM connections: the helper is mounted read-only and
-    # runs with Studio's own Python and storage functions; it does not patch
-    # Studio code.
+    # Accounts and LiteLLM connections. hashing.py is bind-mounted read-only
+    # so Studio can verify the existing NixOS SHA-512 crypt hashes with
+    # libcrypt; the helper script is mounted separately and runs with Studio's
+    # own storage functions.
     provision_args=()
     ${optionalString cfg.manageAccounts ''
       provision_args+=(
         -v ${escapeShellArg ./provision.py}:/run/unsloth-studio-provision.py:ro
+        -v ${escapeShellArg ./nixos-hashing.py}:/opt/unsloth-studio-app/src/studio/backend/auth/hashing.py:ro
       )
     ''}
 
@@ -359,11 +362,11 @@ in
       type = types.bool;
       default = true;
       description = ''
-        Provision the Studio accounts and LiteLLM connections from the
-        agenix-decrypted password file. Uses Studio's own Python storage
-        functions inside the container; it does not patch Studio code. Sven and
-        aaron type their password twice because Studio's password floor is 8
-        characters. Set to false to manage Studio accounts only in its web UI.
+        Provision the Studio accounts and LiteLLM connections from the copied
+        NixOS login password hashes. A read-only hashing.py override verifies
+        those SHA-512 crypt hashes with libcrypt; sven and aaron type their
+        password twice because Studio's password floor is 8 characters. Set to
+        false to manage Studio accounts only in its web UI.
       '';
     };
   };
@@ -378,11 +381,11 @@ in
       fi
     '';
 
-    # Restart a running Studio when the account map, connections or the
-    # password secret changed, so the run script's provisioning step picks the
-    # new values up. Run after reloadSystemd so agenix has mounted the new
-    # secret before the restart. The state file makes an unchanged rebuild a
-    # no-op.
+    # Restart a running Studio when the account map, connections, a NixOS
+    # password hash or the hashing/provision helper changed, so the run
+    # script's provisioning step picks the new values up. Run after
+    # reloadSystemd so agenix has mounted the new secret before the restart.
+    # The state file makes an unchanged rebuild a no-op.
     home.activation.unslothStudioProvision = lib.mkIf cfg.manageAccounts (
       lib.hm.dag.entryAfter [ "writeBoundary" "reloadSystemd" ] ''
         state_dir=${escapeShellArg (dirOf cfg.imageFile)}
@@ -391,8 +394,8 @@ in
         $DRY_RUN_CMD ${pkgs.coreutils}/bin/mkdir -p "$state_dir"
         if [ ! -f "$state_file" ] || [ "$(cat "$state_file" 2>/dev/null || true)" != "$desired" ]; then
           $DRY_RUN_CMD printf '%s\n' "$desired" > "$state_file"
-          # Make sure the new secret is decrypted before the Studio unit runs
-          # its provisioning step.
+          # Make sure the new NixOS password hashes are exported before the
+          # Studio unit runs its provisioning step.
           $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user restart agenix.service || true
           if ${pkgs.systemd}/bin/systemctl --user is-active --quiet unsloth-studio.service 2>/dev/null; then
             $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user restart unsloth-studio.service || true

@@ -893,12 +893,10 @@ in
       file = ../../secrets/pg-nicky-password.age;
       mode = "0400";
     };
-    # Unsloth Studio account passwords (one `user=password` line per account).
-    # Decrypted on every host as nicky so the Studio container provisioning
-    # can set the same passwords in Studio's own PBKDF2 format. sven and aaron
-    # get their password repeated twice by the provisioning script.
-    secrets."unsloth-studio-passwords" = {
-      file = ../../secrets/unsloth-studio-passwords.age;
+    # NixOS login password hashes copied for Unsloth Studio (the hashing.py
+    # override in packages/unsloth-studio verifies them with libcrypt).
+    secrets."unsloth-studio-password-hashes" = {
+      file = ../../secrets/unsloth-studio-password-hashes.age;
       mode = "0400";
     };
   };

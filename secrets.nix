@@ -129,11 +129,12 @@ in
   # nicky's own key + the host keys (recovery); NOT to the other users' keys.
   "nicky.nix.age".publicKeys = [ user-nicky ] ++ hosts;
 
-  # Unsloth Studio account passwords (KEY=VALUE lines) used by
-  # packages/unsloth-studio/provision.py. Read as nicky on every host (the
-  # CachyOS standalone home-manager on laptop-p16 needs the user key) and
-  # encrypted to the host keys for recovery.
-  "unsloth-studio-passwords.age".publicKeys = [ user-nicky ] ++ hosts;
+  # NixOS login password hashes (one user=HASH line) copied from
+  # secrets/passwords/*.hash.age for Unsloth Studio. Studio's hashing.py
+  # override verifies these SHA-512 crypt hashes with libcrypt. Read as nicky
+  # on every host (user key needed on CachyOS laptop-p16) and encrypted to the
+  # host keys as well.
+  "unsloth-studio-password-hashes.age".publicKeys = [ user-nicky ] ++ hosts;
 
   # nicky's PostgreSQL role password. Consumed by the system cluster's password
   # unit on the hosts that run it (every host where roles.postgres.enable is true;
