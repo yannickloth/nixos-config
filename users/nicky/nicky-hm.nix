@@ -893,6 +893,14 @@ in
       file = ../../secrets/pg-nicky-password.age;
       mode = "0400";
     };
+    # Unsloth Studio account passwords (one `user=password` line per account).
+    # Decrypted on every host as nicky so the Studio container provisioning
+    # can set the same passwords in Studio's own PBKDF2 format. sven and aaron
+    # get their password repeated twice by the provisioning script.
+    secrets."unsloth-studio-passwords" = {
+      file = ../../secrets/unsloth-studio-passwords.age;
+      mode = "0400";
+    };
   };
 
   # PostgreSQL 18 — user-level database server for the litellm-proxy admin UI.
