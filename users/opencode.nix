@@ -848,7 +848,7 @@ let
         unsloth = "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF";
       };
     in
-    if defaults ? ${name} then defaults.${name} else builtins.head (attrNames providers.${name}.models);
+    defaults.${name} or builtins.head (attrNames providers.${name}.models);
 
   hermesProviderName = {
     zai = "zai-coding";
@@ -873,7 +873,7 @@ let
             context_length = card.limit.context;
           }) provider.models;
         }
-        // optionalAttrs (key.key_env != null) { key_env = key.key_env; }
+        // optionalAttrs (key.key_env != null) { inherit (key) key_env; }
         // optionalAttrs (key.literal_key != null) { api_key = key.literal_key; };
       }
     ) (attrNames providers)

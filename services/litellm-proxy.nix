@@ -1279,8 +1279,8 @@ let
 
   configText = delegation.apply {
     inherit proxyConfig;
-    delegateProxyBaseURL = cfg.delegateProxyBaseURL;
-    hostName = config.networking.hostName;
+    inherit (cfg) delegateProxyBaseURL;
+    inherit (config.networking) hostName;
   };
 in
 {

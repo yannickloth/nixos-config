@@ -36,7 +36,6 @@
 let
   # Hy4 component naming (shape_engine.py convention):
   componentId = "strata-hy4";
-  entrypoint = "strata-hy4";
 
   # Hy4-Flash engine binary: builds from engine/src/hy4flash/run/CMakeLists.txt.
   # This is a completely separate CMake tree from the main engine.

@@ -36,7 +36,6 @@
 let
   # Inkling component naming (shape_engine.py convention):
   componentId = "strata-inkling";
-  entrypoint = "strata-inkling";
 
   # Inkling-2-Mini engine binary: builds from engine/src/inkling2/CMakeLists.txt.
   # This is a completely separate CMake tree from the main engine.
