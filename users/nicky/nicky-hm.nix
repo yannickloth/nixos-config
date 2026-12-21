@@ -265,6 +265,8 @@ in
   strata = lib.mkIf (isP16 || isNike) {
     enable = true;
     # Shape engines: all Qwen4 geometry headers, plus the three custom shapes.
+    # NemoChonk (strata-nemochonk, added in 0.2.35) is not built here; see
+    # packages/strata/default.nix.
     # No manual engine switching needed — `strata launch` picks the right
     # component based on the model's feed family.
     #
@@ -836,7 +838,7 @@ in
             0;
         gpus_asked = true;
         vision = {
-          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.81-linux-x86_64-cuda/strata-vision";
+          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.87-linux-x86_64-cuda/strata-vision";
           mmproj = "${strataData}/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
           model = strataModelFile;
           gpu = false;

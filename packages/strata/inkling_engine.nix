@@ -27,10 +27,10 @@
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.32";
-    hash = "sha256-UC1wlL4bhNqP+ejyAvgGS0IIQVqG2tIrzcinKlk3OLM=";
+    rev = "v0.2.36";
+    hash = "sha256-pi3KbimIyZuJGnxBF58aJnhQDvUOzg6slxyRT4AvAAI=";
   }
-, engineVersion ? "0.1.81"
+, engineVersion ? "0.1.87"
 , isCachyOS ? false
 }:
 let

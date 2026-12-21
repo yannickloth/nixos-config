@@ -1,4 +1,4 @@
-# Strata 0.2.32 — NixOS packaging.
+# Strata 0.2.36 — NixOS packaging.
 #
 # Upstream 0.2.16 restructured the repo (Terminal → terminal/, Engine → engine/),
 # and 0.2.16+ ships the engine as a versioned "component" with a per-file
@@ -16,15 +16,19 @@
 # lives in the runtime directory, untouched by Nix.
 #
 # Since Strata 0.2.0 the tree holds three separately versioned products: the
-# engine (0.1.81), the Terminal (0.2.32, `strata.py` + `strata_cli`), and the
-# desktop app (0.2.32). The engine is versioned apart from the app. The desktop
+# engine (0.1.87), the Terminal (0.2.36, `strata.py` + `strata_cli`), and the
+# desktop app (0.2.36). The engine is versioned apart from the app. The desktop
 # AppImage is packaged separately (desktop.nix) and version-locked to the
 # Terminal in the flake declaration (home.nix).
 #
-# 0.2.32 version split. Upstream labels the app and the Terminal 0.2.32, and
-# Control 0.1.81. The engine source in this tag declares 0.1.81
-# (engine/CMakeLists.txt), so this package labels its built engine 0.1.81.
-# The release's prebuilt Qwen4 shape packages on the feed are 0.1.81.
+# 0.2.36 version split. Upstream labels the app and the Terminal 0.2.36, and
+# Control 0.1.87. The engine source in this tag declares 0.1.87
+# (engine/CMakeLists.txt), so this package labels its built engine 0.1.87.
+# 0.2.35 added NemoChonk-Nano-95B-A7B as a fourth custom shape engine
+# (strata-nemochonk, component id strata-nemochonk, shape nemochonk); this
+# package does not build that shape yet (its source is engine/src/nemochonk).
+# The release notes state that the other model engines (Qwen4, Flash-Next,
+# Qwen3.6, Hy4-Flash, Inkling-2-Mini, Ling-3.2-Air) have zero code changes.
 #
 # Pictures (the strata-vision encoder) are a build-time choice only:
 # `visionEncoder` says whether the package BUILDS and ships the encoder. Whether
@@ -63,7 +67,7 @@
 #   engine is a SEPARATE component (components/shapes/<shape>/engine/...,
 #   strata-hy4 0.1.67) which this package does not build; the Terminal and the
 #   app fetch it from the signed feed when a Hy4-Flash pack is chosen. The
-#   Qwen 125B keeps the Strata engine built here (0.1.81). Nothing else
+#   Qwen 125B keeps the Strata engine built here (0.1.87). Nothing else
 #   changes for this package: same run-config keys, same --expert-cache rule,
 #   same component manifest schema.
 # - Component model: the engine is an installed component (~/.local/share/strata/
@@ -97,17 +101,17 @@
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.32"; # App and Terminal 0.2.32; engine 0.1.81
-    hash = "sha256-UC1wlL4bhNqP+ejyAvgGS0IIQVqG2tIrzcinKlk3OLM=";
+    rev = "v0.2.36"; # App and Terminal 0.2.36; engine 0.1.87
+    hash = "sha256-pi3KbimIyZuJGnxBF58aJnhQDvUOzg6slxyRT4AvAAI=";
   }
 ,
 }:
 
 let
-  version = "0.2.32";
-  engineVersion = "0.1.81";
+  version = "0.2.36";
+  engineVersion = "0.1.87";
   # The component folder name upstream's package_engine.py builds:
-  #   f"{version}-{platform}-{backend}"  (0.1.81-linux-x86_64-cuda)
+  #   f"{version}-{platform}-{backend}"  (0.1.87-linux-x86_64-cuda)
   componentDirName = "${engineVersion}-linux-x86_64-cuda";
 
   # The engine build's own id (read_manifest requires a non-empty one).
@@ -210,7 +214,7 @@ let
   # below must match what tools/packaging/package_engine.py produces:
   #
   #   {"schema_version": 2, "id": "strata-engine", "name": "strata-engine",
-  #    "version": "0.1.81", "platform": "linux-x86_64", "backend": "cuda",
+  #    "version": "0.1.87", "platform": "linux-x86_64", "backend": "cuda",
   #    "archs": ["sm_86", "compute_86"], "min_driver": {"nvidia": "575.51"},
   #    "build_id": "...", "entrypoint": "strata",
   #    "files": [{"path": ..., "sha256": ..., "bytes": ...}, ...],
