@@ -848,7 +848,7 @@ let
         unsloth = "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF";
       };
     in
-    defaults.${name} or builtins.head (attrNames providers.${name}.models);
+    defaults.${name} or (builtins.head (attrNames providers.${name}.models));
 
   hermesProviderName = {
     zai = "zai-coding";
