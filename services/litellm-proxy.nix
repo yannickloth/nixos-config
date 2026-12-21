@@ -317,6 +317,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
           weight: 35
           api_key: strata            # both engines accept the strata key
           temperature: 0.1        # determinism; the card's thinking recipe is 1.0
@@ -383,6 +384,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
           weight: 35
           api_key: strata            # both engines accept the strata key
           reasoning_effort: low           # fallback tier: speed over depth
@@ -428,6 +430,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
           weight: 35
           api_key: strata            # both engines accept the strata key
           reasoning_effort: low           # fallback tier: speed over depth
@@ -474,6 +477,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
           weight: 35
           api_key: strata            # both engines accept the strata key
           reasoning_effort: low           # fallback tier: speed over depth
@@ -525,6 +529,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
           weight: 35
           api_key: strata            # both engines accept the strata key
           order: 1
@@ -569,6 +574,7 @@ let
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://laptop-p16:8080/v1  # laptop-p16
+          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
           weight: 35
           api_key: strata            # both engines accept the strata key
           order: 1
@@ -1195,6 +1201,10 @@ let
       # Park a failing deployment quickly: one failure puts it in a 5s
       # cooldown, so a quota-exhausted subscription costs at most one probe per
       # cycle and the next order tier is promoted mid-retry.
+      # The remote Strata rows (laptop-p16) override this with a 300 s
+      # cooldown: a powered-off peer fails at TCP connect after a long hang,
+      # and a 5 s park re-probes it on every request (2026-12-21: laptop-p16
+      # offline for repair made every lieutenant request hang).
       allowed_fails: 1
       cooldown_time: 5
 
