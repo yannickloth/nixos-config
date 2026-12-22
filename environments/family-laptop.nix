@@ -37,4 +37,12 @@
     # Intel iGPU graphics stack (see the header: iGPU hosts only).
     ../hardware/intel_graphics.nix
   ];
+
+  # The free native strategy-game set (0 A.D., OpenRA, Warzone 2100, FreeCiv,
+  # Battle for Wesnoth) on every machine a family member sits at: desktop-leto
+  # and the three laptops. This layer is the "has a human desk" layer, and it
+  # is the one that carries the nftables firewall the module's scoped port
+  # rules need. server-nike imports family-host.nix only, so it keeps no game
+  # closure. See games/free-games.nix.
+  roles.free-games.enable = true;
 }

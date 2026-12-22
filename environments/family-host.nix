@@ -109,6 +109,7 @@ in
 
     # Games.
     ../games/games.nix
+    ../games/free-games.nix
     ../games/steam.nix
 
     # Hardware.

@@ -157,6 +157,12 @@
               pkgs.writeText "xps-syncthing-data-dir.sh"
                 self.nixosConfigurations.laptop-xps.config.system.activationScripts."syncthing-data-dir".text;
             usb-scan = pkgs.writeText "usb-scan.sh" (builtins.readFile ./services/usb-scan.sh);
+            # The free-game LAN reachability test (games/free-games.nix): it is
+            # the only check for the module's port claims, so its shell logic is
+            # syntax-checked here.
+            free-games-lan-test = pkgs.writeText "free-games-lan-test.sh" (
+              builtins.readFile ./scripts/free-games-lan-test.sh
+            );
             # The /data rollout on desktop-leto (ops/plans/
             # 2026-12-04-desktop-leto-data-volume.md): these two move a live
             # PostgreSQL cluster and gate a mount, so their shell logic is checked

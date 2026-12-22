@@ -172,6 +172,9 @@ with lib;
     #vkquake
     # linux-wallpaperengine # Wallpaper Engine backgrounds for Linux # depends on freeimage, which is insecure according to nix/nixpkgs
     xmoto
-    #zeroad
+    # 0 A.D. and the rest of the free strategy-game set are NOT listed here:
+    # they live in games/free-games.nix (gated by roles.free-games.enable),
+    # which also opens the LAN hosting ports and blocks the AppArmor kid
+    # profiles that would deny them network.
   ];
 }
