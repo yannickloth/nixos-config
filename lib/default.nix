@@ -164,6 +164,33 @@ rec {
       ++ (if udp == [ ] then [ ] else perProto "udp" udp)
     );
 
+  # nftables accept rules for the REPLY side of a LAN discovery probe. A client
+  # broadcasts to a fixed port; the server answers unicast FROM that port to an
+  # ephemeral client port, so the reply matches on `udp sport`, not on dport,
+  # and conntrack does not mark it `established` - the probe's destination was
+  # the broadcast address, so the reply is not the reverse tuple. Used by the
+  # OpenRA "Local Network" list: BeaconLib binds UDP 35891 (Beacon.cs
+  # `DiscoveryPort = 35891`, `Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort))`).
+  privateNetSportRules =
+    {
+      udp,
+      v4 ? privateV4,
+    }:
+    let
+      mk =
+        family: saddr: ports:
+        "${family} saddr { ${saddr} } udp sport { ${builtins.concatStringsSep ", " ports} } accept";
+    in
+    builtins.concatStringsSep "\n" (
+      if udp == [ ] then
+        [ ]
+      else
+        [
+          (mk "ip" v4 udp)
+          (mk "ip6" privateV6 udp)
+        ]
+    );
+
   # Tor: block the kids' uids from the local SOCKS/control/Tor-Browser ports.
   torBlockRules =
     {
