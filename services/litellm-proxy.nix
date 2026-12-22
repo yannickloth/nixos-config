@@ -273,9 +273,12 @@ let
       # Any rotation goes through the shared keys secret + derive-keys-env.py,
       # not this file.
       #
-      # Timeouts: stream_timeout is the first-token budget and must cover the
-      # engine's lazy load (~130 s after an idle unload), so the Strata rows
-      # use 180.
+      # Timeouts: for streaming requests litellm 1.86.0 replaces `timeout`
+      # with `stream_timeout` as the httpx read timeout (router.py
+      # _get_timeout), so it caps the silence between ANY two chunks of the
+      # stream, not just the first-token wait. The Strata rows use 180: the
+      # budget must cover the engine's lazy load (~130 s after an idle
+      # unload) plus margin.
       # ---------------------------------------------------------------------------
 
       # Sergeant (OR-4) — fast executor. Local first: the Strata instance pair
@@ -680,6 +683,13 @@ let
       # The pay-per-token glm-5.3-payg row is deliberately left unpinned:
       # CheaperInference is a reseller endpoint with its own parameter
       # contract (unknown params pass through).
+      #
+      # stream_timeout on the max-effort rows is 180, not the file default
+      # of 120: max-effort thinking goes silent mid-stream for more than
+      # 120 s. Measured 2026-12-22 — four httpx.ReadTimeout kills on
+      # glm-5.3-flash in one hour, each ending the request as
+      # MidStreamFallbackError. 180 matches the Strata pattern of worst
+      # observed silence plus margin.
       - model_name: "major"
         litellm_params:
           model: openai/kimi-for-coding
@@ -704,7 +714,7 @@ let
           reasoning_effort: max   # Z.ai: thinking always on; docs recommend max
           order: 2
           timeout: 600
-          stream_timeout: 120
+          stream_timeout: 180    # max-effort thinking silences exceed 120 s
           num_retries: 2
         model_info:
           id: major-zai
@@ -759,7 +769,7 @@ let
           reasoning_effort: max   # Z.ai: thinking always on; docs recommend max
           order: 2
           timeout: 600
-          stream_timeout: 120
+          stream_timeout: 180    # max-effort thinking silences exceed 120 s
           num_retries: 2
         model_info:
           id: major-v-zai
@@ -785,7 +795,7 @@ let
           reasoning_effort: max   # Z.ai: thinking always on; docs recommend max
           order: 1
           timeout: 600
-          stream_timeout: 120
+          stream_timeout: 180    # max-effort thinking silences exceed 120 s
           num_retries: 2
         model_info:
           id: lieutenant-colonel-zai
@@ -1022,7 +1032,7 @@ let
           api_key: os.environ/LITELLM_ZAI_API_KEY
           reasoning_effort: max   # Z.ai: thinking always on; docs recommend max
           timeout: 600
-          stream_timeout: 120
+          stream_timeout: 180    # max-effort thinking silences exceed 120 s
           num_retries: 2
         model_info:
           id: glm-5.3-flash-zai
