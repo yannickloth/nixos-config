@@ -755,14 +755,6 @@ let
       };
       models = strataModelsNike;
     };
-    strata-p16 = {
-      package = "aisdk:@ai-sdk/openai-compatible";
-      settings = {
-        baseURL = "http://laptop-p16:8080/v1";
-        apiKey = "strata";
-      };
-      models = strataModelsP16;
-    };
 
     # Unsloth Studio on this host — the sergeant rank's order-2 tier; a
     # last-resort direct path (a Studio call costs a model load). Only
@@ -774,6 +766,19 @@ let
         apiKey = keyfile "unsloth";
       };
       models = unslothModels;
+    };
+  }
+  // optionalAttrs (hn == "laptop-p16") {
+    # laptop-p16's Strata engine, addressed directly from the host itself.
+    # Kept only on laptop-p16 (its own config is left as is); other hosts must
+    # not hold a direct reference while laptop-p16 is in repair and offline.
+    strata-p16 = {
+      package = "aisdk:@ai-sdk/openai-compatible";
+      settings = {
+        baseURL = "http://laptop-p16:8080/v1";
+        apiKey = "strata";
+      };
+      models = strataModelsP16;
     };
   };
 

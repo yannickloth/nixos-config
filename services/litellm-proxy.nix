@@ -316,27 +316,30 @@ let
           max_input_tokens: 262144
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "sergeant"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16:8080/v1  # laptop-p16
-          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
-          weight: 35
-          api_key: strata            # both engines accept the strata key
-          temperature: 0.1        # determinism; the card's thinking recipe is 1.0
-          reasoning_effort: low            # same tier, same dial (see the rank comment)
-          reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 1
-          timeout: 300
-          stream_timeout: 180
-          num_retries: 1          # local: one retry, then move on
-          max_parallel_requests: 1
-        model_info:
-          id: sergeant-swift1.5-p16
-          max_input_tokens: 262144
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # laptop-p16 is offline (in repair), so its peer rows are commented out
+      # until the host is back — it will not answer any request meanwhile.
+      # Restore this block when laptop-p16 returns:
+      # - model_name: "sergeant"
+      #   litellm_params:
+      #     model: openai/swift-1.5-iq3_xxs
+      #     api_base: http://laptop-p16:8080/v1  # laptop-p16
+      #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
+      #     weight: 35
+      #     api_key: strata            # both engines accept the strata key
+      #     temperature: 0.1        # determinism; the card's thinking recipe is 1.0
+      #     reasoning_effort: low            # same tier, same dial (see the rank comment)
+      #     reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
+      #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
+      #     order: 1
+      #     timeout: 300
+      #     stream_timeout: 180
+      #     num_retries: 1          # local: one retry, then move on
+      #     max_parallel_requests: 1
+      #   model_info:
+      #     id: sergeant-swift1.5-p16
+      #     max_input_tokens: 262144
+      #     input_cost_per_token: 0
+      #     output_cost_per_token: 0
       - model_name: "sergeant"
         litellm_params:
           model: openai/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
@@ -383,27 +386,27 @@ let
                                   # addressed to warrant-officer-v
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "warrant-officer"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16:8080/v1  # laptop-p16
-          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
-          weight: 35
-          api_key: strata            # both engines accept the strata key
-          reasoning_effort: low           # fallback tier: speed over depth
-          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 2
-          timeout: 600
-          stream_timeout: 180
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: warrant-officer-strata-p16
-          max_input_tokens: 262144
-          supports_vision: false  # text rank; images route via warrant-officer-v
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # - model_name: "warrant-officer"
+      #   litellm_params:
+      #     model: openai/swift-1.5-iq3_xxs
+      #     api_base: http://laptop-p16:8080/v1  # laptop-p16
+      #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
+      #     weight: 35
+      #     api_key: strata            # both engines accept the strata key
+      #     reasoning_effort: low           # fallback tier: speed over depth
+      #     reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+      #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
+      #     order: 2
+      #     timeout: 600
+      #     stream_timeout: 180
+      #     num_retries: 1
+      #     max_parallel_requests: 1
+      #   model_info:
+      #     id: warrant-officer-strata-p16
+      #     max_input_tokens: 262144
+      #     supports_vision: false  # text rank; images route via warrant-officer-v
+      #     input_cost_per_token: 0
+      #     output_cost_per_token: 0
 
       # Warrant Officer (vision) — the local Strata Swift 1.5 deployment. The
       # -v suffix exposes the vision slot, keeping the text rank text-only.
@@ -429,27 +432,27 @@ let
                                    # weights served the lieutenant-v pixel tests
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "warrant-officer-v"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16:8080/v1  # laptop-p16
-          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
-          weight: 35
-          api_key: strata            # both engines accept the strata key
-          reasoning_effort: low           # fallback tier: speed over depth
-          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 2
-          timeout: 600
-          stream_timeout: 180
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: warrant-officer-v-strata-p16
-          max_input_tokens: 262144
-          supports_vision: true    # same model as the loopback row
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # - model_name: "warrant-officer-v"
+      #   litellm_params:
+      #     model: openai/swift-1.5-iq3_xxs
+      #     api_base: http://laptop-p16:8080/v1  # laptop-p16
+      #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
+      #     weight: 35
+      #     api_key: strata            # both engines accept the strata key
+      #     reasoning_effort: low           # fallback tier: speed over depth
+      #     reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+      #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
+      #     order: 2
+      #     timeout: 600
+      #     stream_timeout: 180
+      #     num_retries: 1
+      #     max_parallel_requests: 1
+      #   model_info:
+      #     id: warrant-officer-v-strata-p16
+      #     max_input_tokens: 262144
+      #     supports_vision: true    # same model as the loopback row
+      #     input_cost_per_token: 0
+      #     output_cost_per_token: 0
 
       # Second Lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
       # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
@@ -476,27 +479,27 @@ let
                                   # but images are addressed to -v ranks only
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "second-lieutenant"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16:8080/v1  # laptop-p16
-          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
-          weight: 35
-          api_key: strata            # both engines accept the strata key
-          reasoning_effort: low           # fallback tier: speed over depth
-          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 2
-          timeout: 600
-          stream_timeout: 180
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: second-lieutenant-strata-p16
-          max_input_tokens: 262144
-          supports_vision: false
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # - model_name: "second-lieutenant"
+      #   litellm_params:
+      #     model: openai/swift-1.5-iq3_xxs
+      #     api_base: http://laptop-p16:8080/v1  # laptop-p16
+      #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
+      #     weight: 35
+      #     api_key: strata            # both engines accept the strata key
+      #     reasoning_effort: low           # fallback tier: speed over depth
+      #     reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
+      #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
+      #     order: 2
+      #     timeout: 600
+      #     stream_timeout: 180
+      #     num_retries: 1
+      #     max_parallel_requests: 1
+      #   model_info:
+      #     id: second-lieutenant-strata-p16
+      #     max_input_tokens: 262144
+      #     supports_vision: false
+      #     input_cost_per_token: 0
+      #     output_cost_per_token: 0
 
       # Lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
       # The Strata instance pair at order 1 (see the standing-stack note):
@@ -528,24 +531,24 @@ let
           supports_vision: false  # text rank; images route via lieutenant-v
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "lieutenant"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16:8080/v1  # laptop-p16
-          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
-          weight: 35
-          api_key: strata            # both engines accept the strata key
-          order: 1
-          timeout: 600
-          stream_timeout: 180
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: lieutenant-strata-p16
-          max_input_tokens: 262144
-          supports_vision: false  # text rank; images route via lieutenant-v
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # - model_name: "lieutenant"
+      #   litellm_params:
+      #     model: openai/swift-1.5-iq3_xxs
+      #     api_base: http://laptop-p16:8080/v1  # laptop-p16
+      #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
+      #     weight: 35
+      #     api_key: strata            # both engines accept the strata key
+      #     order: 1
+      #     timeout: 600
+      #     stream_timeout: 180
+      #     num_retries: 1
+      #     max_parallel_requests: 1
+      #   model_info:
+      #     id: lieutenant-strata-p16
+      #     max_input_tokens: 262144
+      #     supports_vision: false  # text rank; images route via lieutenant-v
+      #     input_cost_per_token: 0
+      #     output_cost_per_token: 0
 
       # Lieutenant (vision) — SAME model as lieutenant (Swift 1.5 on Strata is
       # natively multimodal, verified by pixel-color tests); the -v suffix
@@ -573,24 +576,24 @@ let
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "lieutenant-v"
-        litellm_params:
-          model: openai/swift-1.5-iq3_xxs
-          api_base: http://laptop-p16:8080/v1  # laptop-p16
-          cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
-          weight: 35
-          api_key: strata            # both engines accept the strata key
-          order: 1
-          timeout: 600
-          stream_timeout: 180
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: lieutenant-v-strata-p16
-          max_input_tokens: 262144
-          supports_vision: true
-          input_cost_per_token: 0
-          output_cost_per_token: 0
+      # - model_name: "lieutenant-v"
+      #   litellm_params:
+      #     model: openai/swift-1.5-iq3_xxs
+      #     api_base: http://laptop-p16:8080/v1  # laptop-p16
+      #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
+      #     weight: 35
+      #     api_key: strata            # both engines accept the strata key
+      #     order: 1
+      #     timeout: 600
+      #     stream_timeout: 180
+      #     num_retries: 1
+      #     max_parallel_requests: 1
+      #   model_info:
+      #     id: lieutenant-v-strata-p16
+      #     max_input_tokens: 262144
+      #     supports_vision: true
+      #     input_cost_per_token: 0
+      #     output_cost_per_token: 0
 
       # ---------------------------------------------------------------------------
       # Paid ranks (explicit selection only, never an auto-fallback target)
@@ -1211,10 +1214,11 @@ let
       # Park a failing deployment quickly: one failure puts it in a 5s
       # cooldown, so a quota-exhausted subscription costs at most one probe per
       # cycle and the next order tier is promoted mid-retry.
-      # The remote Strata rows (laptop-p16) override this with a 300 s
-      # cooldown: a powered-off peer fails at TCP connect after a long hang,
-      # and a 5 s park re-probes it on every request (2026-12-21: laptop-p16
-      # offline for repair made every lieutenant request hang).
+      # The remote Strata rows (laptop-p16, commented out while that host is
+      # in repair) override this with a 300 s cooldown: a powered-off peer
+      # fails at TCP connect after a long hang, and a 5 s park re-probes it on
+      # every request (2026-12-21: laptop-p16 offline for repair made every
+      # lieutenant request hang).
       allowed_fails: 1
       cooldown_time: 5
 
@@ -1224,9 +1228,10 @@ let
       enable_pre_call_checks: true
 
       # No session affinity for local Strata: least-busy spreads requests
-      # across server-nike + laptop-p16 by in-flight count, without a pinning
-      # layer that would route every session to whichever instance served
-      # first.
+      # across the available Strata instances (server-nike only while the
+      # laptop-p16 peer rows are commented out) by in-flight count, without a
+      # pinning layer that would route every session to whichever instance
+      # served first.
 
       # Cross-rank fallbacks — local only. Sergeant is deliberately
       # NOT in this chain: its swift-1.5 pool is the same Strata deployment

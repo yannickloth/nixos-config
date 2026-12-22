@@ -1,4 +1,9 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 with lib;
 
@@ -63,11 +68,15 @@ with lib;
         # caches for each other (access to port 5000 is Tailscale-only, see
         # laptop-firewall.nix). desktop-leto now also participates: it serves
         # and substitutes from peers (has a per-host signing key in secrets/).
-        substituters =
-          [ "http://192.168.178.36:5000/" ] # desktop-leto nix-serve (192.168.178.36)
-          ++ (if (config.networking.hostName != "laptop-xps") then [ "http://laptop-xps:5000/" ] else [ ]) # any other hosts should use laptop-xps as a nix store cache
-          ++ (if (config.networking.hostName != "laptop-hera") then [ "http://laptop-hera:5000/" ] else [ ]) # any other hosts should use laptop-hera as a nix store cache
-          ++ (if (config.networking.hostName != "laptop-p16") then [ "http://laptop-p16:5000/" ] else [ ]) # any other hosts should use laptop-p16 as a nix store cache
+        # laptop-p16 is in repair and offline (2026-12-22), so its cache
+        # substituter and signing key are commented out until it returns.
+        substituters = [
+          "http://192.168.178.36:5000/"
+        ] # desktop-leto nix-serve (192.168.178.36)
+        ++ (if (config.networking.hostName != "laptop-xps") then [ "http://laptop-xps:5000/" ] else [ ]) # any other hosts should use laptop-xps as a nix store cache
+        ++ (if (config.networking.hostName != "laptop-hera") then [ "http://laptop-hera:5000/" ] else [ ]) # any other hosts should use laptop-hera as a nix store cache
+        # laptop-p16 in repair: re-enable when the host returns.
+        # ++ (if (config.networking.hostName != "laptop-p16") then [ "http://laptop-p16:5000/" ] else [ ]) # any other hosts should use laptop-p16 as a nix store cache
         ;
         #         trusted-substituters = [
         #           "https://cache.nixos.org/"
@@ -77,7 +86,8 @@ with lib;
           "hydra.nixos.org-1:CNHJZBh9K4tP3EKF6FkkgeVYsS3ohTl+oS0Qa8bezVs="
           # Per-host nix-serve cache keys (services/nix-serve.nix): without
           # these, require-sigs rejects every path fetched from the peers.
-          "laptop-p16-cache-1:er0G/b76dgJN1Riv22lpCSv4N46p/HlScZdVmVT2Hug="
+          # laptop-p16 in repair: re-enable with its substituter when the host returns.
+          # "laptop-p16-cache-1:er0G/b76dgJN1Riv22lpCSv4N46p/HlScZdVmVT2Hug="
           "laptop-hera-cache-1:74gTsymxYX+HfUZLAgdzPPhFzP55cRjcGkNSBdxVuNc="
           "laptop-xps-cache-1:7jhFyomCPUOVeewJ1Og36KLv9uEdKA+TBnIrAqnR/xk="
           "desktop-leto-cache-1:dPtolmPoc6h2cvWTuDy6MRN/at1W58+iuL51VhKcxYM="

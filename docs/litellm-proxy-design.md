@@ -1,5 +1,14 @@
 # LiteLLM Proxy Design
 
+> **Host status (2026-12-22): laptop-p16 is in repair and offline.** Its peer
+> rows in `services/litellm-proxy.nix` are commented out, so server-nike serves
+> only its own loopback Strata rows; the direct `strata-p16` provider in
+> `users/opencode.nix` is gated to laptop-p16 itself (absent on every other
+> host), and the `http://laptop-p16:5000/` Nix cache substituter is commented
+> out in `roles/nix.nix`. Laptop-p16's own config is left as is; restore those
+> uses when the host returns. The design below describes the normal two-host
+> arrangement.
+
 ## Purpose
 
 One OpenAI-compatible endpoint for every agent on every host:
@@ -174,8 +183,8 @@ Nemotron is sergeant's last-resort tier:
 
 | Local model | Role |
 | --- | --- |
-| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count) |
-| `swift-1.5-iq3_xxs` (the same family, IQ3_XXS, served by Strata on **laptop-p16**) | the same six ranks at the same orders, weight 35. The quant differs per instance: server-nike's 48 GiB hugepage pool covers the IQ3_S arena, while laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models") |
+| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank normally carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count). While laptop-p16 is in repair (2026-12-22), only the server-nike loopback rows are active |
+| `swift-1.5-iq3_xxs` (the same family, IQ3_XXS, served by Strata on **laptop-p16**) | the same six ranks at the same orders, weight 35 — all commented out while laptop-p16 is in repair (2026-12-22). The quant differs per instance: server-nike's 48 GiB hugepage pool covers the IQ3_S arena, while laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models") |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | sergeant order 2 — only when the Strata engine cannot answer |
 
 **How the two-instance pair works.** LiteLLM has no cross-`model_name`
@@ -396,8 +405,8 @@ when the proxy is enabled.
 Rotating a key:
 
 1. update `secrets/opencode-keys.env.age` and commit it;
-2. `sudo nixos-rebuild switch --flake .` on every proxy host (server-nike,
-   laptop-p16);
+2. `sudo nixos-rebuild switch --flake .` on every proxy host (server-nike;
+   laptop-p16 when it is back from repair);
 3. `litellm-proxy-env.service` rewrites `/run/litellm-proxy.env` and
    `PartOf=` restarts the proxy.
 
@@ -449,7 +458,7 @@ not leave them without a model:
 | `kimi` | `https://api.kimi.com/coding/v1` | `kimi.key` |
 | `deepseek` | `https://api.deepseek.com` | `deepseek.key` |
 | `cheaperinference` | `https://api.cheaperinference.com/v1` | `cheaperinference.key` |
-| `strata-nike` / `strata-p16` | the two Strata engines, port 8080 | literal `strata` (the STRATA_API_KEY default) |
+| `strata-nike` / `strata-p16` | the two Strata engines, port 8080 (`strata-p16` exists only on laptop-p16 itself while that host is in repair) | literal `strata` (the STRATA_API_KEY default) |
 | `unsloth` | `http://127.0.0.1:8888/v1` (the local Studio; keyless-localhost, shared key) | `unsloth.key` |
 
 Every direct provider reuses the model cards of the proxy table (one card per
@@ -553,8 +562,8 @@ journalctl -u litellm-proxy-env -n 20
 Adding a model: add the deployment to `services/litellm-proxy.nix`, add the
 model card to the backend's shared card group in `users/opencode.nix` (it
 then appears on the gateway and on that backend's direct provider), commit,
-switch on each proxy host (server-nike, laptop-p16), then run the health +
-completion checks. Name the card `<model id> @ <backend> (<cost class>)`; do
+switch on each proxy host (server-nike; laptop-p16 when it is back from
+repair), then run the health + completion checks. Name the card `<model id> @ <backend> (<cost class>)`; do
 not put a rank name in it (see **Display names** above). For a local model,
 confirm its id and served context first: `GET http://127.0.0.1:8080/v1/models`
 for Strata, `GET http://127.0.0.1:8888/api/inference/models` for Studio.

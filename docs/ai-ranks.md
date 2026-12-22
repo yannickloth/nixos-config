@@ -8,6 +8,14 @@ All rank names in English, using the Belgian Air Component (Luchtcomponent / For
 
 Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed from the ladder. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-code/models`, `.../membership`) plus the live `GET /coding/v1/models` metadata, Z.ai docs (GLM-5.3, GLM-5.3-Flash/FlashX, and the devpack model-switching pages), DeepSeek API docs (`api-docs.deepseek.com` models & pricing, `GET /v1/models`), hermes-agent #18990 / PR #18999 (third-party pixel tests against the Kimi coding endpoint, 2026-09/11), plus the repo's own pixel-color verification notes.
 
+> **Host status (2026-12-22): laptop-p16 is in repair and offline.** Its
+> Strata peer rows in `services/litellm-proxy.nix` are commented out (only
+> server-nike's loopback rows are active), the direct `strata-p16` provider is
+> emitted only on laptop-p16 itself (`users/opencode.nix`), and the
+> `http://laptop-p16:5000/` Nix cache substituter is commented out in
+> `roles/nix.nix`. Laptop-p16's own config is left as is; restore those uses
+> when the host returns.
+
 ## Ranking rules
 
 1. **Capability decides the slot.** Size bands are approximate and written for dense models; MoE models are slotted by capability (active params + knowledge capacity), not total params.
@@ -115,8 +123,8 @@ until a new paid Inference Token exists.
 
 | Model | Rank | Purpose |
 |---|---|---|
-| `swift-1.5-iq3_s` (Swift 1.5 Flash-Next, IQ3_S, via Strata on **server-nike**) | Sergeant (OR-4) order 1, Lieutenant (OF-1b) order 1, Lieutenant-v order 1, Warrant Officer (OR-8) order 2, Warrant Officer-v order 2, Second Lieutenant (OF-1a) order 2 | One of two Strata instances. In the NixOS proxy (server-nike) **every** local rank carries a deployment on **both** hosts, weighted 65/35 (this host 65; the router picks by in-flight count since 2026-12-11, so the weights are provenance only), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model per instance serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
-| `swift-1.5-iq3_xxs` (the same model family, IQ3_XXS, via Strata on **laptop-p16**) | the same six rows at the same orders, weight 35 (provenance only: `least-busy` picks the free engine) | The same logical engine's second half; the `-v` slots use it too. It keeps the smaller quant because laptop-p16 is RAM-bound: an IQ3_S run misses the expert arena there. |
+| `swift-1.5-iq3_s` (Swift 1.5 Flash-Next, IQ3_S, via Strata on **server-nike**) | Sergeant (OR-4) order 1, Lieutenant (OF-1b) order 1, Lieutenant-v order 1, Warrant Officer (OR-8) order 2, Warrant Officer-v order 2, Second Lieutenant (OF-1a) order 2 | One of two Strata instances. In the NixOS proxy (server-nike) **every** local rank normally carries a deployment on **both** hosts, weighted 65/35 (this host 65; the router picks by in-flight count since 2026-12-11, so the weights are provenance only), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. While laptop-p16 is in repair (2026-12-22) the p16 rows are commented out, so only server-nike's loopback rows are active. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model per instance serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
+| `swift-1.5-iq3_xxs` (the same model family, IQ3_XXS, via Strata on **laptop-p16**) | the same six rows at the same orders, weight 35 (provenance only: `least-busy` picks the free engine) | The same logical engine's second half; the `-v` slots use it too. It keeps the smaller quant because laptop-p16 is RAM-bound: an IQ3_S run misses the expert arena there. Completely unavailable while laptop-p16 is in repair (2026-12-22): its peer rows are commented out on server-nike and its direct provider exists only on laptop-p16 itself. |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | Sergeant (OR-4) fallback | Answers only when the Strata engine is absent; it costs a model load. |
 
 **Quant tier differs per host on purpose.** `server-nike` serves
@@ -249,11 +257,11 @@ inside a session.
 
 | Rank | Proxy name | Deployments (model @ backend, order) | Context | Notes |
 |---|---|---|---|---|
-| Sergeant (OR-4) | `sergeant` | 1: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`, explicit-only; order 2 is last resort. |
-| Warrant Officer (OR-8) | `warrant-officer` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
+| Sergeant (OR-4) | `sergeant` | 1: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS, commented out while laptop-p16 is in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`, explicit-only; order 2 is last resort. |
+| Warrant Officer (OR-8) | `warrant-officer` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
 | Warrant Officer (vision) | `warrant-officer-v` | same deployments as `warrant-officer` | 262144 / 262144 | the `-v` slot carries vision (both deployments verified). |
-| Second Lieutenant (OF-1a) | `second-lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
-| Lieutenant (OF-1b) | `lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16) | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 384K. |
+| Second Lieutenant (OF-1a) | `second-lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
+| Lieutenant (OF-1b) | `lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 384K. |
 | Lieutenant (vision) | `lieutenant-v` | same deployment as `lieutenant` | 262144 | the `-v` slot carries vision (verified). |
 | Captain (OF-2) | `captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped. |
 | Captain (vision) | `captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models`. |

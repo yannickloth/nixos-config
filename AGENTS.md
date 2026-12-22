@@ -100,8 +100,9 @@ This is a modular NixOS configuration using Nix flakes with the following struct
 - **nixos-hardware**: Hardware-specific configurations from NixOS/nixos-hardware
 - **home-manager**: User environment and dotfile management
 - **Binary caches**: `cache.nixos.org` plus the fleet's own nix-serve peer caches
-  (desktop-leto on the LAN, laptop-xps/laptop-hera/laptop-p16 over Tailscale,
-  `roles/nix.nix:66-71`, per-host signing keys at `roles/nix.nix:80-83`),
+  (desktop-leto on the LAN, laptop-xps/laptop-hera over Tailscale; laptop-p16 is
+  in repair and its substituter/signing key are commented out until it returns,
+  `roles/nix.nix:73-80`, per-host signing keys at `roles/nix.nix:85-93`),
   `fallback = true` so an unreachable peer never aborts a build; experimental
   features enabled (`nix-command`, `flakes`). The CachyOS (lantian) and cachix
   substituter lines there are commented out.
