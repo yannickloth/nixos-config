@@ -107,12 +107,12 @@ ip saddr { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 } tcp dport 
 ip6 saddr { fe80::/10, fc00::/7 } tcp dport { 27015, 27036, 27037, 27040 } accept
 ip saddr { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 } udp dport { 10400, 10401, 27015, 27031-27036 } accept
 ip6 saddr { fe80::/10, fc00::/7 } udp dport { 10400, 10401, 27015, 27031-27036 } accept
-ip saddr { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 } tcp dport { 1234, 2100, 5556, 15000 } accept
-ip6 saddr { fe80::/10, fc00::/7 } tcp dport { 1234, 2100, 5556, 15000 } accept
-ip saddr { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 } udp dport { 20595, 4555, 4556, 35891 } accept
-ip6 saddr { fe80::/10, fc00::/7 } udp dport { 20595, 4555, 4556, 35891 } accept
-ip saddr { 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 } udp sport { 35891 } accept
-ip6 saddr { fe80::/10, fc00::/7 } udp sport { 35891 } accept
+ip saddr { 192.168.178.0/24, 100.64.0.0/10 } tcp dport { 1234, 2100, 5556, 15000 } counter accept
+ip6 saddr { fe80::/10, fc00::/7 } tcp dport { 1234, 2100, 5556, 15000 } counter accept
+ip saddr { 192.168.178.0/24, 100.64.0.0/10 } udp dport { 20595 } counter accept
+ip6 saddr { fe80::/10, fc00::/7 } udp dport { 20595 } counter accept
+ip saddr { 192.168.178.0/24 } udp dport { 35891, 4555, 4556 } counter accept
+ip saddr { 192.168.178.0/24 } udp sport { 35891 } udp dport { 32768-60999 } counter accept
 
 }
 

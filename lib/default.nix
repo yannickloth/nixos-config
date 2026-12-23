@@ -145,51 +145,64 @@ rec {
   privateV6 = "fe80::/10, fc00::/7";
 
   # nftables accept rules for one service's ports from private ranges only
-  # (avahi/steam/sonos). A protocol with an empty port list emits nothing.
+  # (avahi/steam/sonos, and the game rules in games/free-games.nix). A protocol
+  # with an empty port list emits nothing. `v4` overrides the IPv4 source set
+  # (narrow it per service - the game rules use the fleet LAN + tailnet only).
+  # `v6 = false` drops the IPv6 half, for traffic that is IPv4-only at the
+  # source (an IPv6 rule set built from fe80::/10 matches every host on the
+  # link). `counter = true` adds a `counter` keyword so `nft list ruleset`
+  # shows packet counts - the only observability these rules have, since
+  # networking.firewall.logRefusedPackets defaults to false.
   privateNetRules =
     {
       tcp ? [ ],
       udp ? [ ],
       v4 ? privateV4,
+      v6 ? true,
+      counter ? false,
     }:
     let
-      mk = family: proto: saddr: ports: "${family} saddr { ${saddr} } ${proto} dport { ${builtins.concatStringsSep ", " ports} } accept";
-      perProto = proto: ports: [
-        (mk "ip" proto v4 ports)
-        (mk "ip6" proto privateV6 ports)
-      ];
+      cnt = if counter then "counter " else "";
+      mk =
+        family: proto: saddr: ports:
+        "${family} saddr { ${saddr} } ${proto} dport { ${builtins.concatStringsSep ", " ports} } ${cnt}accept";
+      perProto =
+        proto: ports:
+        [ (mk "ip" proto v4 ports) ] ++ (if v6 then [ (mk "ip6" proto privateV6 ports) ] else [ ]);
     in
     builtins.concatStringsSep "\n" (
-      (if tcp == [ ] then [ ] else perProto "tcp" tcp)
-      ++ (if udp == [ ] then [ ] else perProto "udp" udp)
+      (if tcp == [ ] then [ ] else perProto "tcp" tcp) ++ (if udp == [ ] then [ ] else perProto "udp" udp)
     );
 
   # nftables accept rules for the REPLY side of a LAN discovery probe. A client
   # broadcasts to a fixed port; the server answers unicast FROM that port to an
-  # ephemeral client port, so the reply matches on `udp sport`, not on dport,
-  # and conntrack does not mark it `established` - the probe's destination was
-  # the broadcast address, so the reply is not the reverse tuple. Used by the
-  # OpenRA "Local Network" list: BeaconLib binds UDP 35891 (Beacon.cs
-  # `DiscoveryPort = 35891`, `Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort))`).
+  # ephemeral client port. The probe's tuple is joiner:ephemeral ->
+  # 255.255.255.255:port, so the answer from host:port is a NEW conntrack entry,
+  # not the reverse tuple, and `ct state established` does not accept it - the
+  # input chain needs an explicit rule that matches on `udp sport`.
+  #
+  # `dport` is REQUIRED IN PRACTICE, not optional: the answer's destination is
+  # the joiner's ephemeral port (OpenRA's Probe.cs:40 binds IPAddress.Any, port
+  # 0), and an unbounded sport rule accepts EVERY UDP port on the machine from
+  # its source range - a firewall-wide hole. Pass the ephemeral range
+  # (/proc/sys/net/ipv4/ip_local_port_range, "32768 60999" on the fleet).
+  # IPv4 only: BeaconLib binds AF_INET (Beacon.cs:30 Bind(IPEndPoint
+  # (IPAddress.Any, DiscoveryPort))) and probes IPAddress.Broadcast.
   privateNetSportRules =
     {
       udp,
+      dport ? [ ],
       v4 ? privateV4,
+      counter ? false,
     }:
     let
-      mk =
-        family: saddr: ports:
-        "${family} saddr { ${saddr} } udp sport { ${builtins.concatStringsSep ", " ports} } accept";
+      cnt = if counter then "counter " else "";
+      dp = if dport == [ ] then "" else "udp dport { ${builtins.concatStringsSep ", " dport} } ";
     in
-    builtins.concatStringsSep "\n" (
-      if udp == [ ] then
-        [ ]
-      else
-        [
-          (mk "ip" v4 udp)
-          (mk "ip6" privateV6 udp)
-        ]
-    );
+    if udp == [ ] then
+      ""
+    else
+      "ip saddr { ${v4} } udp sport { ${builtins.concatStringsSep ", " udp} } ${dp}${cnt}accept";
 
   # Tor: block the kids' uids from the local SOCKS/control/Tor-Browser ports.
   torBlockRules =

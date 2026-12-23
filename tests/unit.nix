@@ -176,6 +176,91 @@ in
     expected = true;
   };
 
+  # v6 = false drops the IPv6 half (used by rules whose traffic is IPv4-only,
+  # where fe80::/10 would match every host on the link).
+  testPrivateNetRulesV6Off = {
+    expr = builtins.length (
+      builtins.filter builtins.isString (
+        builtins.split "\n" (
+          helpers.privateNetRules {
+            tcp = [ "1" ];
+            udp = [ "2" ];
+            v6 = false;
+          }
+        )
+      )
+    );
+    expected = 2;
+  };
+
+  testPrivateNetRulesV6OffNoIp6 = {
+    expr =
+      builtins.match ".*ip6.*" (
+        helpers.privateNetRules {
+          tcp = [ "1" ];
+          v6 = false;
+        }
+      ) == null;
+    expected = true;
+  };
+
+  testPrivateNetRulesCounter = {
+    expr =
+      builtins.match ".*dport [{] 1 [}] counter accept.*" (
+        helpers.privateNetRules {
+          tcp = [ "1" ];
+          counter = true;
+        }
+      ) != null;
+    expected = true;
+  };
+
+  # The discovery-answer rule: sport match, ephemeral dport bound, IPv4 only.
+  testPrivateNetSportRulesShape = {
+    expr = helpers.privateNetSportRules {
+      udp = [ "35891" ];
+      dport = [ "32768-60999" ];
+      v4 = "192.168.178.0/24";
+    };
+    expected = "ip saddr { 192.168.178.0/24 } udp sport { 35891 } udp dport { 32768-60999 } accept";
+  };
+
+  testPrivateNetSportRulesNoIp6 = {
+    expr =
+      builtins.match ".*ip6.*" (
+        helpers.privateNetSportRules {
+          udp = [ "1" ];
+          dport = [ "1024-65535" ];
+        }
+      ) == null;
+    expected = true;
+  };
+
+  # An unbounded sport rule is the shape the game module must NOT emit: it
+  # accepts every UDP port from its source range. Pinned here so a future
+  # edit that drops `dport` shows up as a failing test.
+  testPrivateNetSportRulesUnboundedHasNoDport = {
+    expr = builtins.match ".*udp dport.*" (helpers.privateNetSportRules { udp = [ "1" ]; }) == null;
+    expected = true;
+  };
+
+  testPrivateNetSportRulesEmpty = {
+    expr = helpers.privateNetSportRules { udp = [ ]; };
+    expected = "";
+  };
+
+  testPrivateNetSportRulesCounter = {
+    expr =
+      builtins.match ".*sport [{] 1 [}] udp dport [{] 2 [}] counter accept.*" (
+        helpers.privateNetSportRules {
+          udp = [ "1" ];
+          dport = [ "2" ];
+          counter = true;
+        }
+      ) != null;
+    expected = true;
+  };
+
   testTorBlockRules = {
     expr = builtins.match ".*meta skuid.*1000, 1001.*127.0.0.0/8.*::1.*9050, 9051, 9150.*" (
       helpers.torBlockRules { uids = [ 1000 1001 ]; socksPort = 9050; controlPort = 9051; browserPort = 9150; }
