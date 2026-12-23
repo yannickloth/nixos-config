@@ -28,9 +28,9 @@
 
 masterpdfeditor.overrideAttrs (old: rec {
   pname = "masterpdfeditor";
-  # License cap: the license only covers up to 5.8.70, so do NOT bump this
-  # pin to a newer release (5.9.99 was briefly pinned in f8a9688 and is too
-  # new for the license).
+  # DO NOT UPDATE THIS VERSION: 5.8.70 is the last release that works with
+  # aeiuno's lifelong license. Never bump it to a newer release (5.9.99 was
+  # briefly pinned in f8a9688 and broke the license).
   version = "5.8.70";
   src = fetchurl {
     url = "https://code-industry.net/public/master-pdf-editor-${version}-qt5.x86_64.tar.gz";
