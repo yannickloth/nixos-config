@@ -101,17 +101,10 @@ in
         commonHm.hostName = "desktop-leto";
       };
     }
-    # Unsloth Studio is off on this host: it is enabled for nicky on every
-    # family host (users/nicky/nicky-hm.nix), and desktop-leto had it pinned to
-    # the native Vulkan backend with nothing consuming it — no models in
-    # /data/unsloth, the API published on loopback only. The RTX 3050 6GB added
-    # a CUDA path (the GT 730 had none), but 6 GB of VRAM next to 16 GB of RAM
-    # is still thin for local inference, and inference lives on server-nike and
-    # laptop-p16. Turning it off here also drops this
-    # host's dependency on the podman graphroot in /data.
-    {
-      home-manager.users.nicky.unsloth-studio.enable = lib.mkForce false;
-    }
+    # Unsloth Studio is enabled for nicky on every family host
+    # (users/nicky/nicky-hm.nix). desktop-leto runs the native backend with
+    # Unsloth Desktop instead of the container: inference lives on server-nike
+    # and laptop-p16, and Desktop talks to the LiteLLM proxy for models.
   ];
 
   # In this file comes everything that is specific to this host.
@@ -640,13 +633,11 @@ in
   '';
 
   # Lingering for nicky's user manager: it keeps the user manager (and the units
-  # installed by home-manager) running with no login session. It was introduced for
-  # Unsloth Studio, a user service that must survive logout
-  # (packages/unsloth-studio/home.nix), and Studio is off on this host now, but the
-  # setting is not inert: after this change the units installed for nicky here are
-  # agenix.service, flatpak-install.service, nestor-mount.service (the rclone mount
-  # of the NAS over Tailscale) plus the graphrag-watch and nix-gc timers, all of
-  # which only run without a login session because of linger. Every host sets it.
+  # installed by home-manager) running with no login session. The units
+  # installed for nicky here are agenix.service, flatpak-install.service,
+  # nestor-mount.service (the rclone mount of the NAS over Tailscale) plus the
+  # graphrag-watch and nix-gc timers; Unsloth Desktop has no service and starts
+  # its backend on launch. Every host sets it.
   users.users.nicky.linger = true;
 
   # --- Syncthing ---

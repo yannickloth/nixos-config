@@ -42,12 +42,28 @@ in
     ./kid-firefox-policies.nix
     ./natural-scroll.nix
     ./opencode.nix # opencode + pi provider/model config (proxy gateway + direct backends)
+    ../packages/unsloth-studio/home.nix # Unsloth Studio backend + Unsloth Desktop
   ];
 
   # Enable the shared opencode/pi provider/model config. Uses the default
   # /etc/secrets path on NixOS hosts (the system agenix secret is shared).
   # Only applies where the AI overlay is present (see hasAIPkgs).
   opencode.enable = lib.mkIf hasAIPkgs true;
+
+  # Unsloth Studio + Unsloth Desktop for each kid on the three non-inference
+  # hosts (laptop-xps, laptop-hera, desktop-leto), where the family uses
+  # Desktop instead of the Studio container. Each kid owns a $HOME and a unique
+  # port (sven 28888, aaron 38888; nicky 8888, aeiuno 18888); the module
+  # provisions the LiteLLM connection into the kid's native Studio database.
+  # The ports are spaced far apart because Desktop probes a window of ports
+  # around its configured one.
+  unsloth-studio.enable = lib.elem config.commonHm.hostName [
+    "laptop-xps"
+    "laptop-hera"
+    "desktop-leto"
+  ];
+  unsloth-studio.backend = "native";
+  unsloth-studio.port = if config.home.username == "sven" then 28888 else 38888;
 
   # No jetbrains-toolbox here: the kids are too young for the IDEs it
   # manages (asked 2026-12-08). That also removes the last reference to

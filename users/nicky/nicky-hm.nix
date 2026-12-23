@@ -174,36 +174,49 @@ in
   # no ~/.local/share/clm venv ever existed, so both units sat installed and
   # inactive. Recoverable from git if the engine is ever wanted back.
 
-  # Unsloth Studio, on the four hosts that run local inference (laptop-p16,
-  # laptop-hera, laptop-xps, server-nike — desktop-leto sets enable = false):
-  # the local inference UI/API and — the reason it left its laptop-p16-only gate
-  # — the Decision API, which serves open System One models (Laya, ...) on a
-  # TypeSafe-compatible /v1/systemone. This is the local decisional endpoint:
-  # the opencode `systemone` MCP reaches it through the native /mcp/decisions
-  # mount, and the systemone plugin (llm-harness-plugins/systemone) posts its
-  # packaged judgments to /v1/systemone. Its model and device live in Studio's DB
-  # panel, not here; that module's header records why the env overrides are
-  # deliberately unset.
-  # ONE instance per machine: Studio installs per-user into $HOME and binds
-  # :8888, so aeiuno does not enable it — her opencode reaches the same
-  # localhost endpoint. desktop-leto sets enable = false. The hosts set
-  # users.users.nicky.linger = true because Studio is a user service and only
-  # lingering keeps the API up after logout (it also keeps nicky's other user
-  # units running: agenix, flatpak-install, nestor-mount, the user timers).
+  # Unsloth Studio on every host: the inference hosts (server-nike, laptop-p16)
+  # run the container backend, and the other three (laptop-xps, laptop-hera,
+  # desktop-leto) run the native backend with Unsloth Desktop as the UI.
+  # On the inference hosts it serves the local inference UI/API and the
+  # Decision API, which serves open System One models (Laya, ...) on a
+  # TypeSafe-compatible /v1/systemone: the opencode `systemone` MCP reaches it
+  # through the native /mcp/decisions mount, and the systemone plugin
+  # (llm-harness-plugins/systemone) posts its packaged judgments to
+  # /v1/systemone. Its model and device live in Studio's DB panel, not here;
+  # that module's header records why the env overrides are deliberately unset.
+  # ONE instance per user, one port per instance: on the three non-inference
+  # hosts every family account runs its own native Studio backend with
+  # Unsloth Desktop (nicky 8888, aeiuno 18888, sven 28888, aaron 38888).
+  # On server-nike and laptop-p16 only nicky's container instance runs (the
+  # container publishes :8888, and only inference hosts need the always-on
+  # API). On the other three hosts there is no Studio service: Unsloth Desktop
+  # starts and stops its own backend. The hosts set
+  # users.users.nicky.linger = true because the container Studio service (on
+  # the inference hosts) and nicky's other user units (agenix, flatpak-install,
+  # nestor-mount, the user timers) must survive logout.
   unsloth-studio.enable = true;
-  # Container backend, on every host that runs Studio (packages/unsloth-studio/
-  # container.nix): Studio is built for a normal Linux userland — its installer,
-  # in-place llama.cpp rebuilds, audio/image engine swaps and self-update all
-  # assume one — so the upstream image under rootless podman is the supported
-  # path, and the native install.sh backend (backend = "native") stays available
-  # as the fallback for a host that cannot run it. /data holds the graphroot and
-  # the model data (environments/family-host.nix tmpfiles, created only while
-  # Studio is enabled): /data is a separate LUKS+btrfs volume on laptop-p16,
+  # Container backend on the inference hosts (server-nike, laptop-p16): Studio
+  # is built for a normal Linux userland — its installer, in-place llama.cpp
+  # rebuilds, audio/image engine swaps and self-update all assume one — so the
+  # upstream image under rootless podman is the supported path there.
+  #
+  # Native backend on laptop-xps, laptop-hera and desktop-leto: the upstream
+  # Desktop app (packages/unsloth-studio/desktop.nix) is the UI asked for on
+  # these non-inference hosts. It attaches to (or starts) the native Studio
+  # backend in ~/.unsloth/studio on port 8888; the native module also provides
+  # the NixOS runtime fixes (glibc llama-server shim, LD_LIBRARY_PATH, nodejs_24)
+  # the Desktop-managed installer cannot do itself. The LiteLLM connection is
+  # provisioned into the native Studio database at service start.
+  # /data holds the container graphroot and model data on the container hosts
+  # (environments/family-host.nix tmpfiles, created only while Studio is
+  # enabled): /data is a separate LUKS+btrfs volume on laptop-p16,
   # laptop-hera, server-nike and desktop-leto, and a plain root-disk directory on
   # laptop-xps, which has no second drive.
-  unsloth-studio.backend = "container";
-  unsloth-studio.podmanStorageRoot = "/data/containers/nicky";
-  unsloth-studio.dataDir = "/data/unsloth";
+  unsloth-studio.backend = if isP16 || isNike then "container" else "native";
+  # Container-only paths: the native hosts (xps, hera, leto) do not need the
+  # podman graphroot or a /data model tree; their Studio data stays in $HOME.
+  unsloth-studio.podmanStorageRoot = lib.mkIf (isP16 || isNike) "/data/containers/nicky";
+  unsloth-studio.dataDir = lib.mkIf (isP16 || isNike) "/data/unsloth";
   # GPU passthrough only where the card is at or above the image's sm_75
   # (Turing) floor: laptop-p16's A3000 (sm_86) and server-nike's RTX 3060
   # (sm_86), with the CDI spec from hardware.nvidia-container-toolkit.
@@ -227,12 +240,16 @@ in
   # every key in systemd.user.services (buildService in modules/systemd.nix emits one
   # unconditionally), and it drops only the *sections* whose fields are all null or
   # empty. A leaf gate therefore leaves an unsloth-studio.service file with no
-  # [Service] section on a host where Studio is off (desktop-leto): nothing wants it,
+  # [Service] section on a host where Studio is off: nothing wants it,
   # and any unit naming it in Wants/After gets a unit with no start command. Gating
   # the attribute makes the key absent, so no file is written.
-  systemd.user.services.unsloth-studio = lib.mkIf config.unsloth-studio.enable {
-    Service.EnvironmentFile = [ "-${config.home.homeDirectory}/.config/strata/api-key.env" ];
-  };
+  # Container backend only: the native backend has no Studio systemd service
+  # (Unsloth Desktop starts/stops its backend itself).
+  systemd.user.services.unsloth-studio =
+    lib.mkIf (config.unsloth-studio.enable && config.unsloth-studio.backend == "container")
+      {
+        Service.EnvironmentFile = [ "-${config.home.homeDirectory}/.config/strata/api-key.env" ];
+      };
 
   # Only the CachyOS install has the distro podman: there it shares conmon,
   # netavark and the CDI spec with the `podman` in the shell. On NixOS the

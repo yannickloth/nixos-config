@@ -14,6 +14,7 @@
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import secrets
@@ -467,9 +468,96 @@ def inner_main(args):
     return 10 if changed else 0
 
 
+def native_main(args):
+    """Apply connections to the native (non-container) Studio in $HOME/.unsloth/studio."""
+    home = Path(os.environ.get("HOME", str(Path.home())))
+    studio_home = Path(args.studio_home) if args.studio_home else home / ".unsloth" / "studio"
+    if not studio_home.is_dir():
+        print("unsloth-studio-provision: native Studio not installed", file=sys.stderr)
+        return 1
+    backends = sorted(
+        studio_home.glob("unsloth_studio/lib/python*/site-packages/studio/backend")
+    )
+    if not backends:
+        print("unsloth-studio-provision: native Studio backend not found", file=sys.stderr)
+        return 1
+    os.environ["UNSLOTH_STUDIO_HOME"] = str(studio_home)
+    os.environ["UNSLOTH_PROVISION_BACKEND"] = str(backends[-1])
+
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    master_key = load_master_key(cfg)
+    if master_key is None:
+        print(
+            "unsloth-studio-provision: LiteLLM master key not found",
+            file=sys.stderr,
+        )
+        return 1
+    payload = {
+        "accounts": [],
+        "connections": cfg.get("connections", []),
+        "master_key": master_key,
+    }
+    # The backend creates studio.db and the default owner while it boots;
+    # wait for both here so a failed bootstrap is an error (the activation
+    # must not mark the connection as provisioned).
+    studio_db = studio_home / "studio.db"
+    auth_db = studio_home / "auth" / "auth.db"
+    deadline = time.monotonic() + max(0, args.wait)
+    owner_ready = False
+    while True:
+        if studio_db.is_file() and auth_db.is_file():
+            try:
+                conn = sqlite3.connect(f"file:{auth_db}?mode=ro", uri=True, timeout=2.0)
+                try:
+                    row = conn.execute(
+                        "SELECT 1 FROM auth_user WHERE username = 'unsloth'"
+                    ).fetchone()
+                finally:
+                    conn.close()
+                if row is not None:
+                    owner_ready = True
+            except sqlite3.Error:
+                pass
+        if owner_ready:
+            break
+        if time.monotonic() >= deadline:
+            print(
+                "unsloth-studio-provision: native Studio database did not initialize",
+                file=sys.stderr,
+            )
+            return 1
+        time.sleep(0.5)
+
+    inner_args = argparse.Namespace(**vars(args))
+    inner_args.wait = 0
+    saved_stdin = sys.stdin
+    sys.stdin = io.StringIO(json.dumps(payload))
+    try:
+        rc = inner_main(inner_args)
+    finally:
+        sys.stdin = saved_stdin
+    out_rc = 0 if rc == 10 else rc
+    if out_rc != 0:
+        return out_rc
+    # The connection is only "fully configured" when the proxy answered its
+    # model list; otherwise retry (the activation leaves the marker unwritten).
+    for connection in payload["connections"]:
+        models = fetch_models(str(connection["base_url"]), master_key)
+        if not models:
+            print(
+                "unsloth-studio-provision: could not fetch models from "
+                + str(connection["base_url"]),
+                file=sys.stderr,
+            )
+            return 1
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--inner", action="store_true")
+    parser.add_argument("--native", action="store_true")
+    parser.add_argument("--studio-home")
     parser.add_argument("--wait", type=int, default=120)
     parser.add_argument("--config")
     parser.add_argument("--podman", default="podman")
@@ -477,6 +565,10 @@ def main():
     args = parser.parse_args()
     if args.inner:
         return inner_main(args)
+    if args.native:
+        if not args.config:
+            parser.error("--config is required in native mode")
+        return native_main(args)
     if not args.config:
         parser.error("--config is required in host mode")
     return host_main(args)

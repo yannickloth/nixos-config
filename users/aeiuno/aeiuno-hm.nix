@@ -16,9 +16,9 @@
     ../../packages/opencode-desktop/home.nix
     ../../packages/rea/home.nix
     ../../packages/herdr/home.nix
-    # Unsloth Studio is deliberately NOT enabled for aeiuno (packages/
-    # unsloth-studio/home.nix) — see the block after opencode.enable below.
-    # ../../packages/unsloth-studio/home.nix
+    # Unsloth Studio + Unsloth Desktop on the three non-inference hosts —
+    # see the unsloth-studio block after opencode.enable below.
+    ../../packages/unsloth-studio/home.nix
   ];
 
   # Enable the shared developer tools (neovim, vscode, direnv, etc.)
@@ -71,16 +71,21 @@
   # hermes-agent provider config and .env are written by the shared
   # users/opencode.nix activations (all configured models, all provider keys).
 
-  # Unsloth Studio (packages/unsloth-studio/home.nix) is deliberately NOT
-  # enabled for aeiuno: it installs per-user into $HOME and binds :8888, so a
-  # second instance on the same laptop would collide with nicky's (which runs on
-  # the four hosts that enable it — laptop-hera, laptop-xps, laptop-p16,
-  # server-nike, with linger; desktop-leto sets it false) and double the multi-GB
-  # install. aeiuno's
-  # opencode still reaches the same local System One endpoint at
-  # 127.0.0.1:8888 as nicky's, so nothing is lost. On a host that is aeiuno's
-  # alone, uncomment the import above and the enable below:
-  # unsloth-studio.enable = true;
+  # Unsloth Studio + Unsloth Desktop (packages/unsloth-studio/home.nix): aeiuno
+  # gets her own native backend and Desktop on the three non-inference hosts
+  # (laptop-xps, laptop-hera, desktop-leto), where the family uses Desktop
+  # instead of the Studio container. On server-nike and laptop-p16 nicky's
+  # container Studio serves the host; a second native instance on :8888 would
+  # collide, so enable stays false there. Each user owns a $HOME and a unique
+  # port (nicky 8888, aeiuno 18888, sven 28888, aaron 38888); the module
+  # provisions the LiteLLM connection into her native Studio database.
+  unsloth-studio.enable = lib.elem config.commonHm.hostName [
+    "laptop-xps"
+    "laptop-hera"
+    "desktop-leto"
+  ];
+  unsloth-studio.backend = "native";
+  unsloth-studio.port = 18888;
 
   home = {
     username = "aeiuno";

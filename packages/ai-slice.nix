@@ -29,18 +29,25 @@
 # definition is conditional so a host that enables neither gets no empty unit.
 { config, lib, ... }:
 {
-  config = lib.mkIf
-    ((config.strata.enable or false) || (config.unsloth-studio.enable or false))
-    {
-      systemd.user.slices.ai = {
-        Unit = {
-          Description = "Local AI inference (yields CPU and memory to the desktop session)";
-        };
-        Slice = {
-          CPUWeight = 20; # app.slice and session.slice run at 100
-          IOWeight = 20;
-          MemoryHigh = "64G";
+  config =
+    lib.mkIf
+      (
+        (config.strata.enable or false)
+        || (
+          (config.unsloth-studio.enable or false)
+          && (config.unsloth-studio.backend or "native") == "container"
+        )
+      )
+      {
+        systemd.user.slices.ai = {
+          Unit = {
+            Description = "Local AI inference (yields CPU and memory to the desktop session)";
+          };
+          Slice = {
+            CPUWeight = 20; # app.slice and session.slice run at 100
+            IOWeight = 20;
+            MemoryHigh = "64G";
+          };
         };
       };
-    };
 }

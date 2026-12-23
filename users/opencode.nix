@@ -90,12 +90,12 @@ let
     else
       "http://server-nike:4000/v1";
 
-  # Unsloth Studio on this host (the four hosts that enable it run nicky's
-  # instance - laptop-hera, laptop-xps, laptop-p16, server-nike; desktop-leto
-  # sets it false). Local loopback: Studio's keyless-localhost
-  # access admits loopback requests, and the inference hosts keep the Studio
-  # key matching the shared secret's key (the strataGpuHandoff hook reads the
-  # same unsloth.key against the local Studio).
+  # Unsloth Studio on this host (nicky's instance runs on every host: container
+  # backend on server-nike and laptop-p16, native backend with Unsloth Desktop
+  # on laptop-xps, laptop-hera and desktop-leto). Local loopback: Studio's
+  # keyless-localhost access admits loopback requests, and the inference hosts
+  # keep the Studio key matching the shared secret's key (the strataGpuHandoff
+  # hook reads the same unsloth.key against the local Studio).
   studioBaseURL = "http://127.0.0.1:8888/v1";
 
   # System One Decision MCP — same Studio as studioBaseURL. On laptop-p16

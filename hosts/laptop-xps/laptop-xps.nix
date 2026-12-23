@@ -64,9 +64,9 @@ with lib;
   # In this file comes everything that is specific to this host.
   networking.hostName = "laptop-xps"; # Define your hostname.
 
-  # nicky's per-user services must survive logout so Unsloth Studio's local
-  # System One API (packages/unsloth-studio/home.nix) serves whoever is
-  # logged in — same reason laptop-p16 lingers nicky (Orca runtime server).
+  # nicky's per-user units must survive logout (agenix, nestor-mount, the user
+  # timers); Unsloth Desktop on this host has no service and starts its backend
+  # on launch — same linger as laptop-p16 (Orca runtime server).
   users.users.nicky.linger = true;
 
   # Rootless podman maps the user's UIDs through /etc/subuid. Do NOT write

@@ -3,14 +3,14 @@
 # home-manager module.
 #
 # Studio is not in nixpkgs and upstream installs it imperatively (curl | sh
-# into ~/.unsloth), so this module is activation scripts + systemd user units
-# around that install. Extracted from users/nicky/nicky-hm.nix, where it ran
-# on laptop-p16 only; it is now enabled for nicky on four of the five hosts -
-# evaluated at these pins: laptop-hera, laptop-p16, laptop-xps and server-nike
-# true, desktop-leto false (that host forces
-# `home-manager.users.nicky.unsloth-studio.enable = mkForce false`, see
-# hosts/desktop-leto/desktop-leto.nix) - so the local System One endpoint exists
-# there, and not on the family desktop.
+# into ~/.unsloth), so this module is activation scripts around that install.
+# Extracted from users/nicky/nicky-hm.nix, where it ran
+# on laptop-p16 only; it is now enabled for nicky on all five hosts. The
+# two inference hosts (server-nike, laptop-p16) run the container backend
+# (./container.nix); the three family hosts (laptop-xps, laptop-hera,
+# desktop-leto) run this native backend with Unsloth Desktop as the UI
+# (see ./desktop.nix and users/nicky/nicky-hm.nix for the backend split).
+# This file is evaluated for the native hosts only (backend = "native").
 #
 # The Decision API (Studio → Settings → API → Decision API → "Serve
 # requests") serves open System One decision models (Laya, Clef, ...) behind
@@ -55,17 +55,18 @@
 # access" (localhost requests skip the bearer key) stay per-install GUI
 # settings.
 #
-# ONE INSTANCE PER HOST: Studio installs per-user into $HOME and binds the
-# port below, so a second user enabling this on the same machine would
-# collide; a second instance needs its own $HOME prefix as well as its own
-# port. Other users on the host simply point their clients at
-# http://127.0.0.1:<port>. For the API to be up no matter who is logged in,
-# the host must set `users.users.nicky.linger = true` - measured at these pins,
-# linger is true on all five hosts, including desktop-leto, which enables Studio
-# false.
-# Today it is enabled for nicky only; aeiuno's opencode reaches the same
-# endpoint (users/aeiuno/aeiuno-hm.nix records why, and how to give her her
-# own on a host she owns alone: the import plus `unsloth-studio.enable`).
+# ONE INSTANCE PER USER: Studio installs per-user into $HOME and binds the
+# port below, so each user enabling this needs their own port. On the
+# non-inference hosts all four family accounts enable the native backend with
+# Unsloth Desktop: nicky 8888, aeiuno 18888, sven 28888, aaron 38888.
+# Desktop's launcher carries the user's port in UNSLOTH_DESKTOP_PORT and the
+# app starts/stops its Studio backend itself — the native backend defines NO
+# Studio systemd service (the container backend keeps its own unit). On the
+# inference hosts only nicky runs the container instance. Other users on the
+# host point their clients at http://127.0.0.1:<port>. For the container API
+# to be up no matter who is logged in, the host must set
+# `users.users.nicky.linger = true` - measured at these pins, linger is true
+# on all five hosts.
 #
 # This file is the NATIVE backend only. `unsloth-studio.backend = "container"`
 # (./container.nix) runs upstream's image under rootless podman instead: it is
@@ -101,6 +102,50 @@ let
     pkgs.gcc.cc.libgcc
   ];
   realGlibcLd = "${pkgs.glibc}/lib/ld-linux-x86-64.so.2";
+
+  # Unsloth Desktop (packages/unsloth-studio/desktop.nix): the native Tauri
+  # front-end, wrapped in the store with the libraries its AppImage lacks and
+  # the NixOS runtime variables its managed Studio backend child needs.
+  desktop = pkgs.callPackage ./desktop.nix {
+    inherit (cfg) port;
+    runtimeLibs = unslothRuntimeLibs;
+    llamaServerPath = "${config.home.homeDirectory}/.unsloth/llama.cpp/build/bin/llama-server-nixos";
+  };
+
+  # Desktop clears LD_LIBRARY_PATH for the AppImage bundle and passes the host
+  # value as UNSLOTH_HOST_LD_LIBRARY_PATH, which the Python backend does not
+  # read. The venv entry point is therefore wrapped so every invocation of
+  # `unsloth` (Desktop's managed server, the activation bootstrap) starts with
+  # the store C/C++ runtimes torch and numpy need.
+  cliWrapper = pkgs.writeShellScript "unsloth-cli-wrapper" ''
+    # nix-unsloth-wrapper
+    export LD_LIBRARY_PATH=${unslothRuntimeLibs}''${LD_LIBRARY_PATH:+:''${LD_LIBRARY_PATH}}
+    exec "$HOME/.unsloth/studio/unsloth_studio/bin/python" "$HOME/.unsloth/studio/unsloth_studio/bin/.unsloth-entry.py" "$@"
+  '';
+
+  # Native Studio connects to the LiteLLM proxy, like the container's
+  # provisioned connection does: the local proxy on an inference host,
+  # server-nike's proxy from every other host. Read by provision.py --native.
+  nativeProvisionHost = config.commonHm.hostName or "";
+  nativeProvisionConfig = pkgs.writeText "unsloth-studio-native-provision.json" (
+    builtins.toJSON {
+      connections = [
+        {
+          key = "server-nike";
+          display_name = "LiteLLM (server-nike)";
+          base_url =
+            if nativeProvisionHost == "laptop-p16" || nativeProvisionHost == "server-nike" then
+              "http://127.0.0.1:4000/v1"
+            else
+              "http://server-nike:4000/v1";
+        }
+      ];
+      master_key_urls = [
+        "http://server-nike:4000/v1"
+        "http://127.0.0.1:4000/v1"
+      ];
+    }
+  );
 in
 {
   # The `ai.slice` both inference stacks run in (see ../ai-slice.nix), imported
@@ -133,13 +178,22 @@ in
   };
 
   config = mkIf (cfg.enable && cfg.backend == "native") {
+    # Unsloth Desktop (the native Tauri front-end): a store-wrapped AppImage
+    # (packages/unsloth-studio/desktop.nix). It shares the native backend
+    # below (`~/.unsloth/studio`): the app starts/stops that backend itself on
+    # launch (there is no Studio systemd service) and attaches to a backend
+    # already running on its port. The store package installs the menu entry
+    # and the icons; it cannot self-update from the store, so bump
+    # ./desktop.nix to update the app.
+    home.packages = [ desktop ];
+
     # Install Studio from the official installer script (same pattern as
     # Tresorit in nicky-hm.nix). install.sh puts the CLI at
     # ~/.local/bin/unsloth, the venv under ~/.unsloth/studio/unsloth_studio
     # and data under ~/.local/share/unsloth. UNSLOTH_SKIP_AUTOSTART=1 is the
     # installer's documented non-interactive switch for piped installs (the
     # "Start now?" prompt also only appears on a tty, so hm activation is
-    # non-interactive either way); the service below starts Studio instead.
+    # non-interactive either way); Desktop starts the backend on launch.
     # timeout prevents a hung switch.
     #
     # The trigger is a health probe, not just file existence: an interrupted
@@ -152,7 +206,9 @@ in
     # so it is fast on a healthy venv); a miss re-runs install.sh, whose
     # manifest/cache make that a targeted repair of the missing packages
     # rather than a full reinstall.
-    home.activation.installUnsloth = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    # Ordered before reloadSystemd so the install, Desktop-version update and
+    # LiteLLM provisioning below finish before Home Manager reloads user units.
+    home.activation.installUnsloth = lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ] ''
       venv_python="$HOME/.unsloth/studio/unsloth_studio/bin/python"
       if [ ! -x "$HOME/.local/bin/unsloth" ] || [ ! -x "$venv_python" ] \
          || ! "$venv_python" -c "import uvicorn, fastapi" >/dev/null 2>&1; then
@@ -208,7 +264,7 @@ in
           env UNSLOTH_SKIP_AUTOSTART=1 NO_COLOR=1 ${pkgs.bash}/bin/sh ${
             pkgs.fetchurl {
               url = "https://unsloth.ai/install.sh";
-              sha256 = "0rl07kr37b36ndpjdmnfc1vw16h8zv337alkfyxr3i17d2l269nh";
+              sha256 = "sha256-PwZ3UDTSAlLJ6tFnFv1fKLCTIxgwuuIsWuSgCFb73ac=";
             }
           }
         ' </dev/null || echo "unsloth-studio: installer failed (see output above); continuing" >&2
@@ -220,82 +276,86 @@ in
           echo "unsloth-studio: install ran but the backend is still missing its web stack; re-run the rebuild to retry" >&2
         fi
       fi
-    '';
-
-    # Unsloth Desktop (the native Tauri front-end). Additive and independent
-    # of Studio above: the desktop app reuses the SAME backend/venv/HF-cache
-    # (`~/.unsloth/studio`) and, at runtime, attaches to (or starts) that
-    # backend — so the studio service/launcher/updater and the opencode
-    # provider are all left untouched. It ships only as a ~180 MB AppImage
-    # (the .deb adds nothing but webkit/gtk deps, which the AppImage
-    # bundles); like the Studio install it is not in nixpkgs, so fetch the
-    # rolling "latest" release asset imperatively. The app self-updates
-    # afterwards, so this only downloads when the file is missing — delete it
-    # to force a refresh. The menu icon is extracted once from the AppImage.
-    home.activation.installUnslothDesktop = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      desktop_dir="$HOME/.local/share/unsloth-desktop"
-      app="$desktop_dir/Unsloth-Desktop.AppImage"
-      icon="$HOME/.local/share/icons/hicolor/512x512/apps/unsloth-studio.png"
-      $DRY_RUN_CMD mkdir -p "$desktop_dir" "$(dirname "$icon")"
-      if [ ! -x "$app" ]; then
-        echo "Installing Unsloth Desktop..."
-        # Pinned release (fetchurl verifies the hash): "releases/latest"
-        # downloaded and installed whatever GitHub served at switch time.
-        UNSLOTH_DESKTOP_APPIMAGE=${
-          pkgs.fetchurl {
-            url = "https://github.com/unslothai/unsloth/releases/download/v0.1.935-beta/Unsloth-Desktop-Linux.AppImage";
-            sha256 = "jRTQQp8xKlEYSA4AgBG1oWl2DEQo9KsZ0lI9vEm1RAE=";
-          }
-        }
-        $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -Dm0755 "$UNSLOTH_DESKTOP_APPIMAGE" "$app"
-      fi
-      if [ ! -f "$icon" ] && [ -x "$app" ]; then
-        tmp="$(${pkgs.coreutils}/bin/mktemp -d)"
-        if ( cd "$tmp" && "$app" --appimage-extract \
-             usr/share/icons/hicolor/512x512/apps/unsloth-studio.png >/dev/null 2>&1 ); then
-          $DRY_RUN_CMD cp -f \
-            "$tmp/squashfs-root/usr/share/icons/hicolor/512x512/apps/unsloth-studio.png" \
-            "$icon"
+      # The Desktop app rejects a backend older than its desktop protocol
+      # version. Update the native Studio once per Desktop version change
+      # (first switch to the native backend included), with the same
+      # nodejs_24 PATH and store LD_LIBRARY_PATH the setup.sh torch import
+      # needs (see the installer comment above).
+      desktop_marker="$HOME/.unsloth/studio/.nix-desktop-version"
+      if [ "$(cat "$desktop_marker" 2>/dev/null || true)" != "${desktop.passthru.desktopVersion}" ]; then
+        echo "unsloth-studio: updating native backend for Unsloth Desktop ${desktop.passthru.desktopVersion}..."
+        if $DRY_RUN_CMD env \
+             PATH=${lib.makeBinPath [ pkgs.nodejs_24 ]}:$PATH \
+             LD_LIBRARY_PATH=${unslothRuntimeLibs}:$LD_LIBRARY_PATH \
+             "$HOME/.local/bin/unsloth" studio update; then
+          $DRY_RUN_CMD printf '%s\n' "${desktop.passthru.desktopVersion}" > "$desktop_marker"
+        else
+          echo "unsloth-studio: backend update failed; Desktop will report the backend as stale" >&2
         fi
-        $DRY_RUN_CMD rm -rf "$tmp"
       fi
+      # Wrap the venv CLI entry point with the NixOS runtime (see cliWrapper
+      # above); re-apply after every install/update because the installer
+      # rewrites bin/unsloth.
+      cli="$HOME/.unsloth/studio/unsloth_studio/bin/unsloth"
+      if [ -f "$cli" ] && ! ${pkgs.gnugrep}/bin/grep -q 'nix-unsloth-wrapper' "$cli" 2>/dev/null; then
+        $DRY_RUN_CMD ${pkgs.coreutils}/bin/cp -f "$cli" "$HOME/.unsloth/studio/unsloth_studio/bin/.unsloth-entry.py"
+        $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -m755 ${cliWrapper} "$cli"
+      fi
+
+      # Unsloth Desktop starts/stops the Studio backend itself on launch; there
+      # is no Studio systemd service on this backend. Provision the LiteLLM
+      # connection into the native Studio database here, so the first Desktop
+      # launch is already configured. If the database does not exist yet,
+      # start the backend briefly with the same command Desktop's managed
+      # server runs, wait for it, provision, and stop it. The marker keeps
+      # ordinary boots and switches from re-running the provisioning.
+      if [ -x "$venv_python" ] && [ -x "$HOME/.local/bin/unsloth" ]; then
+        provision_state="${./provision.py} ${nativeProvisionConfig}"
+        provision_marker="$HOME/.unsloth/studio/.nix-litellm-provisioned"
+        if [ ! -s "$HOME/.unsloth/studio/studio.db" ] || [ "$(cat "$provision_marker" 2>/dev/null || true)" != "$provision_state" ]; then
+          init_pid=""
+          if [ ! -s "$HOME/.unsloth/studio/studio.db" ]; then
+            echo "unsloth-studio: initializing the native Studio database for Unsloth Desktop..."
+            $DRY_RUN_CMD env \
+              PATH=${lib.makeBinPath [ pkgs.nodejs_24 ]}:$PATH \
+              LD_LIBRARY_PATH=${unslothRuntimeLibs}:$LD_LIBRARY_PATH \
+              "$HOME/.local/bin/unsloth" studio --api-only -H 127.0.0.1 -p ${toString cfg.port} \
+              >"$HOME/.unsloth/studio/desktop-init.log" 2>&1 &
+            init_pid=$!
+          fi
+          if $DRY_RUN_CMD "$venv_python" ${./provision.py} --native --wait 120 --config ${escapeShellArg (toString nativeProvisionConfig)}; then
+            $DRY_RUN_CMD printf '%s\n' "$provision_state" > "$provision_marker"
+          else
+            echo "unsloth-studio: LiteLLM provisioning failed; it retries on the next switch" >&2
+          fi
+          if [ -n "$init_pid" ]; then
+            $DRY_RUN_CMD kill "$init_pid" 2>/dev/null || true
+            wait "$init_pid" 2>/dev/null || true
+          fi
+        fi
+      fi
+
+      # The native installer writes its own "Unsloth Studio" web-UI shortcut.
+      # The menu entry now comes from the Desktop package; drop the installer's
+      # shortcut so the two do not compete (the installer recreates it on an
+      # update, so this runs on every activation).
+      $DRY_RUN_CMD rm -f "$HOME/.local/share/applications/unsloth-studio.desktop"
     '';
 
     home.file = {
-      # Service launcher: no-op while Studio is not installed yet, so the
-      # unit never crash-loops during the first activation. The nixpkgs
-      # node is prepended because the backend resolves Node as
-      # system-on-PATH first, else the isolated install
-      # (utils/node_runtime.py) - and on NixOS the isolated one can never
-      # exist (the nodejs.org prebuilt hits the stub-ld wall, see the
-      # installer comment above), so the nixpkgs node is the runtime for
-      # the Node-backed features (OXC data-recipe validator, frontend
-      # rebuilds).
-      ".local/bin/unsloth-studio-launcher.sh" = {
-        executable = true;
-        text = ''
-          #!/usr/bin/env bash
-          if [ ! -x "$HOME/.local/bin/unsloth" ]; then
-            echo "unsloth CLI not installed; skipping" >&2
-            exit 0
-          fi
-          export PATH=${lib.makeBinPath [ pkgs.nodejs_24 ]}:$PATH
-          exec "$HOME/.local/bin/unsloth" studio -p ${toString cfg.port}
-        '';
-      };
       # Model-load hook for the Strata host: Studio spawns this instead of the
-      # managed llama-server (LLAMA_SERVER_PATH, set on the unit below), so the
-      # GPU is freed at the moment a model is picked - not only when the
-      # service starts. It lives in build/bin beside the real binary on
-      # purpose, for two reasons: Studio globs libggml-*.so next to the binary
-      # it runs (a shim elsewhere would read as a CPU-only build), and
+      # managed llama-server (LLAMA_SERVER_PATH, set in the Desktop launcher
+      # and on the container unit's environment), so the GPU is freed at the
+      # moment a model is picked. It lives in build/bin beside the real binary
+      # on purpose, for two reasons: Studio globs libggml-*.so next to the
+      # binary it runs (a shim elsewhere would read as a CPU-only build), and
       # _is_unsloth_managed_binary / _llama_install_root only resolve a binary
       # under ~/.unsloth/llama.cpp (pinned elsewhere, Studio would treat
       # llama.cpp as user-owned and stop offering its updates). exec'ing the
-      # real binary keeps $ORIGIN, backend loading and the weekly
-      # `unsloth studio update` (which rebuilds llama-server in place) intact;
-      # if a rebuild ever removes this file, discovery falls through to the
-      # managed binary and the link comes back on the next switch.
+      # real binary keeps $ORIGIN, backend loading and `unsloth studio update`
+      # (which rebuilds llama-server in place) intact; if a rebuild ever
+      # removes this file, discovery falls through to the managed binary and
+      # the link comes back on the next switch.
       ".unsloth/llama.cpp/build/bin/llama-server-handoff" = lib.mkIf cfg.strataGpuHandoff {
         executable = true;
         text = ''
@@ -373,133 +433,6 @@ in
           cd "$bin_dir" || exit 127
           exec ${realGlibcLd} "$real" "$@"
         '';
-      };
-      # Update wrapper for the systemd timer. The installer's own update path
-      # is `unsloth studio update` (install.sh runs exactly that), so updates
-      # go through the CLI, not a reinstall. Skips cleanly while not
-      # installed. Same nodejs_24 PATH as the installer: the update re-runs
-      # setup.sh, whose node step probes PATH for a system Node before
-      # falling back to the prebuilt download - on NixOS that fallback can
-      # never work (stub-ld), so every weekly update would fail its setup
-      # and roll the environment back instead of applying the release.
-      ".local/bin/unsloth-update.sh" = {
-        executable = true;
-        text = ''
-          #!/usr/bin/env bash
-          if [ ! -x "$HOME/.local/bin/unsloth" ]; then
-            echo "unsloth CLI not installed; skipping update" >&2
-            exit 0
-          fi
-          export PATH=${lib.makeBinPath [ pkgs.nodejs_24 ]}:$PATH
-          exec "$HOME/.local/bin/unsloth" studio update
-        '';
-      };
-    };
-
-    # Desktop launcher for Unsloth Desktop (AppImage installed by
-    # installUnslothDesktop above). The activation drops the icon at
-    # ~/.local/share/icons/hicolor/512x512/apps/unsloth-studio.png, and
-    # StartupWMClass matches the Tauri window so the launcher follows the app.
-    xdg.desktopEntries.unsloth-desktop = {
-      name = "Unsloth";
-      genericName = "Local AI models";
-      comment = "Run and train AI models locally (Unsloth Desktop)";
-      exec = "${config.home.homeDirectory}/.local/share/unsloth-desktop/Unsloth-Desktop.AppImage %u";
-      icon = "unsloth-studio";
-      terminal = false;
-      type = "Application";
-      categories = [
-        "Utility"
-        "Development"
-      ];
-      mimeType = [ "x-scheme-handler/unsloth" ];
-      settings.StartupWMClass = "unsloth-studio";
-    };
-
-    systemd.user.services = {
-      # Always-on Studio: the web UI/API and the Decision API
-      # (/v1/systemone + the /mcp/decisions mount), which the `systemone` MCP
-      # and the systemone plugin call. Needs linger on the NixOS side to survive
-      # logout (see the header comment).
-      unsloth-studio = {
-        Unit = {
-          Description = "Unsloth Studio - local LLM inference web UI";
-          After = [ "network-online.target" ];
-        };
-        Install = {
-          WantedBy = [ "default.target" ];
-        };
-        Service = {
-          Type = "simple";
-          # Yield to the desktop while it is in use (packages/ai-slice.nix):
-          # the backend loads numpy/torch and picks one llama.cpp thread per
-          # core, so it joins the same slice as the container backend below
-          # (./container.nix) and Strata (packages/strata/home.nix).
-          Slice = "ai.slice";
-          Nice = 10;
-          IOSchedulingClass = "best-effort";
-          IOSchedulingPriority = 7;
-          ExecStart = "${config.home.homeDirectory}/.local/bin/unsloth-studio-launcher.sh";
-          # On the Strata host, Studio's models own the GPU while it runs: ask
-          # the Strata server (if up) to unload its 125B engine first. The '-'
-          # prefix keeps "not running" / "already unloaded" from blocking the
-          # unit; the helper logs what it found. (If a STRATA_API_KEY is ever
-          # set, the curl needs to send it.)
-          ExecStartPre = optional cfg.strataGpuHandoff "-${config.home.homeDirectory}/.local/bin/unsloth-studio-free-gpu.sh";
-          # NixOS runtime for the prebuilts (see the let-block): the backend
-          # process itself imports the venv's numpy/torch, which need the
-          # store C/C++ runtimes. Every model load starts through the
-          # pinned llama-server: the Strata handoff on the Strata host (the
-          # engine is unloaded at the moment a model is chosen), the
-          # interpreter shim on the NixOS hosts.
-          Environment = [
-            "LD_LIBRARY_PATH=${unslothRuntimeLibs}"
-          ]
-          ++ optional cfg.strataGpuHandoff "LLAMA_SERVER_PATH=${config.home.homeDirectory}/.unsloth/llama.cpp/build/bin/llama-server-handoff"
-          ++ optional (
-            !cfg.strataGpuHandoff
-          ) "LLAMA_SERVER_PATH=${config.home.homeDirectory}/.unsloth/llama.cpp/build/bin/llama-server-nixos";
-          Restart = "on-failure";
-          RestartSec = "15s";
-          # ExecStartPre runs the GPU handoff (see ./container.nix): it waits
-          # for Strata to unload, which blocks while Strata is generating. The
-          # user manager's 15 s default would kill it and fail the unit.
-          TimeoutStartSec = "360s";
-        };
-      };
-
-      # Weekly update of Unsloth Studio. Updates run via
-      # `unsloth studio update` (the same command the official install.sh
-      # uses), so new releases are picked up without reinstalling.
-      unsloth-update = {
-        Unit = {
-          Description = "Update Unsloth Studio (unsloth studio update)";
-        };
-        Service = {
-          Type = "oneshot";
-          ExecStart = "${config.home.homeDirectory}/.local/bin/unsloth-update.sh";
-          # The update re-runs setup.sh, which imports the venv's numpy/torch
-          # to classify the environment - same store runtimes as the service
-          # (see the let-block), or the update dies on the same
-          # libstdc++.so.6 ImportError.
-          Environment = [ "LD_LIBRARY_PATH=${unslothRuntimeLibs}" ];
-          # Large torch/venv downloads can take a while.
-          TimeoutStartSec = "1h";
-        };
-      };
-    };
-
-    systemd.user.timers.unsloth-update = {
-      Unit = {
-        Description = "Weekly Unsloth Studio update";
-      };
-      Timer = {
-        OnCalendar = "Mon *-*-* 09:00:00";
-        Persistent = true;
-        RandomizedDelaySec = "30min";
-      };
-      Install = {
-        WantedBy = [ "timers.target" ];
       };
     };
   };
