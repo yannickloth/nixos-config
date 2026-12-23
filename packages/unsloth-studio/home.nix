@@ -308,7 +308,10 @@ in
       # launch is already configured. If the database does not exist yet,
       # start the backend briefly with the same command Desktop's managed
       # server runs, wait for it, provision, and stop it. The marker keeps
-      # ordinary boots and switches from re-running the provisioning.
+      # ordinary boots and switches from re-running the full provisioning,
+      # but every switch still refreshes the connection's model list so a
+      # rename on the LiteLLM proxy (for example a rank-name prefix change)
+      # reaches Studio without a manual re-provision.
       if [ -x "$venv_python" ] && [ -x "$HOME/.local/bin/unsloth" ]; then
         provision_state="${./provision.py} ${nativeProvisionConfig}"
         provision_marker="$HOME/.unsloth/studio/.nix-litellm-provisioned"
@@ -331,6 +334,12 @@ in
           if [ -n "$init_pid" ]; then
             $DRY_RUN_CMD kill "$init_pid" 2>/dev/null || true
             wait "$init_pid" 2>/dev/null || true
+          fi
+        else
+          if $DRY_RUN_CMD "$venv_python" ${./provision.py} --native --refresh --wait 0 --config ${escapeShellArg (toString nativeProvisionConfig)}; then
+            :
+          else
+            echo "unsloth-studio: LiteLLM model-list refresh failed; it retries on the next switch" >&2
           fi
         fi
       fi

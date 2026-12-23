@@ -400,6 +400,19 @@ in
           if ${pkgs.systemd}/bin/systemctl --user is-active --quiet unsloth-studio.service 2>/dev/null; then
             $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user restart unsloth-studio.service || true
           fi
+        else
+          # The account/connection definition did not change, but the model
+          # list served by the LiteLLM proxy may have (for example a rank-name
+          # prefix change). Refresh the provider model lists on every switch.
+          if ${pkgs.systemd}/bin/systemctl --user is-active --quiet unsloth-studio.service 2>/dev/null; then
+            refresh_rc=0
+            $DRY_RUN_CMD ${pkgs.python3}/bin/python3 ${./provision.py} --refresh --config ${provisionConfig} --podman ${escapeShellArg cfg.podman} --container ${escapeShellArg containerName} --wait 0 || refresh_rc=$?
+            if [ "$refresh_rc" = "10" ]; then
+              $DRY_RUN_CMD ${pkgs.systemd}/bin/systemctl --user restart unsloth-studio.service || true
+            elif [ "$refresh_rc" != "0" ]; then
+              echo "unsloth-studio: LiteLLM model-list refresh failed (exit $refresh_rc); it retries on the next switch" >&2
+            fi
+          fi
         fi
       ''
     );

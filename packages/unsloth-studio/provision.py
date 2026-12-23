@@ -99,40 +99,41 @@ def read_hashes(path):
 
 def host_main(args):
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    password_file = cfg.get("password_file") or f"{runtime}/agenix/unsloth-studio-password-hashes"
-    users = [str(a.get("password_user", a["username"])).lower() for a in cfg.get("accounts", [])]
-    hashes = {}
-    deadline = time.monotonic() + 15.0
-    while True:
-        hashes = read_hashes(password_file)
-        missing = [user for user in users if not hashes.get(user)]
-        if not missing or time.monotonic() >= deadline:
-            break
-        time.sleep(0.5)
-    if missing:
-        print(
-            "unsloth-studio-provision: missing NixOS password hash for "
-            + ", ".join(sorted(set(missing)))
-            + f" in {password_file}",
-            file=sys.stderr,
-        )
-
     accounts = []
-    for account in cfg.get("accounts", []):
-        user = str(account.get("password_user", account["username"])).lower()
-        crypt_hash = hashes.get(user)
-        if not crypt_hash:
-            continue
-        accounts.append(
-            {
-                "username": account["username"],
-                "role": account.get("role", "user"),
-                "login_alias": account.get("login_alias"),
-                "double_password": bool(account.get("double_password")),
-                "crypt_hash": crypt_hash,
-            }
-        )
+    if not args.refresh:
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        password_file = cfg.get("password_file") or f"{runtime}/agenix/unsloth-studio-password-hashes"
+        users = [str(a.get("password_user", a["username"])).lower() for a in cfg.get("accounts", [])]
+        hashes = {}
+        deadline = time.monotonic() + 15.0
+        while True:
+            hashes = read_hashes(password_file)
+            missing = [user for user in users if not hashes.get(user)]
+            if not missing or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        if missing:
+            print(
+                "unsloth-studio-provision: missing NixOS password hash for "
+                + ", ".join(sorted(set(missing)))
+                + f" in {password_file}",
+                file=sys.stderr,
+            )
+
+        for account in cfg.get("accounts", []):
+            user = str(account.get("password_user", account["username"])).lower()
+            crypt_hash = hashes.get(user)
+            if not crypt_hash:
+                continue
+            accounts.append(
+                {
+                    "username": account["username"],
+                    "role": account.get("role", "user"),
+                    "login_alias": account.get("login_alias"),
+                    "double_password": bool(account.get("double_password")),
+                    "crypt_hash": crypt_hash,
+                }
+            )
 
     master_key = load_master_key(cfg)
     if master_key is None:
@@ -549,7 +550,8 @@ def native_main(args):
                 + str(connection["base_url"]),
                 file=sys.stderr,
             )
-            return 1
+            if not args.refresh:
+                return 1
     return 0
 
 
@@ -558,6 +560,11 @@ def main():
     parser.add_argument("--inner", action="store_true")
     parser.add_argument("--native", action="store_true")
     parser.add_argument("--studio-home")
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="refresh the LiteLLM connection model lists without touching accounts",
+    )
     parser.add_argument("--wait", type=int, default=120)
     parser.add_argument("--config")
     parser.add_argument("--podman", default="podman")
