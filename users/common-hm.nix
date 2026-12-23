@@ -93,7 +93,7 @@
     # The ArtCraft "Crafting Apps" (packages/craft-apps — PhotoCraft,
     # VectorCraft, FilmCraft, LightCraft, PdfCraft, EffectCraft, AniCraft,
     # DesignCraft, FigCraft, TextureCraft, MaterialCraft, WordCraft,
-    # SoundCraft, DeckCraft, CADCraft, GridCraft, Craft Anything) are installed for
+    # SoundCraft, DeckCraft, CADCraft, StencilCraft, GridCraft, Craft Anything) are installed for
     # all users. They are imported directly (not callPackage: that would wrap
     # the returned attrset with lib.makeOverridable and leak `override` /
     # `overrideDerivation` functions into home.packages below) so they land for

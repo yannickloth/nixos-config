@@ -141,11 +141,11 @@ let
   #   "short"      -> --read-root DIR and --write-root DIR (texturecraft,
   #                    materialcraft; the --automation-* spellings work there too)
   #   "none"       -> the CLI takes no confinement flags, so pass none:
-  #                    filmcraft and gridcraft (no root options), cadcraft
-  #                    (bridge to a running app only), lightcraft (its folder
-  #                    argument is photos to import, not a limit), anicraft
-  #                    (0.2.1 ignores unknown `mcp` flags — passing roots there
-  #                    would read as confinement in the config and be none).
+  #                    filmcraft and gridcraft (no root options), stencilcraft
+  #                    (mcp takes --control PORT only), lightcraft (its folder
+  #                    argument is photos to import, not a limit). cadcraft
+  #                    used to be one of them, but 0.22.1 gained the
+  #                    --automation-* roots, so it moved to the default.
   craftRootArgs =
     roots:
     if roots == "automation" then
@@ -188,7 +188,7 @@ let
       disabled = false;
     };
 
-  # The seventeen apps of https://getartcraft.com/apps, in the site's order.
+  # The eighteen apps of https://getartcraft.com/apps, in the site's order.
   craftServers = mapAttrs (app: cfg: craftServer app cfg) {
     photocraft = { };
     vectorcraft = { };
@@ -211,9 +211,9 @@ let
     };
     pdfcraft = { };
     effectcraft = { };
-    # filmcraft, lightcraft, cadcraft and gridcraft take no confinement flags (see
-    # their entries below), so they are `roots = "none"`. anicraft is not one of
-    # them: `anicraft-cli mcp` refuses to start without both
+    # filmcraft, lightcraft, stencilcraft and gridcraft take no confinement
+    # flags (see their entries below), so they are `roots = "none"`. anicraft
+    # is not one of them: `anicraft-cli mcp` refuses to start without both
     # --automation-read-root and --automation-write-root, so `roots = "none"`
     # left that server dead in every session — and the only trace was the
     # server's own stderr, which is why it went unnoticed. It takes the same
@@ -230,7 +230,12 @@ let
     soundcraft = { };
     wordcraft = { };
     deckcraft = { };
-    cadcraft = {
+    # CADCraft 0.22.1 takes the automation roots (0.21.0 took no confinement
+    # flags, so this entry used to be `roots = "none"`); default automation.
+    cadcraft = { };
+    # StencilCraft's CLI has no root flags either: `mcp` is stdio-only with an
+    # optional `--control PORT` bridge to the open app (measured on 0.1.0).
+    stencilcraft = {
       roots = "none";
     };
     gridcraft = {

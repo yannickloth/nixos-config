@@ -1,4 +1,4 @@
-# ArtCraft "Crafting Apps" (https://getartcraft.com/apps): seventeen pure-Rust,
+# ArtCraft "Crafting Apps" (https://getartcraft.com/apps): eighteen pure-Rust,
 # clean-room reimplementations of familiar creative tools, published by
 # storytold as per-platform tarballs (no source build we want to pay for: each
 # is a large Rust + wgpu workspace).
@@ -17,10 +17,16 @@
 #                            soundcraft, anicraft, cadcraft)
 #
 # Update one app: `nix-update --flake <pname>` bumps version + hash together.
-# Run it one app per invocation, never in a loop over several apps: with two
-# apps still pinning the same version string, its blind file-wide string
-# replacement overwrites the OTHER app's version line (recovered this way once
-# on 2026-10-29; hashes were unaffected because they are unique strings).
+# The hash update targets the named attribute, but the version replacement is
+# a BLIND FILE-WIDE string substitution: if the app's OLD version string also
+# appears in another app's `version = "..."` line, that line is rewritten too
+# while its hash stays stale — a broken src URL, found only at build. It is
+# not enough to run one app per invocation (2026-10-29, again 2026-12-23 when
+# figcraft 0.20.0→0.21.0 hit deckcraft/gridcraft and cadcraft 0.21.0→0.22.1
+# hit wordcraft/soundcraft, both in a sequential one-per-invocation run).
+# Before bumping, check the file for another `version = "<old>"` line; after
+# bumping, `git diff` the version lines and revert any app that was not the
+# target.
 #
 # The tarball bundles both the GUI and CLI binaries. The CLI is useful for MCP
 # integration (designcraft-cli mcp, photocraft-cli mcp, etc.) — previously
@@ -147,14 +153,53 @@ let
     , version
     , hash
     , description
+    , runtimePackages ? [ ]
+    , runtimeEnv ? { }
+    , vaapi ? false
+    , srcOverride ? null
     ,
     }:
     let
-      src = fetchurl {
-        url = "https://github.com/storytold/${pname}/releases/download/v${version}/${pname}-${version}-linux-x86_64.tar.gz";
-        # x86_64 build only; upstream ships -linux-aarch64.tar.gz and .deb/.rpm too.
-        inherit hash;
-      };
+      src =
+        if srcOverride != null
+        then srcOverride
+        else
+          fetchurl {
+            url = "https://github.com/storytold/${pname}/releases/download/v${version}/${pname}-${version}-linux-x86_64.tar.gz";
+            # x86_64 build only; upstream ships -linux-aarch64.tar.gz and .deb/.rpm too.
+            inherit hash;
+          };
+
+      # Optional per-app wrapper additions. Each emits nothing for the apps
+      # that do not use it, so those wrappers (and their derivations) stay
+      # byte-identical and nothing rebuilds when only another app grows one:
+      #
+      # runtimePackages — external programs the app spawns as child processes,
+      #   prepended to PATH inside the wrapper (anicraft: ffmpeg, the video
+      #   exporter/importer it refuses to run without). The app's own
+      #   discovery order still applies; PATH is its last rung.
+      # runtimeEnv — fixed environment variables (lightcraft:
+      #   LIGHTCRAFT_LENSFUN_DIR). Values must be literal store paths: they
+      #   are interpolated at build time, and the wrapper heredoc would
+      #   expand a bare "$" while writing the file.
+      # vaapi — append the host's NixOS driver tree (/run/opengl-driver/lib)
+      #   to the library search for an app that dlopens libva.so.2 at run
+      #   time (filmcraft hardware video decode). Appended, never prepended:
+      #   the pinned libraries above keep precedence, so nothing is shadowed.
+      #   A host without an iGPU (server-nike) skips the line and keeps the
+      #   software-decode fallback; on CachyOS (laptop-p16, standalone
+      #   home-manager) /run/opengl-driver does not exist and the distro's
+      #   libva sits on the default loader path anyway.
+      #
+      # The \$-escapes keep the build-time heredoc from expanding the caller's
+      # PATH and LD_LIBRARY_PATH (same convention as the LD_LIBRARY_PATH line
+      # in the phase below).
+      runtimeLines =
+        (lib.optionalString (runtimePackages != [ ])
+          "\nexport PATH=\"${lib.makeBinPath runtimePackages}${"\\\${PATH:+:\\\$PATH}"}\"")
+        + (lib.concatStrings
+          (lib.mapAttrsToList (name: value: "\nexport ${name}=\"${value}\"") runtimeEnv))
+        + (lib.optionalString vaapi "\n[ -e /run/opengl-driver/lib/libva.so.2 ] && LD_LIBRARY_PATH=\"\\$LD_LIBRARY_PATH:/run/opengl-driver/lib\"");
     in
     stdenvNoCC.mkDerivation {
       inherit pname version src description;
@@ -188,7 +233,7 @@ let
                   patchelf --set-interpreter ${glibc}/lib/ld-linux-x86-64.so.2 "$f.bin"
                   cat > "$f" <<EOF
         #!${stdenvNoCC.shell}
-        export LD_LIBRARY_PATH="${libraryPath}${"\\\${LD_LIBRARY_PATH:+:\\\$LD_LIBRARY_PATH}"}"
+        export LD_LIBRARY_PATH="${libraryPath}${"\\\${LD_LIBRARY_PATH:+:\\\$LD_LIBRARY_PATH}"}"${runtimeLines}
         # Font corpus for the document-font catalog (users/craft-fonts.nix):
         # a curated flat directory of the system's useful faces, under the
         # catalog scan's 64 MiB budget. The scan walks its font roots LIFO
@@ -312,8 +357,8 @@ in
 
   vectorcraft = mkCraftApp {
     pname = "vectorcraft";
-    version = "0.25.3";
-    hash = "sha256-58MxsmYnN5KEMUS7vaWJrZXNvLecIQ/zPV4Q/zU5lfE=";
+    version = "0.27.0";
+    hash = "sha256-HRvqo2+3AcUDorSXO9nZpALzVXeba2iON1WoSDouGPc=";
     description = "Vector illustration: SVG and PDF drawing (clean-room Illustrator reimplementation)";
   };
 
@@ -322,6 +367,11 @@ in
     version = "0.21.1";
     hash = "sha256-iZ6ILgsJ7Lt/OQOzurxh53T7nFFwdOPwxHr7G5G5oXI=";
     description = "Non-linear video editor (clean-room Premiere Pro reimplementation)";
+    # Hardware video decode: filmcraft dlopens libva.so.2 / libva-drm.so.2 at
+    # run time (crates/video, strings in filmcraft.bin); without the host's
+    # driver tree on the library search path it silently falls back to
+    # software decode. See the runtimeLines comment above.
+    vaapi = true;
   };
 
   lightcraft = mkCraftApp {
@@ -329,19 +379,98 @@ in
     version = "0.23.0";
     hash = "sha256-Io4UjZj478Of92K1Jm1ErqZaMCd4AY+HG2F8XOAX8Ws=";
     description = "Photo library and raw developer (clean-room Lightroom reimplementation)";
+    # Lens corrections: the lensfun database the app would otherwise download
+    # on first GUI start (docs/lens-profiles.md: LIGHTCRAFT_LENSFUN_DIR takes
+    # "lensfun's data/db, or a Linux distribution's /usr/share/lensfun/
+    # version_1"). The store copy is read-only, which is fine — the app reads
+    # it and stages its own downloads elsewhere.
+    runtimeEnv.LIGHTCRAFT_LENSFUN_DIR = "${pkgs.lensfun}/share/lensfun/version_1";
   };
 
-  pdfcraft = mkCraftApp {
-    pname = "pdfcraft";
-    version = "0.23.2";
-    hash = "sha256-gihdRb2cpFCsRTEyjUW7JfGmBjzpqO8+gMp2V46khX4=";
-    description = "PDF workbench: read, organize, combine, split and secure";
-  };
+  pdfcraft =
+    let
+      # A nightly prerelease, deliberately: the Scan & OCR language surface is
+      # a compile-time ["en"] on the 0.23.2 stable (crates/ocr/src/ocrs.rs:32;
+      # the MCP enum, the GUI dropdown and ocr_status all read it), and the
+      # code that widens it — the engine list in
+      # crates/engine/src/ocr/engines.rs, which offers every allow-listed
+      # tesseract code whose pack the found tesseract's --list-langs reports —
+      # only exists in builds from 2026-12-04 on. Revert to a stable release
+      # the day one carries that code (v0.24.0 or later).
+      version = "0.23.2-nightly.20261223.51282902020.1.g49dcfc2a199c";
+      # Nightlies ship Linux in two shapes: a flat launcher tarball (no bin/,
+      # no share/, no models) and this .deb, which has the whole conventional
+      # layout — real binaries in usr/lib/pdfcraft-nightly/, the OCR models in
+      # usr/share/pdfcraft-nightly/models/, desktop entry, icon, metainfo.
+      # The .deb is repacked into the tree the installPhase expects:
+      #   bin/{pdfcraft,pdfcraft-cli}  the real ELFs. The Debian /usr/bin
+      #                                launchers (FHS paths to usr/lib) are
+      #                                dropped: the fleet runs exactly one
+      #                                pdfcraft, so the nightly-profile
+      #                                isolation they exist for is moot.
+      #   share/pdfcraft/…             renamed from pdfcraft-nightly, so the
+      #                                guarded app-data copy moves the OCR
+      #                                models; PDFCRAFT_MODELS in runtimeEnv
+      #                                pins them either way.
+      #   share/applications/…         Exec=/TryExec= sed from the Debian
+      #                                launcher name to bin/pdfcraft.
+      deb = pkgs.fetchurl {
+        url = "https://github.com/storytold/pdfcraft/releases/download/v${version}/pdfcraft-${version}-linux-x86_64.deb";
+        hash = "sha256-n5OUZVFc6knZpFxhO5AvpqGLAo1OPkuj6ewPBcTmmxg=";
+      };
+      srcOverride = pkgs.runCommand "pdfcraft-${version}-linux-x86_64.tar.gz"
+        { nativeBuildInputs = [ pkgs.binutils ]; }
+        ''
+          ar x ${deb} data.tar.gz
+          mkdir unpacked tree
+          tar xzf data.tar.gz -C unpacked
+          mkdir -p tree/bin tree/share/doc/pdfcraft
+          cp unpacked/usr/lib/pdfcraft-nightly/pdfcraft tree/bin/
+          cp unpacked/usr/lib/pdfcraft-nightly/pdfcraft-cli tree/bin/
+          cp -r unpacked/usr/share/applications unpacked/usr/share/icons unpacked/usr/share/metainfo tree/share/
+          cp -r unpacked/usr/share/doc/pdfcraft-nightly/. tree/share/doc/pdfcraft/
+          mv unpacked/usr/share/pdfcraft-nightly tree/share/pdfcraft
+          sed -i -e 's/^Exec=.*/Exec=pdfcraft %U/' -e 's/^TryExec=.*/TryExec=pdfcraft/' tree/share/applications/*.desktop
+          mkdir tree-top
+          mv tree "tree-top/pdfcraft-${version}-linux-x86_64"
+          tar czf "$out" -C tree-top "pdfcraft-${version}-linux-x86_64"
+        '';
+    in
+    mkCraftApp {
+      pname = "pdfcraft";
+      inherit version srcOverride;
+      # The hash above is the .deb's (consumed by the repack's fetchurl);
+      # mkCraftApp does not fetch with srcOverride set.
+      hash = "sha256-n5OUZVFc6knZpFxhO5AvpqGLAo1OPkuj6ewPBcTmmxg=";
+      description = "PDF workbench: read, organize, combine, split and secure";
+      # Scan & OCR's second engine (crates/ocr/src/tesseract.rs): an installed
+      # `tesseract` the app never bundles — it finds the first one on PATH (or
+      # $PDFCRAFT_TESSERACT), reads its --list-langs, and offers exactly the
+      # allow-listed codes (en de fr es it pt ru zh ja ko ar nl; LANGUAGE_CODES
+      # maps each to its tessdata pack; one unknown code falls back to eng).
+      # Only those packs are shipped: packs for any other language would ride
+      # in every craft-apps closure without PdfCraft ever addressing them (LU /
+      # ltz has no allow-list entry — upstream change required). The nix
+      # tesseract wrapper sets TESSDATA_PREFIX as its default environment, and
+      # the OCR runner keeps that variable through its env_clear allow-list.
+      runtimePackages = [
+        (pkgs.tesseract5.override {
+          enableLanguages = [
+            "eng" "deu" "fra" "spa" "ita" "por" "rus" "chi_sim" "jpn" "kor" "ara" "nld"
+          ];
+        })
+      ];
+      # The nightly flavor names its model dir share/pdfcraft-nightly; the
+      # repack renames it to share/pdfcraft (beside-exe search), and this
+      # variable pins it regardless of the flavor's own naming ($out expands
+      # in the build-time heredoc to this derivation's store path).
+      runtimeEnv.PDFCRAFT_MODELS = "$out/share/pdfcraft/models";
+    };
 
   effectcraft = mkCraftApp {
     pname = "effectcraft";
-    version = "0.26.0";
-    hash = "sha256-0XYDXv1auwqLVeOHUEqpz3HQC0+9Vi0g9o+t9v7HN1c=";
+    version = "0.27.0";
+    hash = "sha256-3JN0pwzBUaSgDO6i2/oOkBgcb6iddNERiQeUpiwMsoU=";
     description = "Motion graphics and visual effects (clean-room After Effects reimplementation)";
   };
 
@@ -350,26 +479,31 @@ in
     version = "0.3.0";
     hash = "sha256-yDt4wSk783kgrv6L3KREPPHVP+xFBJmHL8f+UkPrEU0=";
     description = "2D vector animation: timeline, tweens, symbols, buttons and ActionScript (clean-room Adobe Animate reimplementation)";
+    # Video export/import: every movie command refuses without ffmpeg on the
+    # PATH or ANICRAFT_FFMPEG set ("Install it from ffmpeg.org, or point
+    # ANICRAFT_FFMPEG at it", docs/mcp.md Safety). PATH is the last rung of
+    # that discovery; nixpkgs ffmpeg carries the WebM/MP4 encoders it needs.
+    runtimePackages = [ pkgs.ffmpeg ];
   };
 
   designcraft = mkCraftApp {
     pname = "designcraft";
-    version = "0.22.0";
-    hash = "sha256-zvOVbLvU3xCHvIRSAOWeXEeGZqQLGCnUuWWS4Af9m6Y=";
+    version = "0.23.0";
+    hash = "sha256-Vx+6rEd8q6+PTWWpoD4A0U/TVdusy9VBB8nFbe1PXBQ=";
     description = "Page layout and publishing (clean-room InDesign reimplementation)";
   };
 
   figcraft = mkCraftApp {
     pname = "figcraft";
-    version = "0.20.0";
-    hash = "sha256-+UrJTUQV7VPYgHIH2cxFBhYv7H3VeAnEoZkERX8q+CY=";
+    version = "0.21.0";
+    hash = "sha256-ie/h7jz90duZr+MZQoBFBBUJod7B5krdzdPgZmLlZ7c=";
     description = "Interface design and prototyping (clean-room Figma reimplementation)";
   };
 
   texturecraft = mkCraftApp {
     pname = "texturecraft";
-    version = "0.7.3";
-    hash = "sha256-9g4K/theipqOrF2PiA8eB2LATqNnM8wr1l/yvqweLU4=";
+    version = "0.7.4";
+    hash = "sha256-enx7/bWs1DK/mO+AWblYcA5apfpoYKImrCkCEn9GwzI=";
     description = "3D texture painting: paint PBR materials onto models in layers, bake mesh maps and export for any engine";
   };
 
@@ -403,9 +537,16 @@ in
 
   cadcraft = mkCraftApp {
     pname = "cadcraft";
-    version = "0.21.0";
-    hash = "sha256-tjan5+WkF/PzQlFnATuEipgpuWHyE3JgNlSlUjUk3/Q=";
+    version = "0.22.1";
+    hash = "sha256-WRofgEHDFCyr0lhJ4ncYI7qUkLb2pIWxjrhZXlw2zSs=";
     description = "Computer-aided design and drafting (clean-room AutoCAD reimplementation)";
+  };
+
+  stencilcraft = mkCraftApp {
+    pname = "stencilcraft";
+    version = "0.1.0";
+    hash = "sha256-gIX5Ts9tSmGbhbeOnF4uJwS5DbEwysN5hsLXny+jwk4=";
+    description = "Stencil & cut preparation studio for laser, vinyl and blade cutters";
   };
 
   gridcraft = mkCraftApp {
