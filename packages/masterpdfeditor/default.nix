@@ -1,5 +1,6 @@
 # Master PDF Editor (proprietary) packaged with a fixed vendor version and a
-# wrapper that forces the X11/XCB Qt backend (fixes popup-rendering issues).
+# launcher wrapper that forces the X11/XCB Qt backend (fixes popup-rendering
+# issues).
 #
 # Previously this overrideAttrs block was duplicated in roles/system.nix (for
 # the system profile) and users/nicky/nicky-hm.nix (for nicky's home profile),
@@ -12,14 +13,17 @@
 # and autoPatchelfHook (fixupPhase) patches the prebuilt ELF, so this override
 # must install the binary at exactly that path — do NOT move it to $out/opt,
 # and do NOT set `dontFixup` (that would leave the binary with the upstream
-# interpreter/RPATH).
-{ lib
-, masterpdfeditor
-, makeWrapper
-, fetchurl
-, libx11
-, libxrandr
-, libGL
+# interpreter/RPATH). wrapQtAppsHook then wraps bin/masterpdfeditor5 (a
+# symlink to that ELF) in fixupPhase, after autoPatchelfHook — do NOT set
+# `dontWrapQtApps`: without the hook's QT_PLUGIN_PATH the app cannot find its
+# Qt platform plugins and dies at start (see the qtWrapperArgs comment below).
+{
+  lib,
+  masterpdfeditor,
+  fetchurl,
+  libx11,
+  libxrandr,
+  libGL,
 }:
 
 masterpdfeditor.overrideAttrs (old: rec {
@@ -30,16 +34,38 @@ masterpdfeditor.overrideAttrs (old: rec {
     sha256 = "sha256-JeXmonbyvbh0SZjtExsJB+2s+5MPGf/Y7IzDNZfVuSE=";
   };
 
-  # Keep fixup enabled (autoPatchelfHook lives there and the prebuilt binary
-  # needs its interpreter/RPATH rewritten). Only the automatic Qt wrapper is
-  # disabled: the Qt env is set explicitly in postFixup below.
-  dontWrapQtApps = true;
-  nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ makeWrapper ];
+  # Keep fixup enabled: autoPatchelfHook rewrites the prebuilt ELF's
+  # interpreter/RPATH there, and wrapQtAppsHook (inherited from the base)
+  # wraps bin/masterpdfeditor5. The hook is REQUIRED, not cosmetic: this
+  # vendor tarball ships no plugins/ tree, and Qt only finds the platform
+  # plugins via QT_PLUGIN_PATH (the compiled-in path does not exist on
+  # NixOS). The hook's env hook adds every Qt package in buildInputs
+  # (qtbase, qtsvg) to QT_PLUGIN_PATH. An earlier revision set
+  # dontWrapQtApps = true and wrapped the binary by hand in postFixup with
+  # only the env vars below — the wrapper had no QT_PLUGIN_PATH and the app
+  # died at start with:
+  #   qt.qpa.plugin: Could not find the Qt platform plugin "xcb" in ""
+  # These args layer the popup-rendering workaround on top of what the hook
+  # adds:
+  #  QT_QPA_PLATFORM=xcb: force the X11/XCB backend
+  #  QT_XCB_GL_INTEGRATION=none: disable OpenGL integration
+  #  LD_LIBRARY_PATH: add the required X11/OpenGL libraries
+  qtWrapperArgs = [
+    "--set QT_QPA_PLATFORM xcb"
+    "--set QT_XCB_GL_INTEGRATION none"
+    "--prefix LD_LIBRARY_PATH : ${
+      lib.makeLibraryPath [
+        libx11
+        libxrandr
+        libGL
+      ]
+    }"
+  ];
 
   # This tarball is the plain (non `-qt_include`) build and its shipped
   # desktop file points at /opt, so the install phase is still custom — but it
   # installs into share/masterpdfeditor, where the base's preFixup,
-  # autoPatchelfHook and mainProgram expect the binary.
+  # autoPatchelfHook, wrapQtAppsHook and mainProgram expect the binary.
   installPhase = ''
     runHook preInstall
 
@@ -70,18 +96,5 @@ masterpdfeditor.overrideAttrs (old: rec {
     ln -s "$p/masterpdfeditor5" $out/bin/masterpdfeditor5
 
     runHook postInstall
-  '';
-
-  # Wrapper that sets Qt env vars to fix popup rendering:
-  #  QT_QPA_PLATFORM=xcb: force the X11/XCB backend
-  #  QT_XCB_GL_INTEGRATION=none: disable OpenGL integration
-  #  LD_LIBRARY_PATH: add the required X11/OpenGL libraries
-  # Runs after fixup so it wraps the already-patched binary.
-  postFixup = ''
-    mv $out/bin/masterpdfeditor5 $out/bin/.masterpdfeditor5-unwrapped
-    makeWrapper $out/bin/.masterpdfeditor5-unwrapped $out/bin/masterpdfeditor5 \
-      --set QT_QPA_PLATFORM xcb \
-      --set QT_XCB_GL_INTEGRATION none \
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libx11 libxrandr libGL ]}
   '';
 })
