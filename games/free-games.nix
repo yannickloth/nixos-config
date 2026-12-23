@@ -227,7 +227,7 @@ let
     in
     builtins.isString text
     && (builtins.match ".*deny network.*" text != null)
-    && (builtins.any (g: lib.strings.isInfix g text) gameBinaryNames)
+    && (builtins.any (g: lib.strings.hasInfix g text) gameBinaryNames)
   ) (builtins.attrNames config.security.apparmor.policies);
 in
 {
