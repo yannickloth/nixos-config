@@ -48,6 +48,13 @@ in {
     ];
     home-manager.useGlobalPkgs = true; # with this, HomeManager will use the same pkgs config as nixos, amongst others the same value for config.allowUnfree
 
+    # Display colour management: LightCraft reads its display ICC profile from
+    # colord (org.freedesktop.ColorManager on the system bus) and falls back to
+    # plain sRGB previews without it (docs/display-profiles.md). No host has
+    # profiles assigned yet, so this changes nothing until one is assigned in
+    # the desktop's colour settings — it puts the plumbing in place fleet-wide.
+    services.colord.enable = true;
+
     environment.systemPackages = with pkgs; [
       micro #vim -> use neovim instead, with home manager # Do not forget to add an editor to edit configuration.nix! The Nano editor is also installed by default.
       wget
@@ -173,6 +180,34 @@ in {
       hunspellDicts.en_GB-large
       hunspellDicts.de-de
       ###
+
+      # WordCraft's Read Aloud (Review › Speech): the espeak-ng speech
+      # synthesizer it looks for first (strings in wordcraft.bin name
+      # espeak-ng, then espeak, then Speech Dispatcher). Nothing else in the
+      # fleet uses it; the voices it ships are the feature's only dependency.
+      espeak-ng
+
+      # Craft Anything's optional analysis engines: the app scans the PATH for
+      # these by name and lists each in `craft-anything-cli doctor` /
+      # `engines-list` ("second opinion" toolsets — disassembly, tracing,
+      # firmware carving, packet captures, radio). Fleet-wide so every host's
+      # Craft Anything sees the same set. Ghidra, jadx, apktool and vineflower
+      # are deliberately NOT here: the app downloads its own pinned builds
+      # into ~/.config/craft-anything/engines at first use (engines_install).
+      # unblob (firmware unpacking) is left out for now: its 26.3.30 build
+      # fails one of its own tests on this nixpkgs snapshot
+      # (test_extractall_ignores_gnu_timestamp_prefix vs Python 3.13's
+      # tarfile, 1039/1040 pass), which broke the whole system build on
+      # 2026-12-23. Re-add it when the snapshot carries a fixed build.
+      frida-tools
+      gdb
+      lldb
+      mitmproxy
+      binwalk
+      ilspycmd
+      tshark
+      rizin
+      rtl_433
 
       ### for Tresorit distrobox:
       fusePackages.fuse_2
