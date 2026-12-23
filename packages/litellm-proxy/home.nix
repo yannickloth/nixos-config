@@ -193,12 +193,12 @@ let
       # RANK LADDER
       # ===========================================================================
 
-      # Sergeant (OR-4) — fast executor. Local first: this host's Strata engine
+      # 04-l-sergeant (OR-4) — fast executor. Local first: this host's Strata engine
       # at order 1 (weight 35, the laptop-p16 throughput; the instance delegates
       # to server-nike, so these rows only serve during a primary outage),
       # Unsloth Studio fallback only when Strata is absent (order 2, costs a
       # model load).
-      - model_name: "sergeant"
+      - model_name: "04-l-sergeant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata (this host)
@@ -214,11 +214,11 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: sergeant-swift1.5-local
+          id: 04-l-sergeant-swift1.5-local
           max_input_tokens: 262144
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "sergeant"
+      - model_name: "04-l-sergeant"
         litellm_params:
           model: openai/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
           api_base: http://127.0.0.1:8888/v1
@@ -229,19 +229,19 @@ let
           stream_timeout: 30
           num_retries: 1
         model_info:
-          id: sergeant-studio
+          id: 04-l-sergeant-studio
           max_input_tokens: 128256
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (OR-8) — local Strata (swift-1.5). No cloud deployment:
+      # 08-l-warrant-officer (OR-8) — local Strata (swift-1.5). No cloud deployment:
       # Hetzner Inference was retired from this ladder (2026-12-16).
       # reasoning_effort: low on the Strata row: shorter think beats 4.85 GPQA
       # points (Swift card: xhigh 89.60, low 84.75, a measured 2.96x fewer
       # thinking tokens; Strata's `high` IS `xhigh`, the template default).
       # Policy: docs/ai-ranks.md, "Reasoning effort and thinking budget".
-      - model_name: "warrant-officer"
+      - model_name: "08-l-warrant-officer"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
@@ -256,14 +256,14 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: warrant-officer-strata-local
+          id: 08-l-warrant-officer-strata-local
           max_input_tokens: 262144
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (vision)
-      - model_name: "warrant-officer-v"
+      # 08-l-warrant-officer-v
+      - model_name: "08-l-warrant-officer-v"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
@@ -278,16 +278,16 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: warrant-officer-v-strata-local
+          id: 08-l-warrant-officer-v-strata-local
           max_input_tokens: 262144
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Second Lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
+      # 10-l-second-lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
       # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
-      # reasoning_effort: low, same trade as warrant-officer.
-      - model_name: "second-lieutenant"
+      # reasoning_effort: low, same trade as 08-l-warrant-officer.
+      - model_name: "10-l-second-lieutenant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
@@ -302,14 +302,14 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: second-lieutenant-strata-local
+          id: 10-l-second-lieutenant-strata-local
           max_input_tokens: 262144
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
-      - model_name: "lieutenant"
+      # 11-l-lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
+      - model_name: "11-l-lieutenant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
@@ -321,14 +321,14 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: lieutenant-strata-local
+          id: 11-l-lieutenant-strata-local
           max_input_tokens: 262144
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Lieutenant (vision)
-      - model_name: "lieutenant-v"
+      # 11-l-lieutenant-v
+      - model_name: "11-l-lieutenant-v"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
@@ -340,7 +340,7 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: lieutenant-v-strata-local
+          id: 11-l-lieutenant-v-strata-local
           max_input_tokens: 262144
           supports_vision: true
           input_cost_per_token: 0
@@ -350,8 +350,8 @@ let
       # Paid ranks (explicit selection only)
       # ---------------------------------------------------------------------------
 
-      # Captain (OF-2) — DeepSeek V4.1 Flash
-      - model_name: "captain"
+      # 12-r-captain (OF-2) — DeepSeek V4.1 Flash
+      - model_name: "12-r-captain"
         litellm_params:
           order: 1
           model: deepseek/deepseek-flash
@@ -360,10 +360,10 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-deepseek
+          id: 12-r-captain-deepseek
           max_input_tokens: 1048576
           supports_vision: false
-      - model_name: "captain-v"
+      - model_name: "12-r-captain-v"
         litellm_params:
           order: 1
           model: deepseek/deepseek-flash
@@ -372,12 +372,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-v-deepseek
+          id: 12-r-captain-v-deepseek
           max_input_tokens: 1048576
           supports_vision: true
 
-      # Captain Commandant (OF-3)
-      - model_name: "captain-commandant"
+      # 13-r-captain-commandant (OF-3)
+      - model_name: "13-r-captain-commandant"
         litellm_params:
           model: openai/glm-5-turbo
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -387,12 +387,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-commandant-zai
+          id: 13-r-captain-commandant-zai
           max_input_tokens: 200000
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "captain-commandant"
+      - model_name: "13-r-captain-commandant"
         litellm_params:
           model: deepseek/deepseek-v4-pro
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
@@ -401,12 +401,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-commandant-deepseek
+          id: 13-r-captain-commandant-deepseek
           max_input_tokens: 1048576
           supports_vision: false
 
-      # Major (OF-4)
-      - model_name: "major"
+      # 14-r-major (OF-4)
+      - model_name: "14-r-major"
         litellm_params:
           model: openai/kimi-for-coding
           api_base: https://api.kimi.com/coding/v1
@@ -416,12 +416,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-kimi
+          id: 14-r-major-kimi
           max_input_tokens: 1048576
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "major"
+      - model_name: "14-r-major"
         litellm_params:
           model: openai/glm-5.3-flash
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -432,12 +432,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-zai
+          id: 14-r-major-zai
           max_input_tokens: 1000000
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "major"
+      - model_name: "14-r-major"
         litellm_params:
           model: deepseek/deepseek-v4-pro
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
@@ -446,12 +446,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-deepseek
+          id: 14-r-major-deepseek
           max_input_tokens: 1048576
           supports_vision: false
 
-      # Major (vision)
-      - model_name: "major-v"
+      # 14-r-major-v
+      - model_name: "14-r-major-v"
         litellm_params:
           model: openai/kimi-for-coding
           api_base: https://api.kimi.com/coding/v1
@@ -461,12 +461,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-v-kimi
+          id: 14-r-major-v-kimi
           max_input_tokens: 1048576
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "major-v"
+      - model_name: "14-r-major-v"
         litellm_params:
           model: openai/glm-5.3-flash
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -477,14 +477,14 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-v-zai
+          id: 14-r-major-v-zai
           max_input_tokens: 1000000
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Lieutenant Colonel (OF-5)
-      - model_name: "lieutenant-colonel"
+      # 15-r-lieutenant-colonel (OF-5)
+      - model_name: "15-r-lieutenant-colonel"
         litellm_params:
           model: openai/glm-5.3
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -495,12 +495,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lieutenant-colonel-zai
+          id: 15-r-lieutenant-colonel-zai
           max_input_tokens: 1000000
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "lieutenant-colonel"
+      - model_name: "15-r-lieutenant-colonel"
         litellm_params:
           model: openai/k3
           api_base: https://api.kimi.com/coding/v1
@@ -510,12 +510,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lieutenant-colonel-kimi-k3
+          id: 15-r-lieutenant-colonel-kimi-k3
           max_input_tokens: 1048576
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "lieutenant-colonel"
+      - model_name: "15-r-lieutenant-colonel"
         litellm_params:
           model: openai/k3-256k
           api_base: https://api.kimi.com/coding/v1
@@ -525,14 +525,14 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lieutenant-colonel-kimi-k3-256k
+          id: 15-r-lieutenant-colonel-kimi-k3-256k
           max_input_tokens: 262144
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Lieutenant Colonel (vision)
-      - model_name: "lieutenant-colonel-v"
+      # 15-r-lieutenant-colonel-v
+      - model_name: "15-r-lieutenant-colonel-v"
         litellm_params:
           model: openai/k3
           api_base: https://api.kimi.com/coding/v1
@@ -542,12 +542,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lc-v-k3
+          id: 15-r-lieutenant-colonel-v-k3
           max_input_tokens: 1048576
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "lieutenant-colonel-v"
+      - model_name: "15-r-lieutenant-colonel-v"
         litellm_params:
           model: openai/k3-256k
           api_base: https://api.kimi.com/coding/v1
@@ -557,14 +557,14 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lc-v-k3-256k
+          id: 15-r-lieutenant-colonel-v-k3-256k
           max_input_tokens: 262144
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Brigadier General (OF-6) — k3.1-pro @ Kimi
-      - model_name: "brigadier-general"
+      # 16-r-brigadier-general (OF-6) — k3.1-pro @ Kimi
+      - model_name: "16-r-brigadier-general"
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
@@ -575,14 +575,14 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: brigadier-general-kimi
+          id: 16-r-brigadier-general-kimi
           max_input_tokens: 1048576
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Brigadier General (vision)
-      - model_name: "brigadier-general-v"
+      # 16-r-brigadier-general-v
+      - model_name: "16-r-brigadier-general-v"
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
@@ -593,7 +593,7 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: brigadier-general-v-kimi
+          id: 16-r-brigadier-general-v-kimi
           max_input_tokens: 1048576
           supports_vision: true
           input_cost_per_token: 0
@@ -830,9 +830,9 @@ let
       enable_pre_call_checks: true
 
       fallbacks:
-        - lieutenant: [second-lieutenant]
-        - second-lieutenant: [warrant-officer]
-        - lieutenant-v: [warrant-officer-v]
+        - 11-l-lieutenant: [10-l-second-lieutenant]
+        - 10-l-second-lieutenant: [08-l-warrant-officer]
+        - 11-l-lieutenant-v: [08-l-warrant-officer-v]
 
       max_fallbacks: 2
 

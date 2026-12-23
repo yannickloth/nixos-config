@@ -111,16 +111,16 @@ in
     expr =
       let
         value = {
-          model = "proxy/lieutenant";
+          model = "proxy/11-l-lieutenant";
           providers = {
             proxy = {
               npm = "ai";
               options = {
                 baseURL = "http://127.0.0.1:4000/v1";
                 ranks = [
-                  "lieutenant"
+                  "11-l-lieutenant"
                   {
-                    name = "sergeant";
+                    name = "04-l-sergeant";
                     cost = 0.25;
                   }
                 ];

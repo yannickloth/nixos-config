@@ -18,12 +18,12 @@ frontmatter, or skill docs.
 
 | Rank | Backend class | Concurrency | Use |
 |---|---|---|---|
-| `proxy/sergeant` | local (Strata, server-nike) | **single-slot — sequential only** | mechanical, build-verified, faithful execution |
-| `proxy/warrant-officer` | local Strata | single-slot — sequential only | workhorse volume, generation, fix loops |
-| `proxy/second-lieutenant` | local Strata | single-slot — sequential only | clean-output language judgment |
-| `proxy/lieutenant` | local (Strata) | **single-slot — sequential only** | deep reasoning, judgment, main session |
+| `proxy/04-l-sergeant` | local (Strata, server-nike) | **single-slot — sequential only** | mechanical, build-verified, faithful execution |
+| `proxy/08-l-warrant-officer` | local Strata | single-slot — sequential only | workhorse volume, generation, fix loops |
+| `proxy/10-l-second-lieutenant` | local Strata | single-slot — sequential only | clean-output language judgment |
+| `proxy/11-l-lieutenant` | local (Strata) | **single-slot — sequential only** | deep reasoning, judgment, main session |
 | `proxy/*-v` | siblings of the ranks above, same deployment list | as parent rank | **the only vision slots** |
-| higher ranks (`captain` and up: `captain*`, `captain-commandant`, `major*`, `lieutenant-colonel*`, `brigadier-general*`, plus every explicit model id) | paid | — | explicit per-task escalation only, never an agent default |
+| higher ranks (`12-r-captain` and up: `12-r-captain*`, `13-r-captain-commandant`, `14-r-major*`, `15-r-lieutenant-colonel*`, `16-r-brigadier-general*`, plus every explicit model id) | paid | — | explicit per-task escalation only, never an agent default |
 
 **Hard contracts (do not violate):**
 
@@ -34,7 +34,7 @@ frontmatter, or skill docs.
 2. Local ranks (single-slot backends) take sequential traffic only. A
    parallel fan-out on a local rank queues, and queued requests can
    time out. Parallel work goes to cloud ranks.
-3. No agent defaults to a rank above `lieutenant`.
+3. No agent defaults to a rank above `11-l-lieutenant`.
 4. Provider-specific options (`thinking`, `reasoning_effort`, provider
    quirks) do not appear in client config — the proxy owns model
    behaviour parameters.
@@ -82,11 +82,11 @@ For every agent, decide the rank from two independent axes.
 
 | Work class | Rank |
 |---|---|
-| Mechanical: checkers, scanners, runners, formatters, boilerplate, index building, faithful transformation, cheap bulk workers | `sergeant` |
-| Volume: agentic pipelines, code generation and fix loops, long-form generation, structural operations (splits, inserts, linkers), research scanning | `warrant-officer` |
-| Language quality: style, tone, translation, terminology, prose-pattern audits | `second-lieutenant` |
-| Deep judgment: formal/proof verification, math, adversarial reasoning, domain-critical audits, medical/scientific analysis, model builders, high-stakes decisions | `lieutenant` |
-| Reads rendered figures / images / PDFs | the `-v` sibling (validators & checkers → `warrant-officer-v`; deep visual judgment → `lieutenant-v`) |
+| Mechanical: checkers, scanners, runners, formatters, boilerplate, index building, faithful transformation, cheap bulk workers | `04-l-sergeant` |
+| Volume: agentic pipelines, code generation and fix loops, long-form generation, structural operations (splits, inserts, linkers), research scanning | `08-l-warrant-officer` |
+| Language quality: style, tone, translation, terminology, prose-pattern audits | `10-l-second-lieutenant` |
+| Deep judgment: formal/proof verification, math, adversarial reasoning, domain-critical audits, medical/scientific analysis, model builders, high-stakes decisions | `11-l-lieutenant` |
+| Reads rendered figures / images / PDFs | the `-v` sibling (validators & checkers → `08-l-warrant-officer-v`; deep visual judgment → `11-l-lieutenant-v`) |
 
 Rule: the cheapest sufficient rank. When torn between two, take the lower
 one and note it.
@@ -97,8 +97,8 @@ Read the skills/workflows that delegate to the agent. Look for explicit
 launch patterns: "parallel", "× N", "one per chapter/file", fan-out
 phases.
 
-- **Parallel fan-out (N > 1 at once) → `warrant-officer`, unconditionally.**
-  This axis overrides Axis 1: a `sergeant`-class checker that runs in a
+- **Parallel fan-out (N > 1 at once) → `08-l-warrant-officer`, unconditionally.**
+  This axis overrides Axis 1: a `04-l-sergeant`-class checker that runs in a
   parallel panel is a cloud-rank agent, because a local panel queues and
   times out.
 - **Sequential single-instance → Axis 1 decides.**
@@ -110,7 +110,7 @@ phases.
 
 Known pattern heuristics for this project family: review panels that
 state "sequential" (e.g. 20-category biomedical review, 6-persona
-adversarial review) are safe on `lieutenant`; review phases explicitly
+adversarial review) are safe on `11-l-lieutenant`; review phases explicitly
 marked "parallel" and per-item scan workers are not. Verify per skill —
 do not assume.
 
@@ -120,8 +120,8 @@ do not assume.
    - each agent: `"model": "proxy/<rank>"`;
    - **delete provider-specific `options`** (`thinking`, `reasoning_effort`,
      provider quirks) from rank agents;
-   - top level: `model` = `proxy/lieutenant` (main session),
-     `small_model` = `proxy/sergeant` (sequential utilities).
+   - top level: `model` = `proxy/11-l-lieutenant` (main session),
+     `small_model` = `proxy/04-l-sergeant` (sequential utilities).
 2. **Agent frontmatter** (`.opencode/agents/*.md` or equivalent): mirror
    the config value exactly — frontmatter **overrides** config, so drift
    is a live bug. Files present in both must match byte-for-byte on the
@@ -147,7 +147,7 @@ do not assume.
 
 - Tier descriptions in `AGENTS.md` / `CLAUDE.md` / config
   `instructions`: state the ladder, the two hard contracts (local =
-  sequential; `-v` = vision), and the escalation rule (above-lieutenant
+  sequential; `-v` = vision), and the escalation rule (above-`11-l-lieutenant`
   = explicit per task).
 - Every per-agent `**Model:**` mention in skill/pipeline docs → rank.
   Replace stale tier vocabulary (e.g. `haiku`/`sonnet`/`opus` cost
@@ -163,8 +163,8 @@ do not assume.
    re-run on config + frontmatter + skills + context only).
 3. Frontmatter ↔ config consistency: script-compare every `model:` line
    against the config map; zero mismatches.
-4. No agent on a paid rank (no `captain`/`captain*`/`captain-commandant`/
-   `major`/`major*`/`lieutenant-colonel*`/`brigadier-general*` or explicit
+4. No agent on a paid rank (no `12-r-captain`/`12-r-captain*`/`13-r-captain-commandant`/
+   `14-r-major`/`14-r-major*`/`15-r-lieutenant-colonel*`/`16-r-brigadier-general*` or explicit
    paid model id in any default mapping).
 5. **Parallel-set audit:** every agent a skill launches in N > 1 sits on
    a cloud rank. Cross-check the list against the skills' launch

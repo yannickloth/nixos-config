@@ -133,7 +133,7 @@ let
 
     # env var -> base URL under which the key is stored in the secret
     # (the secret maps base URLs to keys; see secrets-README.md).
-    # LITELLM_UNSLOTH_API_KEY backs sergeant's order-2 tier (Studio Nemotron),
+    # LITELLM_UNSLOTH_API_KEY backs 04-l-sergeant's order-2 tier (Studio Nemotron),
     # used only when the resident Strata engine cannot answer.
     mapping = {
         # Local services try hostname first, loopback as fallback.
@@ -207,18 +207,19 @@ let
     # =============================================================================
     # LiteLLM proxy — rank gateway (server-nike:4000)
     #
-    # - One model_name = one rank, or one explicit model id of a ranked model.
-    #   Same-named deployments are ordered by litellm_params.order (lower =
-    #   tried first): subscription -> pay-per-token -> local. The
-    #   router retries within a tier, then fails over to the next tier, then to
-    #   cross-rank fallbacks (free ranks only).
+    # - One model_name = one rank in one locality class, or one explicit model
+    #   id of a ranked model. Names are <rank-number>-<l|r>-<rank>[-v]. Same-named
+    #   deployments are ordered by litellm_params.order (lower = tried first)
+    #   inside one class: subscription -> pay-per-token for -r- names, primary
+    #   local engine -> fallback engine for -l- names. No fallback crosses the
+    #   local/remote boundary; cross-rank fallbacks stay in the free local stack.
     # - A 429 puts a deployment on a 5s cooldown immediately and promotes the
     #   next order tier mid-retry, so a quota-exhausted subscription costs at
     #   most one probe per cycle.
     # - Local and subscription deployments are explicitly zero-cost:
     #   spend tracking still logs tokens/latency/model_group, and budget checks
     #   treat quota as free (it is: hardware + subscriptions). The DeepSeek rows
-    #   behind captain / captain-commandant / major are priced by the cost map;
+    #   behind 12-r-captain / 13-r-captain-commandant / 14-r-major are priced by the cost map;
     #   CheaperInference rows are pinned to zero with a TODO.
     # - Keys: os.environ/LITELLM_* (exported by EnvironmentFile from the shared
     #   agenix secret; see services/litellm-proxy.nix).
@@ -234,13 +235,14 @@ let
       # Strata, Nemotron on Studio) holds a rank slot;
       # docs/ai-ranks.md carries the mapping and its evidence. Two rules govern
       # the ladder:
-      #   - Intra-rank deployment order (litellm_params.order, lowest first):
-      #     subscription quota -> pay-per-token API -> local.
-      #     A quota-exhausted subscription falls to the next tier, never the
-      #     other way round.
+      #   - Intra-rank deployment order (litellm_params.order, lowest first)
+      #     stays inside the name's locality class: subscription quota ->
+      #     pay-per-token API for -r- names; primary local engine -> fallback
+      #     engine for -l- names. No rank name and no fallback edge crosses the
+      #     local/remote boundary.
       #   - Anything paid is an explicit selection: no cross-rank fallback in or
       #     out of a paid rank (auto-escalation of cost is worse than a visible
-      #     error). The auto cascade stays inside the free stack.
+      #     error). The auto cascade stays inside the free local stack.
       #
       # Plain ranks are text-only by contract even when their model is
       # multimodal; the vision slot is the -v sibling, and every deployment
@@ -281,7 +283,7 @@ let
       # unload) plus margin.
       # ---------------------------------------------------------------------------
 
-      # Sergeant (OR-4) — fast executor. Local first: the Strata instance pair
+      # 04-l-sergeant (OR-4) — fast executor. Local first: the Strata instance pair
       # at order 1 (shuffle server-nike + laptop-p16), Unsloth Studio fallback
       # only when Strata is absent (order 2, costs a model load).
       #
@@ -294,9 +296,9 @@ let
       # `low` is chosen over `medium` for quality, not speed: low is 1.01 points
       # higher at 162 more tokens (2,645 vs 2,483).
       #
-      # Do not set this on lieutenant: the same 4.9 points land on the default
+      # Do not set this on 11-l-lieutenant: the same 4.9 points land on the default
       # rank, and the measured 3x is not worth the answer quality there.
-      - model_name: "sergeant"
+      - model_name: "04-l-sergeant"
         litellm_params:
           model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
@@ -312,14 +314,14 @@ let
           num_retries: 1          # local: one retry, then move on
           max_parallel_requests: 1
         model_info:
-          id: sergeant-swift1.5-nike
+          id: 04-l-sergeant-swift1.5-nike
           max_input_tokens: 262144
           input_cost_per_token: 0
           output_cost_per_token: 0
       # laptop-p16 is offline (in repair), so its peer rows are commented out
       # until the host is back — it will not answer any request meanwhile.
       # Restore this block when laptop-p16 returns:
-      # - model_name: "sergeant"
+      # - model_name: "04-l-sergeant"
       #   litellm_params:
       #     model: openai/swift-1.5-iq3_xxs
       #     api_base: http://laptop-p16:8080/v1  # laptop-p16
@@ -336,11 +338,11 @@ let
       #     num_retries: 1          # local: one retry, then move on
       #     max_parallel_requests: 1
       #   model_info:
-      #     id: sergeant-swift1.5-p16
+      #     id: 04-l-sergeant-swift1.5-p16
       #     max_input_tokens: 262144
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
-      - model_name: "sergeant"
+      - model_name: "04-l-sergeant"
         litellm_params:
           model: openai/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF
           api_base: http://127.0.0.1:8888/v1
@@ -351,19 +353,19 @@ let
           stream_timeout: 30      # fast model: abort early, retry/fail fast
           num_retries: 1
         model_info:
-          id: sergeant-studio
+          id: 04-l-sergeant-studio
           max_input_tokens: 128256
           supports_vision: false  # text rank
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Warrant Officer (OR-8) — local Strata (swift-1.5). No cloud
+      # 08-l-warrant-officer (OR-8) — local Strata (swift-1.5). No cloud
       # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
       # reasoning_effort: low on the two Strata rows: shorter think. `low` is
       # chosen over `medium` for quality (1.01 points higher at 162 more tokens).
       # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
       # thinking budget".
-      - model_name: "warrant-officer"
+      - model_name: "08-l-warrant-officer"
         litellm_params:
           model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
@@ -378,15 +380,15 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: warrant-officer-strata-nike
+          id: 08-l-warrant-officer-strata-nike
           max_input_tokens: 262144
           supports_vision: false  # text rank: contract, not capability — the
                                   # model does see images (live GET /v1/models:
                                   # input_modalities text+image); images are
-                                  # addressed to warrant-officer-v
+                                  # addressed to 08-l-warrant-officer-v
           input_cost_per_token: 0
           output_cost_per_token: 0
-      # - model_name: "warrant-officer"
+      # - model_name: "08-l-warrant-officer"
       #   litellm_params:
       #     model: openai/swift-1.5-iq3_xxs
       #     api_base: http://laptop-p16:8080/v1  # laptop-p16
@@ -402,15 +404,15 @@ let
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
-      #     id: warrant-officer-strata-p16
+      #     id: 08-l-warrant-officer-strata-p16
       #     max_input_tokens: 262144
-      #     supports_vision: false  # text rank; images route via warrant-officer-v
+      #     supports_vision: false  # text rank; images route via 08-l-warrant-officer-v
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # Warrant Officer (vision) — the local Strata Swift 1.5 deployment. The
+      # 08-l-warrant-officer-v — the local Strata Swift 1.5 deployment. The
       # -v suffix exposes the vision slot, keeping the text rank text-only.
-      - model_name: "warrant-officer-v"
+      - model_name: "08-l-warrant-officer-v"
         litellm_params:
           model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
@@ -425,14 +427,14 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: warrant-officer-v-strata-nike
+          id: 08-l-warrant-officer-v-strata-nike
           max_input_tokens: 262144
           supports_vision: true    # verified: live GET /v1/models reports
                                    # input_modalities text+image, and the same
-                                   # weights served the lieutenant-v pixel tests
+                                   # weights served the 11-l-lieutenant-v pixel tests
           input_cost_per_token: 0
           output_cost_per_token: 0
-      # - model_name: "warrant-officer-v"
+      # - model_name: "08-l-warrant-officer-v"
       #   litellm_params:
       #     model: openai/swift-1.5-iq3_xxs
       #     api_base: http://laptop-p16:8080/v1  # laptop-p16
@@ -448,17 +450,17 @@ let
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
-      #     id: warrant-officer-v-strata-p16
+      #     id: 08-l-warrant-officer-v-strata-p16
       #     max_input_tokens: 262144
       #     supports_vision: true    # same model as the loopback row
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # Second Lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
+      # 10-l-second-lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
       # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
-      # reasoning_effort: low on the Strata rows, same trade as warrant-officer
+      # reasoning_effort: low on the Strata rows, same trade as 08-l-warrant-officer
       # (docs/ai-ranks.md, "Reasoning effort and thinking budget").
-      - model_name: "second-lieutenant"
+      - model_name: "10-l-second-lieutenant"
         litellm_params:
           model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
@@ -473,13 +475,13 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: second-lieutenant-strata-nike
+          id: 10-l-second-lieutenant-strata-nike
           max_input_tokens: 262144
           supports_vision: false  # text rank; the local model does see images,
                                   # but images are addressed to -v ranks only
           input_cost_per_token: 0
           output_cost_per_token: 0
-      # - model_name: "second-lieutenant"
+      # - model_name: "10-l-second-lieutenant"
       #   litellm_params:
       #     model: openai/swift-1.5-iq3_xxs
       #     api_base: http://laptop-p16:8080/v1  # laptop-p16
@@ -495,26 +497,26 @@ let
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
-      #     id: second-lieutenant-strata-p16
+      #     id: 10-l-second-lieutenant-strata-p16
       #     max_input_tokens: 262144
       #     supports_vision: false
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # Lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
+      # 11-l-lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
       # The Strata instance pair at order 1 (see the standing-stack note):
       # least-busy picks the instance with fewer in-flight requests, so the
       # free engine takes the call instead of a weighted coin either way.
       # max_parallel_requests: 1 on each instance — each engine is single-slot:
       # a 429 from one promotes the other mid-retry (same order tier), not the
-      # next rank. When both Strata instances fail, lieutenant falls through to
-      # second-lieutenant (the documented "delegates to lower ranks when busy"
+      # next rank. When both Strata instances fail, 11-l-lieutenant falls through to
+      # 10-l-second-lieutenant (the documented "delegates to lower ranks when busy"
       # behavior).
       # 256K window: both Strata instances serve --max-context 262144 (live
       # n_ctx), so the rank no longer drops a long prompt early. A prompt
       # above 262144 tokens has no free local deployment left in this
       # ladder.
-      - model_name: "lieutenant"
+      - model_name: "11-l-lieutenant"
         litellm_params:
           model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
@@ -526,12 +528,12 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: lieutenant-strata-nike
+          id: 11-l-lieutenant-strata-nike
           max_input_tokens: 262144
-          supports_vision: false  # text rank; images route via lieutenant-v
+          supports_vision: false  # text rank; images route via 11-l-lieutenant-v
           input_cost_per_token: 0
           output_cost_per_token: 0
-      # - model_name: "lieutenant"
+      # - model_name: "11-l-lieutenant"
       #   litellm_params:
       #     model: openai/swift-1.5-iq3_xxs
       #     api_base: http://laptop-p16:8080/v1  # laptop-p16
@@ -544,22 +546,22 @@ let
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
-      #     id: lieutenant-strata-p16
+      #     id: 11-l-lieutenant-strata-p16
       #     max_input_tokens: 262144
-      #     supports_vision: false  # text rank; images route via lieutenant-v
+      #     supports_vision: false  # text rank; images route via 11-l-lieutenant-v
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # Lieutenant (vision) — SAME model as lieutenant (Swift 1.5 on Strata is
+      # 11-l-lieutenant-v — SAME model as 11-l-lieutenant (Swift 1.5 on Strata is
       # natively multimodal, verified by pixel-color tests); the -v suffix
       # exposes the vision slot.
       # max_parallel_requests is tracked per deployment (model_id), so the
-      # swift-1.5 pool gets one slot per instance (2 total); lieutenant-v uses
+      # swift-1.5 pool gets one slot per instance (2 total); 11-l-lieutenant-v uses
       # the same pool. LiteLLM never cascades vision traffic into the text
       # fallback chain because a text session is in flight (or vice versa).
       # Genuine engine contention on any Strata instance is answered by Strata
       # itself (fast 429 -> the router falls through to the next vision rank).
-      - model_name: "lieutenant-v"
+      - model_name: "11-l-lieutenant-v"
         litellm_params:
           model: openai/${localStrataModel}
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
@@ -571,12 +573,12 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: lieutenant-v-strata-nike
+          id: 11-l-lieutenant-v-strata-nike
           max_input_tokens: 262144
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
-      # - model_name: "lieutenant-v"
+      # - model_name: "11-l-lieutenant-v"
       #   litellm_params:
       #     model: openai/swift-1.5-iq3_xxs
       #     api_base: http://laptop-p16:8080/v1  # laptop-p16
@@ -589,7 +591,7 @@ let
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
-      #     id: lieutenant-v-strata-p16
+      #     id: 11-l-lieutenant-v-strata-p16
       #     max_input_tokens: 262144
       #     supports_vision: true
       #     input_cost_per_token: 0
@@ -599,11 +601,11 @@ let
       # Paid ranks (explicit selection only, never an auto-fallback target)
       # ---------------------------------------------------------------------------
 
-      # Captain (OF-2) — DeepSeek V4.1 Flash: the cheapest paid coder, above the
+      # 12-r-captain (OF-2) — DeepSeek V4.1 Flash: the cheapest paid coder, above the
       # free stack on capability (1M ctx, 384K out, images). Pay-per-token:
       # priced by LiteLLM's cost map from the deepseek/ row (see the off-peak
       # note in the DeepSeek explicit block).
-      - model_name: "captain"
+      - model_name: "12-r-captain"
         litellm_params:
           order: 1
           model: deepseek/deepseek-flash
@@ -612,13 +614,13 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-deepseek
+          id: 12-r-captain-deepseek
           max_input_tokens: 1048576
-          supports_vision: false  # text rank; images route via captain-v
+          supports_vision: false  # text rank; images route via 12-r-captain-v
 
-      # Captain (vision) — same model as captain: GET /v1/models reports
+      # 12-r-captain-v — same model as 12-r-captain: GET /v1/models reports
       # input_modalities [text, image] for deepseek-flash.
-      - model_name: "captain-v"
+      - model_name: "12-r-captain-v"
         litellm_params:
           order: 1
           model: deepseek/deepseek-flash
@@ -627,17 +629,17 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-v-deepseek
+          id: 12-r-captain-v-deepseek
           max_input_tokens: 1048576
           supports_vision: true
 
-      # Captain Commandant (OF-3) — the mid paid coders, subscription first:
+      # 13-r-captain-commandant (OF-3) — the mid paid coders, subscription first:
       #   order 1  glm-5-turbo     Z.ai Coding Plan (plan quota, 200K ctx)
       #   order 2  deepseek-v4-pro DeepSeek API (pay-per-token, 1.6T params,
       #                            hardest reasoning, best agentic knowledge)
       # No -v sibling: neither model takes images (Z.ai's vision line is the
       # glm-5.3-flash series; DeepSeek lists Vision "Not supported" for v4-pro).
-      - model_name: "captain-commandant"
+      - model_name: "13-r-captain-commandant"
         litellm_params:
           model: openai/glm-5-turbo
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -647,12 +649,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-commandant-zai
+          id: 13-r-captain-commandant-zai
           max_input_tokens: 200000
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "captain-commandant"
+      - model_name: "13-r-captain-commandant"
         litellm_params:
           model: deepseek/deepseek-v4-pro
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
@@ -661,11 +663,11 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: captain-commandant-deepseek
+          id: 13-r-captain-commandant-deepseek
           max_input_tokens: 1048576
           supports_vision: false  # model is text-only: no vision slot for this rank
 
-      # Major (OF-4) — strong, not frontier. Subscription first, cash last:
+      # 14-r-major (OF-4) — strong, not frontier. Subscription first, cash last:
       #   order 1  kimi-for-coding  Kimi (K2.8 Preview: performance close to K3,
       #                             1M ctx, the previous-generation flagship)
       #   order 2  glm-5.3-flash    Z.ai Coding Plan (native multimodal MoE, 1M
@@ -673,10 +675,10 @@ let
       #   order 3  deepseek-v4-pro  DeepSeek API (pay-per-token twin of the
       #                             rank's cash option)
       # glm-5.3-flash is a clear tier below glm-5.3, which is why it sits at
-      # Major and not at Lieutenant Colonel. major stays text-only by contract
+      # 14-r-major and not at 15-r-lieutenant-colonel. 14-r-major stays text-only by contract
       # (plain rank): all of its deployments are image-capable — K2.8 per Kimi's
       # model table and the live /coding/v1/models metadata (supports_image_in:
-      # true), the Z.ai row by spec — but images are addressed to major-v.
+      # true), the Z.ai row by spec — but images are addressed to 14-r-major-v.
       #
       # Z.ai (official docs, 2026-11-21): GLM-5.3 / GLM-5.3-Flash always
       # reason — requests with thinking disabled are rejected, and
@@ -693,7 +695,7 @@ let
       # glm-5.3-flash in one hour, each ending the request as
       # MidStreamFallbackError. 180 matches the Strata pattern of worst
       # observed silence plus margin.
-      - model_name: "major"
+      - model_name: "14-r-major"
         litellm_params:
           model: openai/kimi-for-coding
           api_base: https://api.kimi.com/coding/v1
@@ -703,13 +705,13 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-kimi
+          id: 14-r-major-kimi
           max_input_tokens: 1048576
           supports_vision: false  # text rank by contract; the model IS
-                                  # image-capable (see major-v)
+                                  # image-capable (see 14-r-major-v)
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "major"
+      - model_name: "14-r-major"
         litellm_params:
           model: openai/glm-5.3-flash
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -720,13 +722,13 @@ let
           stream_timeout: 180    # max-effort thinking silences exceed 120 s
           num_retries: 2
         model_info:
-          id: major-zai
+          id: 14-r-major-zai
           max_input_tokens: 1000000
           supports_vision: false  # text rank: the model IS multimodal, images
-                                  # are addressed to major-v
+                                  # are addressed to 14-r-major-v
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "major"
+      - model_name: "14-r-major"
         litellm_params:
           model: deepseek/deepseek-v4-pro
           api_key: os.environ/LITELLM_DEEPSEEK_API_KEY
@@ -735,11 +737,11 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-deepseek
+          id: 14-r-major-deepseek
           max_input_tokens: 1048576
           supports_vision: false
 
-      # Major (vision) — the rank's image-capable deployments, stronger first:
+      # 14-r-major-v — the rank's image-capable deployments, stronger first:
       #   order 1  kimi-for-coding  K2.8 (Kimi; image+video per Kimi's model
       #                             table, supports_image_in: true in the live
       #                             GET /coding/v1/models, live pixel tests by
@@ -749,7 +751,7 @@ let
       # Format caveat (Kimi docs): image parts must be content-array image_url
       # entries with a base64 data URL; public image URLs are rejected
       # ("unsupported image url" 400).
-      - model_name: "major-v"
+      - model_name: "14-r-major-v"
         litellm_params:
           model: openai/kimi-for-coding
           api_base: https://api.kimi.com/coding/v1
@@ -759,12 +761,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: major-v-kimi
+          id: 14-r-major-v-kimi
           max_input_tokens: 1048576
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "major-v"
+      - model_name: "14-r-major-v"
         litellm_params:
           model: openai/glm-5.3-flash
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -775,13 +777,13 @@ let
           stream_timeout: 180    # max-effort thinking silences exceed 120 s
           num_retries: 2
         model_info:
-          id: major-v-zai
+          id: 14-r-major-v-zai
           max_input_tokens: 1000000
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Lieutenant Colonel (OF-5) — the frontier tier, all subscription:
+      # 15-r-lieutenant-colonel (OF-5) — the frontier tier, all subscription:
       #   order 1  glm-5.3   Z.ai Coding Plan (dense flagship, 1M ctx, text-only,
       #                       token-efficient per token vs Opus, SWE-bench 95.4)
       #   order 2  k3        Kimi (2.8T / 104B active, 1M ctx on Allegretto,
@@ -790,7 +792,7 @@ let
       #   order 3  k3-256k   Kimi (same model, 262K window, ~half the quota)
       # The pre-call context check drops k3-256k above 262K and the Z.ai row
       # above 1M, so a long prompt lands on the deployment that can hold it.
-      - model_name: "lieutenant-colonel"
+      - model_name: "15-r-lieutenant-colonel"
         litellm_params:
           model: openai/glm-5.3
           api_base: https://api.z.ai/api/coding/paas/v4
@@ -801,7 +803,7 @@ let
           stream_timeout: 180    # max-effort thinking silences exceed 120 s
           num_retries: 2
         model_info:
-          id: lieutenant-colonel-zai
+          id: 15-r-lieutenant-colonel-zai
           max_input_tokens: 1000000
           supports_vision: false  # GLM-5.3 is text-only by provider spec
           input_cost_per_token: 0
@@ -809,7 +811,7 @@ let
           # Subscription: quota, not tokens. Off-peak quota window (for
           # planning, not tracking): weekends + Mon-Fri 06:00-10:00 UTC
           # (14:00-18:00 SGT) at 50% credits.
-      - model_name: "lieutenant-colonel"
+      - model_name: "15-r-lieutenant-colonel"
         litellm_params:
           model: openai/k3
           api_base: https://api.kimi.com/coding/v1
@@ -819,12 +821,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lieutenant-colonel-kimi-k3
+          id: 15-r-lieutenant-colonel-kimi-k3
           max_input_tokens: 1048576
           supports_vision: false  # text rank; images route via -v
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "lieutenant-colonel"
+      - model_name: "15-r-lieutenant-colonel"
         litellm_params:
           model: openai/k3-256k
           api_base: https://api.kimi.com/coding/v1
@@ -834,13 +836,13 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lieutenant-colonel-kimi-k3-256k
+          id: 15-r-lieutenant-colonel-kimi-k3-256k
           max_input_tokens: 262144
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Lieutenant Colonel (vision) — the rank's image-capable deployments,
+      # 15-r-lieutenant-colonel-v — the rank's image-capable deployments,
       # quota-ordered: k3 (1M, image+video per Kimi's model table) then
       # k3-256k (262K, image only, ~half the quota). glm-5.3 is absent:
       # text-only model.
@@ -852,7 +854,7 @@ let
       # parts with a base64 data URL — public image URLs are rejected.
       # TODO(vision-verify): re-run the pixel test THROUGH the proxy to confirm
       # the LiteLLM passthrough preserves the image part.
-      - model_name: "lieutenant-colonel-v"
+      - model_name: "15-r-lieutenant-colonel-v"
         litellm_params:
           model: openai/k3
           api_base: https://api.kimi.com/coding/v1
@@ -862,12 +864,12 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lc-v-k3
+          id: 15-r-lieutenant-colonel-v-k3
           max_input_tokens: 1048576
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "lieutenant-colonel-v"
+      - model_name: "15-r-lieutenant-colonel-v"
         litellm_params:
           model: openai/k3-256k
           api_base: https://api.kimi.com/coding/v1
@@ -877,18 +879,18 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: lc-v-k3-256k
+          id: 15-r-lieutenant-colonel-v-k3-256k
           max_input_tokens: 262144
           supports_vision: true
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Brigadier General (OF-6) — k3.1-pro @ Kimi: 3T-class flagship, the
+      # 16-r-brigadier-general (OF-6) — k3.1-pro @ Kimi: 3T-class flagship, the
       # strongest model in the stack. Thinking-only: the provider rejects
       # requests with thinking disabled, so reasoning_effort is pinned
       # proxy-side (the rank contract keeps provider parameters out of client
       # config). 1M context on Allegretto (legacy plan: 1M for Allegretto+).
-      - model_name: "brigadier-general"
+      - model_name: "16-r-brigadier-general"
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
@@ -899,18 +901,18 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: brigadier-general-kimi
+          id: 16-r-brigadier-general-kimi
           max_input_tokens: 1048576
           supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # Brigadier General (vision) — same model; Kimi's model table declares
+      # 16-r-brigadier-general-v — same model; Kimi's model table declares
       # image+video input for the K3.1 Pro series, and the 2026-11-17 live test
       # of the K3.1 Pro line against this endpoint answered a solid-red PNG
       # correctly. Same format caveat and same TODO(vision-verify) (through
-      # the proxy) as lieutenant-colonel-v.
-      - model_name: "brigadier-general-v"
+      # the proxy) as 15-r-lieutenant-colonel-v.
+      - model_name: "16-r-brigadier-general-v"
         litellm_params:
           model: openai/k3.1-pro
           api_base: https://api.kimi.com/coding/v1
@@ -921,7 +923,7 @@ let
           stream_timeout: 120
           num_retries: 2
         model_info:
-          id: brigadier-general-v-kimi
+          id: 16-r-brigadier-general-v-kimi
           max_input_tokens: 1048576
           supports_vision: true
           input_cost_per_token: 0
@@ -1063,7 +1065,7 @@ let
       # 01:00-04:00 + 06:00-10:00 UTC, i.e. the complement windows 04:00-06:00
       # and 10:00-01:00 — uncomment and fill the rates (standard x 0.5) from the
       # DeepSeek price sheet to track that discount. The same rows back the
-      # captain / captain-commandant / major ranks, so enable it once:
+      # 12-r-captain / 13-r-captain-commandant / 14-r-major ranks, so enable it once:
       #   model_info:
       #     off_peak_pricing:
       #       hours_utc: ["04:00-06:00", "10:00-01:00"]
@@ -1165,7 +1167,7 @@ let
           output_cost_per_token: 0
 
       # GLM-5.3 on the pay-per-token catalog: the cash twin of the Coding Plan's
-      # glm-5.3 (which is the lieutenant-colonel rank, and the explicit `glm-5.3`
+      # glm-5.3 (which is the 15-r-lieutenant-colonel rank, and the explicit `glm-5.3`
       # name above). Named -payg so the plan id and the cash id stay
       # distinguishable at the call site.
       - model_name: "glm-5.3-payg"
@@ -1195,7 +1197,7 @@ let
       # (simple-shuffle, the former setting) cannot see queue depth: it sent a
       # request to the busy engine while the other sat free, because it
       # weighted *throughput per engine* (65 / 35) rather than *availability*.
-      # Measured 2026-12-11 on the `delegate-lieutenant` rows: request-duration
+      # Measured 2026-12-11 on the `delegate-11-l-lieutenant` rows: request-duration
       # p50 132 s, p95 273 s; four parallel 16-token probes finished one in
       # 139.6 s and three exceeded 300 s; both slots busy at the same moment.
       # Two saturated single-slot engines under a lottery is what piled work on
@@ -1218,7 +1220,7 @@ let
       # in repair) override this with a 300 s cooldown: a powered-off peer
       # fails at TCP connect after a long hang, and a 5 s park re-probes it on
       # every request (2026-12-21: laptop-p16 offline for repair made every
-      # lieutenant request hang).
+      # 11-l-lieutenant request hang).
       allowed_fails: 1
       cooldown_time: 5
 
@@ -1233,31 +1235,31 @@ let
       # pinning layer that would route every session to whichever instance
       # served first.
 
-      # Cross-rank fallbacks — local only. Sergeant is deliberately
+      # Cross-rank fallbacks — local only. 04-l-sergeant is deliberately
       # NOT in this chain: its swift-1.5 pool is the same Strata deployment
-      # that warrant-officer and second-lieutenant use as their fallback, so a
+      # that 08-l-warrant-officer and 10-l-second-lieutenant use as their fallback, so a
       # rank entry would add no new capacity (only its Studio Nemotron tier would
-      # be new, and that costs a model load). Sergeant is
+      # be new, and that costs a model load). 04-l-sergeant is
       # explicit-selection-only. Paid ranks are explicit for the same reason
-      # (silent cost escalation): captain, captain-v, captain-commandant, major,
-      # major-v, lieutenant-colonel, lieutenant-colonel-v, brigadier-general,
-      # brigadier-general-v, and every explicit model id — no fallback in or out
+      # (silent cost escalation): 12-r-captain, 12-r-captain-v, 13-r-captain-commandant, 14-r-major,
+      # 14-r-major-v, 15-r-lieutenant-colonel, 15-r-lieutenant-colonel-v, 16-r-brigadier-general,
+      # 16-r-brigadier-general-v, and every explicit model id — no fallback in or out
       # of any of them.
       fallbacks:
-        - lieutenant: [second-lieutenant]
-        - second-lieutenant: [warrant-officer]
+        - 11-l-lieutenant: [10-l-second-lieutenant]
+        - 10-l-second-lieutenant: [08-l-warrant-officer]
         # Vision cascade: -v ranks are the only image slots, so a vision
         # request falls only to another -v rank. Only the free ranks cascade;
-        # the paid -v ranks (captain-v, major-v, lieutenant-colonel-v,
-        # brigadier-general-v) are explicit. LiteLLM does NOT filter
+        # the paid -v ranks (12-r-captain-v, 14-r-major-v, 15-r-lieutenant-colonel-v,
+        # 16-r-brigadier-general-v) are explicit. LiteLLM does NOT filter
         # deployments by vision capability pre-call (no such check exists in
         # 1.86.0 — verified in the source), so vision safety rests on every
         # deployment behind a -v name actually seeing images, plus the
         # client-side modality gate (opencode/pi only send images to
         # attachment-capable names).
-        - lieutenant-v: [warrant-officer-v]
+        - 11-l-lieutenant-v: [08-l-warrant-officer-v]
 
-      # lieutenant -> second-lieutenant -> warrant-officer is two hops.
+      # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer is two hops.
       max_fallbacks: 2
 
     litellm_settings:

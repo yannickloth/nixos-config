@@ -434,7 +434,7 @@ let
   # laptop-p16 keeps swift-1.5-iq3_xxs: RAM is the scarce resource there
   # (hosts/laptop-p16/laptop-p16.nix). `strata launch` writes --max-context
   # 262144 and the live GET /v1/models reports n_ctx 262144 on both hosts.
-  # Output 65536 sits inside the shared window, same as the lieutenant rank card.
+  # Output 65536 sits inside the shared window, same as the 11-l-lieutenant rank card.
   strataModelCard = id: {
     name = "${id} @ Strata (local engine)";
     attachment = true; # both quants serve the proxy's vision slots (pixel
@@ -452,7 +452,7 @@ let
     "swift-1.5-iq3_xxs" = strataModelCard "swift-1.5-iq3_xxs";
   };
 
-  # Unsloth Studio on server-nike — the sergeant rank's order-2 tier, kept as
+  # Unsloth Studio on server-nike — the 04-l-sergeant rank's order-2 tier, kept as
   # a last-resort direct path (a Studio call costs a model load). Studio
   # serves the GGUF under the id the proxy fronts; the proxy records its
   # per-model context budget as 128256.
@@ -502,30 +502,32 @@ let
         apiKey = keyfile "litellm-proxy";
       };
       models = {
-        # --- rank ladder: every model of the ranked providers holds a rank slot
-        #     (subscription quota -> pay-per-token -> local) ------------------
-        "sergeant" = {
-          name = "Sergeant — fast executor";
+        # --- rank ladder: every model of the ranked providers holds a rank slot.
+        #     Name: <rank-number>-<l|r>-<rank>[-v]; l = local weights, r = remote
+        #     paid API. No fallback crosses the class; `-r-` orders subscription
+        #     -> pay-per-token, `-l-` primary engine -> fallback engine. -------
+        "04-l-sergeant" = {
+          name = "04-l-sergeant — fast executor";
           # order 1 = Strata on server-nike (n_ctx 262144, the served window);
           # order 2 = Studio Nemotron (128256) when the Strata engine cannot
           # answer. Output 65536 sits inside both windows (prompt and
-          # generation share one n_ctx), same as lieutenant.
+          # generation share one n_ctx), same as 11-l-lieutenant.
           limit = {
             context = 262144;
             output = 65536;
           };
         };
-        "warrant-officer" = {
-          name = "Warrant Officer — workhorse (local)";
-          # Text-only rank; the vision slot is warrant-officer-v.
+        "08-l-warrant-officer" = {
+          name = "08-l-warrant-officer — workhorse (local)";
+          # Text-only rank; the vision slot is 08-l-warrant-officer-v.
           # Local Strata serves 262144 on both hosts, so the group has one window.
           limit = {
             context = 262144;
             output = 32768;
           };
         };
-        "warrant-officer-v" = {
-          name = "Warrant Officer (vision) — multimodal workhorse";
+        "08-l-warrant-officer-v" = {
+          name = "08-l-warrant-officer-v — multimodal workhorse";
           attachment = true; # both deployments see images; the -v slot carries
           # the vision contract
           limit = {
@@ -533,18 +535,18 @@ let
             output = 32768;
           };
         };
-        "second-lieutenant" = {
-          name = "Second Lieutenant — local Strata reasoning";
+        "10-l-second-lieutenant" = {
+          name = "10-l-second-lieutenant — local Strata reasoning";
           # Local Strata serves 262144 on both hosts, so the group has one window.
           limit = {
             context = 262144;
             output = 32768;
           };
         };
-        "lieutenant" = {
-          name = "Lieutenant — deep reasoning (default)";
+        "11-l-lieutenant" = {
+          name = "11-l-lieutenant — deep reasoning (default)";
           reasoning = true;
-          # Text-only rank; the vision slot is lieutenant-v (same model).
+          # Text-only rank; the vision slot is 11-l-lieutenant-v (same model).
           # Context is the window the engine actually SERVES, not what the model
           # can do natively: `strata launch` writes --max-context 262144 into the
           # run config, and live `GET :8080/v1/models` reports n_ctx 262144 on
@@ -559,27 +561,27 @@ let
             output = 65536;
           };
         };
-        "lieutenant-v" = {
-          name = "Lieutenant (vision) — deep reasoning, multimodal";
+        "11-l-lieutenant-v" = {
+          name = "11-l-lieutenant-v — deep reasoning, multimodal";
           reasoning = true;
-          attachment = true; # same model as lieutenant; the -v slot carries vision
-          # Same deployment, same served window as `lieutenant` (see above).
+          attachment = true; # same model as 11-l-lieutenant; the -v slot carries vision
+          # Same deployment, same served window as `11-l-lieutenant` (see above).
           limit = {
             context = 262144;
             output = 65536;
           };
         };
-        "captain" = {
-          name = "Captain — cheap fast coding (paid)";
+        "12-r-captain" = {
+          name = "12-r-captain — cheap fast coding (paid)";
           reasoning = true;
-          # Text-only rank (deepseek-flash); the vision slot is captain-v.
+          # Text-only rank (deepseek-flash); the vision slot is 12-r-captain-v.
           limit = {
             context = 1048576;
             output = 393216;
           };
         };
-        "captain-v" = {
-          name = "Captain (vision) — cheap fast coding, multimodal (paid)";
+        "12-r-captain-v" = {
+          name = "12-r-captain-v — cheap fast coding, multimodal (paid)";
           reasoning = true;
           attachment = true; # deepseek-flash: input_modalities [text, image]
           limit = {
@@ -587,8 +589,8 @@ let
             output = 393216;
           };
         };
-        "captain-commandant" = {
-          name = "Captain Commandant — mid paid coding (paid)";
+        "13-r-captain-commandant" = {
+          name = "13-r-captain-commandant — mid paid coding (paid)";
           reasoning = true;
           # No -v sibling: glm-5-turbo and deepseek-v4-pro are both text-only.
           # Group max: the Z.ai row serves 200K, deepseek-v4-pro 1M, so the
@@ -598,19 +600,19 @@ let
             output = 393216;
           };
         };
-        "major" = {
-          name = "Major — strong coding, not frontier (paid)";
+        "14-r-major" = {
+          name = "14-r-major — strong coding, not frontier (paid)";
           reasoning = true;
           # Deployments: kimi-for-coding (K2.8) -> glm-5.3-flash -> deepseek-v4-pro.
           # Text-only by rank contract (plain rank): all three deployments are
-          # image-capable, but images are addressed to major-v.
+          # image-capable, but images are addressed to 14-r-major-v.
           limit = {
             context = 1048576;
             output = 131072;
           };
         };
-        "major-v" = {
-          name = "Major (vision) — strong coding, multimodal (paid)";
+        "14-r-major-v" = {
+          name = "14-r-major-v — strong coding, multimodal (paid)";
           reasoning = true;
           attachment = true; # kimi-for-coding (K2.8, image+video) then
           # glm-5.3-flash (Z.ai multimodal line, 3x quota)
@@ -619,8 +621,8 @@ let
             output = 131072;
           };
         };
-        "lieutenant-colonel" = {
-          name = "Lieutenant Colonel — frontier coding (paid)";
+        "15-r-lieutenant-colonel" = {
+          name = "15-r-lieutenant-colonel — frontier coding (paid)";
           reasoning = true;
           # Deployments: glm-5.3 @ Z.ai -> k3 -> k3-256k @ Kimi.
           # Group max: k3 serves 1,048,576; glm-5.3 1M; k3-256k 262K.
@@ -629,8 +631,8 @@ let
             output = 131072;
           };
         };
-        "lieutenant-colonel-v" = {
-          name = "Lieutenant Colonel (vision) — frontier multimodal (paid)";
+        "15-r-lieutenant-colonel-v" = {
+          name = "15-r-lieutenant-colonel-v — frontier multimodal (paid)";
           reasoning = true;
           attachment = true;
           limit = {
@@ -638,18 +640,18 @@ let
             output = 131072;
           };
         };
-        "brigadier-general" = {
-          name = "Brigadier General — flagship (paid)";
+        "16-r-brigadier-general" = {
+          name = "16-r-brigadier-general — flagship (paid)";
           reasoning = true;
-          # Text-only rank; the vision slot is brigadier-general-v. Thinking
+          # Text-only rank; the vision slot is 16-r-brigadier-general-v. Thinking
           # cannot be disabled on k3.1-pro — the proxy pins reasoning_effort.
           limit = {
             context = 1048576;
             output = 131072;
           };
         };
-        "brigadier-general-v" = {
-          name = "Brigadier General (vision) — flagship multimodal (paid)";
+        "16-r-brigadier-general-v" = {
+          name = "16-r-brigadier-general-v — flagship multimodal (paid)";
           reasoning = true;
           attachment = true; # Kimi model table: image+video; live test OK
           limit = {
@@ -761,7 +763,7 @@ let
       models = strataModelsNike;
     };
 
-    # Unsloth Studio on this host — the sergeant rank's order-2 tier; a
+    # Unsloth Studio on this host — the 04-l-sergeant rank's order-2 tier; a
     # last-resort direct path (a Studio call costs a model load). Only
     # reachable when the user runs Unsloth Studio locally.
     unsloth = {
@@ -848,7 +850,7 @@ let
     name:
     let
       defaults = {
-        proxy = "lieutenant";
+        proxy = "11-l-lieutenant";
         zai = "glm-5.3";
         kimi = "k3.1-pro";
         deepseek = "deepseek-flash";
@@ -939,7 +941,7 @@ let
       id = "agent-default-model";
       config = {
         provider = "proxy";
-        model = "lieutenant";
+        model = "11-l-lieutenant";
       };
     }
     {
@@ -1322,10 +1324,10 @@ in
         (import ../lib).jsonFile (
           baseConfig
           // {
-            # Default model: the LiteLLM rank gateway's lieutenant rank
+            # Default model: the LiteLLM rank gateway's 11-l-lieutenant rank
             # (Swift 1.5: IQ3_S on server-nike, IQ3_XXS on laptop-p16). Same on
             # every host.
-            model = "proxy/lieutenant";
+            model = "proxy/11-l-lieutenant";
           }
         );
     };
@@ -1536,12 +1538,12 @@ in
           fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
           os.fchmod(fd, 0o600)
           with os.fdopen(fd, "w") as out:
-              out.write("model:\n  default: lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\nproviders: {}\ncustom_providers: []\n")
+              out.write("model:\n  default: 11-l-lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\nproviders: {}\ncustom_providers: []\n")
           print(f"hermes: created base config {path}")
           PYEOF
           if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
             $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i '
-              .model = {"default": "lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
+              .model = {"default": "11-l-lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
             ' "$HOME/.hermes/config.yaml"
             $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i --argjson managed '${builtins.toJSON hermesNames}' '
               .custom_providers = ((.custom_providers // []) | map(select((.name // "") as $n | ($managed | index($n)) | not)))
@@ -1633,7 +1635,7 @@ in
             print(f"freehand: cannot parse {cfg_path}: {exc}; leaving it untouched")
             sys.exit(0)
         cfg["gateway"] = {"api_base": base_url, "api_key_env": "LITELLM_MASTER_KEY"}
-        cfg["model"] = "lieutenant"
+        cfg["model"] = "11-l-lieutenant"
         cfg["provider"] = "openai-responses"
         fd = os.open(cfg_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)
@@ -1669,7 +1671,7 @@ in
     # read from LITELLM_MASTER_KEY (exported by ~/.config/opencode/keys.env).
     home.activation.writeDialConfig = lib.mkIf isAdultAIUser (
       lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeKeys" ] ''
-        $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set model lieutenant
+        $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set model 11-l-lieutenant
         $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set 'providers.litellm' '{ base_url = "${config.opencode.proxyBaseURL}", api_key_env = "LITELLM_MASTER_KEY", protocol = "chat-completions"${
           optionalString (!(hn == "laptop-p16" || hn == "server-nike")) ", allow_insecure = true"
         } }'
@@ -1793,7 +1795,7 @@ in
     # pi rewrites ~/.pi/agent/settings.json from its TUI, so that file cannot be
     # a store symlink. Repair stale defaultModel values this repo shipped: the
     # old direct-provider ids are gone, and the new default is the LiteLLM
-    # rank gateway's lieutenant rank. Any other value — including one chosen
+    # rank gateway's 11-l-lieutenant rank. Any other value — including one chosen
     # later in the TUI — is left untouched.
     home.activation.piSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" <<'PYEOF'
@@ -1809,9 +1811,9 @@ in
           print(f"pi: cannot parse {path}: {exc}; leaving it untouched", file=sys.stderr)
           sys.exit(0)
       stale = {
-          "deepseek-v4-flash": "proxy/lieutenant",
-          "unsloth-studio/unsloth/Qwen3.6-35B-A3B-MTP-GGUF": "proxy/lieutenant",
-          "strata-local/swift-1.5-iq3_xxs": "proxy/lieutenant",
+          "deepseek-v4-flash": "proxy/11-l-lieutenant",
+          "unsloth-studio/unsloth/Qwen3.6-35B-A3B-MTP-GGUF": "proxy/11-l-lieutenant",
+          "strata-local/swift-1.5-iq3_xxs": "proxy/11-l-lieutenant",
       }
       current = settings.get("defaultModel")
       if current not in stale:

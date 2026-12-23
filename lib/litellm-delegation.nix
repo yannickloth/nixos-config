@@ -14,9 +14,9 @@
 rec {
   # Fallback budget before and after delegation. LiteLLM spends the budget on
   # the order tiers before the cross-rank cascade, so the walk is cumulative:
-  # lieutenant tier 1 (1) -> second-lieutenant tier 0 (2), tier 1 (3), tier 2
-  # (4) -> warrant-officer tier 0 (5), tier 1 (6), tier 2 (7). A smaller cap
-  # ends the walk inside second-lieutenant and makes the documented cascade
+  # 11-l-lieutenant tier 1 (1) -> 10-l-second-lieutenant tier 0 (2), tier 1 (3), tier 2
+  # (4) -> 08-l-warrant-officer tier 0 (5), tier 1 (6), tier 2 (7). A smaller cap
+  # ends the walk inside 10-l-second-lieutenant and makes the documented cascade
   # unreachable. A build that carries the requested tier into the cascade skips
   # the target's delegated row and needs fewer hops; 7 covers both.
   fromCap = "2";
@@ -182,12 +182,12 @@ rec {
         [
           "model_list:\n"
           "  max_fallbacks: ${fromCap}\n"
-          "  # lieutenant -> second-lieutenant -> warrant-officer is two hops.\n"
+          "  # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer is two hops.\n"
         ]
         [
           "model_list:\n\n${header}${concatMapStrings (deployment delegateProxyBaseURL) (modelNames proxyConfig)}"
           "  max_fallbacks: ${toCap}\n"
-          "  # lieutenant -> second-lieutenant -> warrant-officer: the budget below\n  # covers every order tier of each rank on the way.\n"
+          "  # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer: the budget below\n  # covers every order tier of each rank on the way.\n"
         ]
         proxyConfig;
 }

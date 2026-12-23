@@ -54,9 +54,9 @@ opencode / pi / hermes ── server-nike (NixOS): http://127.0.0.1:4000/v1
 LiteLLM proxy (server-nike and laptop-p16, loopback for local backends)
     ├──→ server-nike proxy server-nike:4000          (laptop-p16 order-0 delegation)
     ├──→ PostgreSQL 18    127.0.0.1:5432              (admin UI, keys, spend)
-    ├──→ Strata           127.0.0.1:8080/v1          (sergeant, second-lieutenant and warrant-officer fallback)
-    ├──→ Unsloth Studio   127.0.0.1:8888/v1          (sergeant order-2 tier only)
-    ├──→ Strata           laptop-p16:8080/v1         (lieutenant)
+    ├──→ Strata           127.0.0.1:8080/v1          (04-l-sergeant, 10-l-second-lieutenant and 08-l-warrant-officer fallback)
+    ├──→ Unsloth Studio   127.0.0.1:8888/v1          (04-l-sergeant order-2 tier only)
+    ├──→ Strata           laptop-p16:8080/v1         (11-l-lieutenant)
     ├──→ DeepSeek         api.deepseek.com           (paid, explicit)
     ├──→ Z.AI             api.z.ai/api/coding/paas/v4 (paid subscription, explicit)
     ├──→ Kimi             api.kimi.com/coding/v1     (paid subscription, explicit)
@@ -73,10 +73,10 @@ PostgreSQL spend log. A delegated request is priced and counted once, on
 server-nike. The delegated row on laptop-p16 carries zero cost. The same
 usage is never counted twice. Delegation also raises `router_settings`'s
 `max_fallbacks` from 2 to 7. LiteLLM spends the fallback budget on the order
-tiers before the cross-rank cascade. The longest cascade is lieutenant to
-second-lieutenant to warrant-officer. Starting from lieutenant's delegated row,
-one hop reaches lieutenant's local tier, three walk second-lieutenant's tiers,
-and three more cover warrant-officer: 7. A LiteLLM build that carries the
+tiers before the cross-rank cascade. The longest cascade is 11-l-lieutenant to
+10-l-second-lieutenant to 08-l-warrant-officer. Starting from 11-l-lieutenant's delegated row,
+one hop reaches 11-l-lieutenant's local tier, three walk 10-l-second-lieutenant's tiers,
+and three more cover 08-l-warrant-officer: 7. A LiteLLM build that carries the
 requested tier into the cascade skips the target's delegated row and needs
 fewer hops. 7 is the maximum over the documented chains, so it covers both
 behaviours.
@@ -149,7 +149,7 @@ would not silently give the other row 0.
 
 LiteLLM runs the cross-rank cascade only for a model group with more than one
 order level. The delegating host always has two levels, because delegation adds
-`order: 0`. On the primary, `lieutenant` and `lieutenant-v` have a single
+`order: 0`. On the primary, `11-l-lieutenant` and `11-l-lieutenant-v` have a single
 balanced level, so their cascade stays inert there. Giving them two levels
 would turn the balanced pair into a priority pair and defeat the shared load,
 so the cascade is left off for those two ranks on the primary.
@@ -162,7 +162,7 @@ host's proxy talks to it. It stores the virtual-key/spend schema the admin UI
 needs; it is not exposed on the network.
 
 Unsloth Studio stays reachable from its host's proxy on loopback
-(`127.0.0.1:8888/v1`) for one deployment only: sergeant's order-2 Nemotron
+(`127.0.0.1:8888/v1`) for one deployment only: 04-l-sergeant's order-2 Nemotron
 fallback, which answers when the resident Strata engine is absent. The direct
 `unsloth` provider in `users/opencode.nix` uses the same loopback URL, so a
 host with a local Studio reaches its own. From hosts without one, the
@@ -179,13 +179,13 @@ tier, never a routine target.
 ### Local model policy
 
 One resident Strata model per instance serves the whole local stack; the Studio
-Nemotron is sergeant's last-resort tier:
+Nemotron is 04-l-sergeant's last-resort tier:
 
 | Local model | Role |
 | --- | --- |
-| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | sergeant order 1, second-lieutenant order 2, warrant-officer / warrant-officer-v order 2, lieutenant / lieutenant-v — each rank normally carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count). While laptop-p16 is in repair (2026-12-22), only the server-nike loopback rows are active |
+| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | 04-l-sergeant order 1, 10-l-second-lieutenant order 2, 08-l-warrant-officer / 08-l-warrant-officer-v order 2, 11-l-lieutenant / 11-l-lieutenant-v — each rank normally carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count). While laptop-p16 is in repair (2026-12-22), only the server-nike loopback rows are active |
 | `swift-1.5-iq3_xxs` (the same family, IQ3_XXS, served by Strata on **laptop-p16**) | the same six ranks at the same orders, weight 35 — all commented out while laptop-p16 is in repair (2026-12-22). The quant differs per instance: server-nike's 48 GiB hugepage pool covers the IQ3_S arena, while laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models") |
-| `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | sergeant order 2 — only when the Strata engine cannot answer |
+| `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | 04-l-sergeant order 2 — only when the Strata engine cannot answer |
 
 **How the two-instance pair works.** LiteLLM has no cross-`model_name`
 deployment reference: one model_name cannot reuse another's deployments. So
@@ -212,21 +212,21 @@ its `model_list`.
 
 | Rank | Proxy name | Deployments (order) | Context | Notes |
 | --- | --- | --- | --- | --- |
-| Sergeant (OR-4) | `sergeant` | 1: `swift-1.5` @ Strata (shuffle server-nike + laptop-p16) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 300s timeout / 120s stream, explicit-only; order 2 is last resort |
-| Warrant Officer (OR-8) | `warrant-officer` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
-| Warrant Officer (vision) | `warrant-officer-v` | same deployments as `warrant-officer` | 262144 | the `-v` slot carries vision (both Strata engines are vision-capable, verified) |
-| Second Lieutenant (OF-1a) | `second-lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
-| Lieutenant (OF-1b) | `lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | default; two in-flight slots (one per Strata instance) via shuffle; 262144 is the window the engines serve (`--max-context`, live `n_ctx`), not the model's native 384K |
-| Lieutenant (vision) | `lieutenant-v` | same deployment as `lieutenant` | 262144 | same model; the `-v` slot carries vision |
-| Captain (OF-2) | `captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped |
-| Captain (vision) | `captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models` |
-| Captain Commandant (OF-3) | `captain-commandant` | 1: `glm-5-turbo` @ Z.AI · 2: `deepseek-v4-pro` @ DeepSeek | 200000 / 1048576 | subscription first; both text-only, no `-v` |
-| Major (OF-4) | `major` | 1: `kimi-for-coding` @ Kimi · 2: `glm-5.3-flash` @ Z.AI · 3: `deepseek-v4-pro` @ DeepSeek | 1048576 / 1000000 / 1048576 | text-only by contract (all three deployments image-capable; images go to `major-v`) |
-| Major (vision) | `major-v` | 1: `kimi-for-coding` @ Kimi · 2: `glm-5.3-flash` @ Z.AI | 1048576 / 1000000 | K2.8 per docs + live endpoint metadata (see Vision verification); the Z.ai row is the 3×-quota fallback |
-| Lieutenant Colonel (OF-5) | `lieutenant-colonel` | 1: `glm-5.3` @ Z.AI · 2: `k3` @ Kimi · 3: `k3-256k` @ Kimi | 1000000 / 1048576 / 262144 | frontier tier, all subscription |
-| Lieutenant Colonel, vision (OF-5) | `lieutenant-colonel-v` | 1: `k3` · 2: `k3-256k` @ Kimi | 1048576 / 262144 | `glm-5.3` absent (text-only model); K3 line per model table + live metadata, third-party pixel tests OK; through-proxy test is the remaining TODO |
-| Brigadier General (OF-6) | `brigadier-general` | `k3.1-pro` @ Kimi | 1048576 | thinking-only; proxy pins `reasoning_effort: high` |
-| Brigadier General (vision) | `brigadier-general-v` | `k3.1-pro` @ Kimi | 1048576 | model table image+video; live pixel test 2026-11-17 OK; through-proxy test is the remaining TODO |
+| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5` @ Strata (shuffle server-nike + laptop-p16) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 300s timeout / 120s stream, explicit-only; order 2 is last resort |
+| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
+| 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployments as `08-l-warrant-officer` | 262144 | the `-v` slot carries vision (both Strata engines are vision-capable, verified) |
+| 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
+| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | default; two in-flight slots (one per Strata instance) via shuffle; 262144 is the window the engines serve (`--max-context`, live `n_ctx`), not the model's native 384K |
+| 11-l-lieutenant-v | `11-l-lieutenant-v` | same deployment as `11-l-lieutenant` | 262144 | same model; the `-v` slot carries vision |
+| 12-r-captain (OF-2) | `12-r-captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped |
+| 12-r-captain-v | `12-r-captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models` |
+| 13-r-captain-commandant (OF-3) | `13-r-captain-commandant` | 1: `glm-5-turbo` @ Z.AI · 2: `deepseek-v4-pro` @ DeepSeek | 200000 / 1048576 | subscription first; both text-only, no `-v` |
+| 14-r-major (OF-4) | `14-r-major` | 1: `kimi-for-coding` @ Kimi · 2: `glm-5.3-flash` @ Z.AI · 3: `deepseek-v4-pro` @ DeepSeek | 1048576 / 1000000 / 1048576 | text-only by contract (all three deployments image-capable; images go to `14-r-major-v`) |
+| 14-r-major-v | `14-r-major-v` | 1: `kimi-for-coding` @ Kimi · 2: `glm-5.3-flash` @ Z.AI | 1048576 / 1000000 | K2.8 per docs + live endpoint metadata (see Vision verification); the Z.ai row is the 3×-quota fallback |
+| 15-r-lieutenant-colonel (OF-5) | `15-r-lieutenant-colonel` | 1: `glm-5.3` @ Z.AI · 2: `k3` @ Kimi · 3: `k3-256k` @ Kimi | 1000000 / 1048576 / 262144 | frontier tier, all subscription |
+| 15-r-lieutenant-colonel-v (OF-5) | `15-r-lieutenant-colonel-v` | 1: `k3` · 2: `k3-256k` @ Kimi | 1048576 / 262144 | `glm-5.3` absent (text-only model); K3 line per model table + live metadata, third-party pixel tests OK; through-proxy test is the remaining TODO |
+| 16-r-brigadier-general (OF-6) | `16-r-brigadier-general` | `k3.1-pro` @ Kimi | 1048576 | thinking-only; proxy pins `reasoning_effort: high` |
+| 16-r-brigadier-general-v | `16-r-brigadier-general-v` | `k3.1-pro` @ Kimi | 1048576 | model table image+video; live pixel test 2026-11-17 OK; through-proxy test is the remaining TODO |
 
 Every ranked model also has an **explicit model name**, spelled exactly like the
 upstream id — one name, one deployment, no failover in or out:
@@ -261,16 +261,18 @@ failover, no cross-rank fallback in or out.
   measured 2026-12-11, a weighted lottery over two single-slot engines sent
   work to the saturated one while the other idled.
 - **Intra-rank failover** is a same-`model_name` deployment list. The router
-  retries within the tier, then moves to the next order tier. Multi-model ranks
-  order their deployments subscription → pay-per-token → local, so a
-  quota-exhausted subscription is the first tier to be promoted through.
-- **Cross-rank fallbacks stop at warrant-officer**:
-  `lieutenant → second-lieutenant → warrant-officer`. Sergeant is explicit-only:
-  its swift-1.5 pool is the same Strata deployment that second-lieutenant and
-  warrant-officer use as their local fallback, so a rank entry adds no new
-  capacity; its Studio tier would only add a model load. Paid ranks (`captain`,
-  `captain-v`, `captain-commandant`, `major`, `major-v`, `lieutenant-colonel`,
-  `lieutenant-colonel-v`, `brigadier-general`, `brigadier-general-v`) and every
+  retries within the tier, then moves to the next order tier. A name holds one
+  locality class (`12-r-captain` remote, `11-l-lieutenant` local): inside an
+  `-r-` name the order is subscription → pay-per-token; inside an `-l-` name it
+  is primary local engine → fallback local engine. No name and no fallback edge
+  crosses the local/remote boundary.
+- **Cross-rank fallbacks stop at 08-l-warrant-officer**:
+  `11-l-lieutenant → 10-l-second-lieutenant → 08-l-warrant-officer`. 04-l-sergeant is explicit-only:
+  its swift-1.5 pool is the same Strata deployment that 10-l-second-lieutenant and
+  08-l-warrant-officer use as their local fallback, so a rank entry adds no new
+  capacity; its Studio tier would only add a model load. Paid ranks (`12-r-captain`,
+  `12-r-captain-v`, `13-r-captain-commandant`, `14-r-major`, `14-r-major-v`, `15-r-lieutenant-colonel`,
+  `15-r-lieutenant-colonel-v`, `16-r-brigadier-general`, `16-r-brigadier-general-v`) and every
   explicit model id have no fallback in or out: silent cost escalation is
   worse than a visible error.
 - **The pre-call context check enforces each deployment's window.** The Strata
@@ -297,16 +299,16 @@ failover, no cross-rank fallback in or out.
     while the row's budget still applies.
 
 - **Vision lives on `-v` ranks**: the ladder ranks whose deployments see images
-  get a `-v` sibling serving the same deployment list (`warrant-officer-v`,
-  `lieutenant-v` — both verified by pixel-color tests; Swift 1.5 on Strata
-  accepts images too but `second-lieutenant` stays text-only by contract). Paid
-  vision slots: `captain-v` (deepseek-flash, provider-spec modality),
-  `major-v` (1: kimi-for-coding → 2: glm-5.3-flash — K2.8 is image-capable per
+  get a `-v` sibling serving the same deployment list (`08-l-warrant-officer-v`,
+  `11-l-lieutenant-v` — both verified by pixel-color tests; Swift 1.5 on Strata
+  accepts images too but `10-l-second-lieutenant` stays text-only by contract). Paid
+  vision slots: `12-r-captain-v` (deepseek-flash, provider-spec modality),
+  `14-r-major-v` (1: kimi-for-coding → 2: glm-5.3-flash — K2.8 is image-capable per
   Kimi's model table + live endpoint metadata + third-party pixel tests,
   glm-5.3-flash is Z.ai's documented multimodal line),
-  `lieutenant-colonel-v` (k3 / k3-256k, model table + live
-  `GET /coding/v1/models` metadata), `brigadier-general-v` (k3.1-pro, model
-  table + live pixel test 2026-11-17). `captain-commandant` has no `-v` sibling: both of
+  `15-r-lieutenant-colonel-v` (k3 / k3-256k, model table + live
+  `GET /coding/v1/models` metadata), `16-r-brigadier-general-v` (k3.1-pro, model
+  table + live pixel test 2026-11-17). `13-r-captain-commandant` has no `-v` sibling: both of
   its models are text-only. A plain rank is text-only by contract, so its
   model can be swapped freely and no caller expects vision from it. LiteLLM
   does **no** vision filtering (verified in 1.86.0: no pre-call check inspects
@@ -314,7 +316,7 @@ failover, no cross-rank fallback in or out.
   which is why every deployment behind a `-v` name is vision-capable (see
   docs/ai-ranks.md "Vision verification" for what is verified vs provider-spec),
   and why opencode/pi only send images to attachment-capable names in the
-  first place. The vision cascade is `lieutenant-v → warrant-officer-v` and
+  first place. The vision cascade is `11-l-lieutenant-v → 08-l-warrant-officer-v` and
   never leaves the `-v` ladder; paid `-v` ranks do not cascade at all.
 - **Pre-call checks** drop deployments whose `max_input_tokens` is below the
   prompt length before a provider call, so a 300K prompt skips the 200K
@@ -344,15 +346,15 @@ LiteLLM prices a deployment from its cost map by provider/model. The standing
 stack and every subscription deployment are explicitly zero-cost:
 
 - local Strata / Studio deployments: hardware, no per-token charge;
-- subscription deployments (`captain-commandant`'s Z.ai row, `major`,
-  `major-v`, `lieutenant-colonel`, `lieutenant-colonel-v`,
-  `brigadier-general`, `brigadier-general-v`, and the Kimi / Z.ai explicit
+- subscription deployments (`13-r-captain-commandant`'s Z.ai row, `14-r-major`,
+  `14-r-major-v`, `15-r-lieutenant-colonel`, `15-r-lieutenant-colonel-v`,
+  `16-r-brigadier-general`, `16-r-brigadier-general-v`, and the Kimi / Z.ai explicit
   ids): quota, not tokens;
 - Hetzner Inference was removed from this stack on 2026-12-16 (the free
   experiment ended and its Qwen models were retired).
 
-The DeepSeek rows (`captain` / `captain-v`, `captain-commandant`'s cash row,
-`major`'s order-3 row, and the `deepseek-flash` / `deepseek-v4-pro` explicit
+The DeepSeek rows (`12-r-captain` / `12-r-captain-v`, `13-r-captain-commandant`'s cash row,
+`14-r-major`'s order-3 row, and the `deepseek-flash` / `deepseek-v4-pro` explicit
 ids) have cost-map rows, so they are priced normally. `gpt-5.6-luna` likewise.
 The other CheaperInference rows (`deepseek-v4.1-flash`, `claude-sonnet-5.5`,
 `claude-opus-5.5`, `glm-5.3-payg`) have no upstream row in LiteLLM 1.86.0, so
@@ -426,8 +428,8 @@ builds the server-nike Tailscale URL — see `proxyBaseURL` in
       "apiKey": "{file:~/.config/opencode/keys/litellm-proxy.key}"
     },
     "models": {
-      "lieutenant": { "name": "Lieutenant — deep reasoning (default)", "limit": { "context": 262144, "output": 65536 } },
-      "sergeant": { "name": "Sergeant — fast executor", "limit": { "context": 262144, "output": 65536 } }
+      "11-l-lieutenant": { "name": "11-l-lieutenant — deep reasoning (default)", "limit": { "context": 262144, "output": 65536 } },
+      "04-l-sergeant": { "name": "04-l-sergeant — fast executor", "limit": { "context": 262144, "output": 65536 } }
     }
   }
 }
@@ -469,7 +471,7 @@ down, pick a direct model (for example `zai/glm-5.3`, `kimi/k3.1-pro` or
 `strata-p16/swift-1.5-iq3_xxs`). A direct call draws the same quota or
 billing that the proxy's deployment of the same backend draws.
 
-`model` defaults to `proxy/lieutenant` on every host. pi reads the same
+`model` defaults to `proxy/11-l-lieutenant` on every host. pi reads the same
 provider set from `~/.pi/agent/models.json`, generated from the same Nix
 table, with `apiKey: "!cat ~/.config/opencode/keys/<name>.key"` (literal
 keys, such as Strata's `strata`, pass through unchanged).
@@ -548,7 +550,7 @@ Completion smoke test (local rank):
 curl -s -X POST \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model":"sergeant","messages":[{"role":"user","content":"Say hi"}],"max_tokens":5}' \
+  -d '{"model":"04-l-sergeant","messages":[{"role":"user","content":"Say hi"}],"max_tokens":5}' \
   http://127.0.0.1:4000/v1/chat/completions
 ```
 
