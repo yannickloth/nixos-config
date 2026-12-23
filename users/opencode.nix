@@ -490,8 +490,8 @@ let
   #      `glm-5.3-payg` on the proxy and `glm-5.3` on the direct provider).
   # Display names keep the two classes separate (see the shared-card header
   # above): a rank card never names a model, a model card never names a rank.
-  # A picker search on "Warrant" therefore returns the warrant ranks only, and
-  # a search on "Qwen" returns the Qwen model cards only.
+  # A picker search on "08-l-warrant" therefore returns the warrant ranks only,
+  # and a search on "Qwen" returns the Qwen model cards only.
   # Only -v ranks and the model ids whose model really sees images carry
   # `attachment = true`; plain ranks stay text-only by contract.
   providers = {

@@ -1,8 +1,8 @@
 # AI Ranks — Belgian Air Component
 
-All rank names in English, using the Belgian Air Component (Luchtcomponent / Force aérienne) structure. The complete hierarchy provides room for many models to be slotted in without saturation.
+Rank titles are in English, using the Belgian Air Component (Luchtcomponent / Force aérienne) structure. The complete hierarchy provides room for many models to be slotted in without saturation.
 
-**A rank name is a pure abstraction over the models currently holding the slot.** Its form is `<rank-number>-<l|r>-<rank>[-v]`: the number is the slot's position in the ladder from 1 (`soldat`) to 19 (`General`) and stays fixed when a slot is filled or emptied; `l` marks a local model (weights run on the fleet: Strata, Studio) and `r` marks a remote model (paid API: Z.ai, Kimi, DeepSeek, CheaperInference); the only permitted suffix is the *feature* suffix `-v` for the vision-capable slot. It never contains a model name, provider name, or implementation detail (dense/sparse, quant, backend). **Multiple models may share one rank** (docs/ai-ranks.md is the source of truth; the proxy lists them as multiple deployments under a single model name).
+**A rank name is a pure abstraction over the models currently holding the slot.** Its form is `<rank-number>-<l|r>-<rank>[-v]`: the two-digit number is the slot's position in the ladder from 1 (`soldat`) to 19 (`General`) and stays fixed when a slot is filled or emptied; `l` marks a local model (weights run on the fleet: Strata, Studio) and `r` marks a remote model (paid API: Z.ai, Kimi, DeepSeek, CheaperInference); the only permitted suffix is the *feature* suffix `-v` for the vision-capable slot, which keeps the parent's number and letter. It never contains a model name, provider name, or backend implementation detail (dense/sparse, quant, engine). An empty slot keeps its number: a reserved rank has no proxy name until a model occupies it, and the name then takes that slot's number and locality class. **Multiple models may share one rank** (docs/ai-ranks.md is the source of truth; the proxy lists them as multiple deployments under a single model name).
 
 **The ladder covers every model of every ranked provider** — Z.ai Coding Plan, Kimi Code (legacy **Allegretto** plan), DeepSeek API — plus the two local models (Swift 1.5 on Strata, Nemotron on Studio). The CheaperInference reseller catalogue (OpenAI/Anthropic) stays *outside* the ladder: the explicit pay-as-you-go pool, escalated by explicit selection, promoted to a general-officer rank only when a model moves into standing use.
 
@@ -21,55 +21,55 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 1. **Capability decides the slot.** Size bands are approximate and written for dense models; MoE models are slotted by capability (active params + knowledge capacity), not total params.
 2. **A rank name holds one locality class, and fallbacks never cross the local/remote boundary.** The `l`/`r` letter states where the weights run; every deployment under one name and every fallback edge stays inside that class. Intra-name order (proxy `litellm_params.order`, lowest first) runs **subscription quota → pay-per-token API** inside an `-r-` name and **primary local engine → fallback local engine** inside an `-l-` name. If a rank ever has both local and remote candidates, it gets two names (same number, `-l-` and `-r-`) and the caller selects the class explicitly.
 3. **Every model of a ranked provider holds a slot**, including variants we deliberately do not deploy (high-speed twins, legacy auto-routed aliases): they are mapped to the slot of their standard twin so the ladder stays complete, and are excluded from deployments by the high-speed policy (below).
-4. **Each ranked model also has one explicit proxy name**, spelled exactly like the upstream id (`k3.1-pro`, `glm-5.3-flash`, `deepseek-flash`, ...) for callers that want the model itself rather than a rank. A name never hides a cost class: the plan `glm-5.3` draws subscription quota, the cash twin `glm-5.3-payg` draws per-token billing.
+4. **Each ranked model also has one explicit proxy name**, spelled exactly like the upstream id (`k3.1-pro`, `glm-5.3-flash`, `deepseek-flash`, ...) for callers that want the model itself rather than a rank. An explicit id is not a rank and carries no rank number, locality letter, or `-v` suffix. A name never hides a cost class: the plan `glm-5.3` draws subscription quota, the cash twin `glm-5.3-payg` draws per-token billing.
 5. **Paid ranks are explicit selections** — no cross-rank fallback in or out (silent cost escalation is worse than a visible error). The auto cascade stays inside the free local stack.
-6. **Vision lives on `-v` slots.** Plain ranks are text-only by contract even when their model is multimodal; every deployment behind a `-v` name is itself image-capable (verified where marked, provider-spec where marked TODO).
+6. **Vision lives on `-v` slots.** Plain ranks are text-only by contract even when their model is multimodal; every deployment behind a `-v` name is itself image-capable (verified where marked, provider-spec where marked TODO). A `-v` name keeps its parent rank's number and locality letter.
 
 ## Enlisted (OR-1 to OR-4)
 
-| NATO | English | Model | Source | Purpose |
-|---|---|---|---|---|
-| OR-1 | **Private** | | | Sub-1B models. Space for tiny executors later. |
-| OR-2 | **Corporal** | | | 1–3B models. Space for smaller executors. |
-| OR-3 | **Corporal Chief** | | | 3–5B models. |
-| OR-4 | **04-l-sergeant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata (local, both hosts) + Unsloth Studio | Fast executor. Faithful instruction following, subagent-level tasks. The primary tier is the same Strata pair the 08-l-warrant-officer uses as its local fallback; the Studio Nemotron answers only when Strata is absent. |
+| # | NATO | Rank name | Model | Source | Purpose |
+|---|---|---|---|---|---|
+| 1 | OR-1 | **Private** (soldat) | | | Sub-1B models. Space for tiny executors later. |
+| 2 | OR-2 | **Corporal** | | | 1–3B models. Space for smaller executors. |
+| 3 | OR-3 | **Corporal Chief** | | | 3–5B models. |
+| 4 | OR-4 | **04-l-sergeant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata (local, both hosts) + Unsloth Studio | Fast executor. Faithful instruction following, subagent-level tasks. The primary tier is the same Strata pair the 08-l-warrant-officer uses as its local fallback; the Studio Nemotron answers only when Strata is absent. |
 
 ## Warrant Officers (OR-5 to OR-9)
 
-| NATO | English | Model | Source | Purpose |
-|---|---|---|---|---|
-| OR-5 | **First Sergeant** | | | 5–10B models. |
-| OR-6 | **First Sergeant Chief** | | | 10–15B models. |
-| OR-7 | **First Sergeant Major** | | | 15–20B models. |
-| OR-8 | **08-l-warrant-officer** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Workhorse. Local Strata only after the Hetzner Inference removal (2026-12-16). Natively multimodal; the vision slot is the sibling rank `08-l-warrant-officer-v` (same deployments). |
-| OR-9 | **Chief Warrant Officer** | | | Reserved. |
+| # | NATO | Rank name | Model | Source | Purpose |
+|---|---|---|---|---|---|
+| 5 | OR-5 | **First Sergeant** | | | 5–10B models. |
+| 6 | OR-6 | **First Sergeant Chief** | | | 10–15B models. |
+| 7 | OR-7 | **First Sergeant Major** | | | 15–20B models. |
+| 8 | OR-8 | **08-l-warrant-officer** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Workhorse. Local Strata only after the Hetzner Inference removal (2026-12-16). Natively multimodal; the vision slot is the sibling rank `08-l-warrant-officer-v` (same deployments). |
+| 9 | OR-9 | **Chief Warrant Officer** | | | Reserved. |
 
 ## Junior Officers (OF-1a to OF-2)
 
-| NATO | English | Model | Source | Purpose |
-|---|---|---|---|---|
-| OF-1a | **10-l-second-lieutenant** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Local Strata only after the Hetzner Inference removal (2026-12-16). It is the resident Swift 1.5 Flash-Next model (177B params; IQ3_S on server-nike, IQ3_XXS on laptop-p16), served with `reasoning_effort: low`. |
-| OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata (local) | **Default model.** Deep reasoning, 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 384K the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Natively multimodal model; the vision slot is the sibling rank `11-l-lieutenant-v` (same model). |
-| OF-2 | **12-r-captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `12-r-captain-v`. $0.15/$0.60 off-peak. |
+| # | NATO | Rank name | Model | Source | Purpose |
+|---|---|---|---|---|---|
+| 10 | OF-1a | **10-l-second-lieutenant** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Local Strata only after the Hetzner Inference removal (2026-12-16). It is the resident Swift 1.5 Flash-Next model (177B params; IQ3_S on server-nike, IQ3_XXS on laptop-p16), served with `reasoning_effort: low`. |
+| 11 | OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata (local) | **Default model.** Deep reasoning, 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 384K the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Natively multimodal model; the vision slot is the sibling rank `11-l-lieutenant-v` (same model). |
+| 12 | OF-2 | **12-r-captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `12-r-captain-v`. $0.15/$0.60 off-peak. |
 
 ## Senior Officers (OF-3 to OF-5)
 
-| NATO | English | Model | Source | Purpose |
-|---|---|---|---|---|
-| OF-3 | **13-r-captain-commandant** | `glm-5-turbo` → `deepseek-v4-pro` | Z.ai Coding Plan → DeepSeek API | The mid paid coders, subscription first. `glm-5-turbo`: plan quota, 200K ctx, the GLM-5-generation turbo. `deepseek-v4-pro` (V4-Pro-0813): 1.6T params, hardest reasoning, best agentic knowledge, $0.66/$1.98 off-peak. Both text-only — no `-v` slot. |
-| OF-4 | **14-r-major** | `kimi-for-coding` (K2.8) → `glm-5.3-flash` → `deepseek-v4-pro` | Kimi → Z.ai → DeepSeek | Strong, not frontier. Order 1 `kimi-for-coding`: K2.8 Preview, performance close to K3, 1M. Order 2 `glm-5.3-flash`: native multimodal MoE (18B active), 1M, **3× the quota of glm-5.3** — a clear tier below it, hence 14-r-major and not 15-r-lieutenant-colonel. Order 3 `deepseek-v4-pro` (pay-per-token twin). Vision slot: `14-r-major-v` = `kimi-for-coding` (order 1 — image-capable per the docs and the live endpoint metadata, see Vision verification) → `glm-5.3-flash` (order 2, the 3×-quota fallback). |
-| OF-5 | **15-r-lieutenant-colonel** | `glm-5.3` → `k3` → `k3-256k` | Z.ai → Kimi | The frontier tier, all subscription. `glm-5.3`: dense flagship, 1M, text-only, SWE-bench Verified 95.4. `k3`: 2.8T / 104B active, 1M on Allegretto, natively multimodal, ties GLM-5.3 on the Intelligence Index (SWE-bench 93.4). `k3-256k`: same model, 262K window, ~half the quota. |
-| OF-5 | **15-r-lieutenant-colonel-v** | `k3` → `k3-256k` | Kimi | The rank's image-capable deployments (model table: image+video for k3, image only for k3-256k; live `GET /coding/v1/models` confirms `supports_image_in: true`, third-party pixel tests answered correctly — see Vision verification). `glm-5.3` is absent — text-only model. |
+| # | NATO | Rank name | Model | Source | Purpose |
+|---|---|---|---|---|---|
+| 13 | OF-3 | **13-r-captain-commandant** | `glm-5-turbo` → `deepseek-v4-pro` | Z.ai Coding Plan → DeepSeek API | The mid paid coders, subscription first. `glm-5-turbo`: plan quota, 200K ctx, the GLM-5-generation turbo. `deepseek-v4-pro` (V4-Pro-0813): 1.6T params, hardest reasoning, best agentic knowledge, $0.66/$1.98 off-peak. Both text-only — no `-v` slot. |
+| 14 | OF-4 | **14-r-major** | `kimi-for-coding` (K2.8) → `glm-5.3-flash` → `deepseek-v4-pro` | Kimi → Z.ai → DeepSeek | Strong, not frontier. Order 1 `kimi-for-coding`: K2.8 Preview, performance close to K3, 1M. Order 2 `glm-5.3-flash`: native multimodal MoE (18B active), 1M, **3× the quota of glm-5.3** — a clear tier below it, hence 14-r-major and not 15-r-lieutenant-colonel. Order 3 `deepseek-v4-pro` (pay-per-token twin). Vision slot: `14-r-major-v` = `kimi-for-coding` (order 1 — image-capable per the docs and the live endpoint metadata, see Vision verification) → `glm-5.3-flash` (order 2, the 3×-quota fallback). |
+| 15 | OF-5 | **15-r-lieutenant-colonel** | `glm-5.3` → `k3` → `k3-256k` | Z.ai → Kimi | The frontier tier, all subscription. `glm-5.3`: dense flagship, 1M, text-only, SWE-bench Verified 95.4. `k3`: 2.8T / 104B active, 1M on Allegretto, natively multimodal, ties GLM-5.3 on the Intelligence Index (SWE-bench 93.4). `k3-256k`: same model, 262K window, ~half the quota. |
+| 15 | OF-5 | **15-r-lieutenant-colonel-v** | `k3` → `k3-256k` | Kimi | The rank's image-capable deployments (model table: image+video for k3, image only for k3-256k; live `GET /coding/v1/models` confirms `supports_image_in: true`, third-party pixel tests answered correctly — see Vision verification). `glm-5.3` is absent — text-only model. |
 
 ## General Officers (OF-6 to OF-9)
 
-| NATO | English | Model | Source | Purpose |
-|---|---|---|---|---|
-| OF-6 | **16-r-brigadier-general** | `k3.1-pro` | Kimi (Allegretto) | The strongest model in the stack: 3T-class flagship, 1M context (Allegretto's 1M tier), **thinking-only** — requests with thinking disabled are rejected; the proxy carries `reasoning_effort: high`, though that pin is currently dropped before it leaves the proxy — see "Reasoning effort and thinking budget". Vision slot: `16-r-brigadier-general-v` (model table: image+video; live pixel test 2026-11-17 answered correctly — see Vision verification). |
-| OF-6 | **16-r-brigadier-general-v** | `k3.1-pro` | Kimi | The `-v` sibling of 16-r-brigadier-general. |
-| OF-7 | **Major General** | | | Reserved: paid model promoted to standing use. |
-| OF-8 | **Lieutenant General** | | | Reserved: paid model promoted to standing use. |
-| OF-9 | **General** | | | Reserved: paid model promoted to standing use. |
+| # | NATO | Rank name | Model | Source | Purpose |
+|---|---|---|---|---|---|
+| 16 | OF-6 | **16-r-brigadier-general** | `k3.1-pro` | Kimi (Allegretto) | The strongest model in the stack: 3T-class flagship, 1M context (Allegretto's 1M tier), **thinking-only** — requests with thinking disabled are rejected; the proxy carries `reasoning_effort: high`, though that pin is currently dropped before it leaves the proxy — see "Reasoning effort and thinking budget". Vision slot: `16-r-brigadier-general-v` (model table: image+video; live pixel test 2026-11-17 answered correctly — see Vision verification). |
+| 16 | OF-6 | **16-r-brigadier-general-v** | `k3.1-pro` | Kimi | The `-v` sibling of 16-r-brigadier-general. |
+| 17 | OF-7 | **Major General** (reserved) | | | Reserved: paid model promoted to standing use. |
+| 18 | OF-8 | **Lieutenant General** (reserved) | | | Reserved: paid model promoted to standing use. |
+| 19 | OF-9 | **General** (reserved) | | | Reserved: paid model promoted to standing use. |
 
 ## Complete model → rank mapping
 

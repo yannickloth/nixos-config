@@ -14,6 +14,13 @@ Every agent model reference in this repo becomes a rank name
 slot: model changes must never require touching client config, agent
 frontmatter, or skill docs.
 
+Rank names have the form `proxy/<rank-number>-<l|r>-<rank>[-v]`: the number is
+the ladder position (1 `soldat` … 19 `General`), `l` is a local model and `r`
+a remote paid API, and `-v` is the vision sibling with the parent's number and
+letter. A rank name holds one locality class: never add or accept a fallback
+across `l` and `r`. Explicit model ids (`k3`, `glm-5.3`, ...) are not ranks and
+stay unprefixed.
+
 **Standing ladder (verify current state in `ai-ranks.md` before acting):**
 
 | Rank | Backend class | Concurrency | Use |
