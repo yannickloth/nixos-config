@@ -26,7 +26,7 @@
   libGL,
 }:
 
-masterpdfeditor.overrideAttrs (old: rec {
+masterpdfeditor.overrideAttrs (_old: rec {
   pname = "masterpdfeditor";
   # DO NOT UPDATE THIS VERSION: 5.8.70 is the last release that works with
   # aeiuno's lifelong license. Never bump it to a newer release (5.9.99 was
