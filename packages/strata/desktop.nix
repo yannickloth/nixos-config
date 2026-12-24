@@ -24,13 +24,13 @@
 
 let
   # Version-locked with packages/strata/default.nix: both use the same tag.
-  tag = "v0.2.36";
-  version = "0.2.36";
+  tag = "v0.2.41";
+  version = "0.2.41";
 
   src = fetchurl {
     name = "Strata-${version}-linux-x86_64.AppImage";
     url = "https://github.com/Niko1221/Strata/releases/download/${tag}/Strata-${version}-linux-x86_64.AppImage";
-    hash = "sha256-1ByoWxzV0HxPiyMKwz/WztwhdDyr2WLIgSs/m8PCo4A=";
+    hash = "sha256-g9j7xl3RqX6Veato+I11DenVW2MCUIldNFSCyfQKsvU=";
   };
 
   icon = fetchurl {
