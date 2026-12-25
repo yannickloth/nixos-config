@@ -24,13 +24,13 @@
 # 0.2.42 version split. Upstream labels the app and the Terminal 0.2.42, and
 # Control/engine 0.1.94. The engine source in this tag declares 0.1.94
 # (engine/CMakeLists.txt), so this package labels its built engine 0.1.94.
-# Custom shape engines upstream (not built here): NemoChonk-Nano-95B-A7B
-# (strata-nemochonk, shape nemochonk, engine/src/nemochonk, added in 0.2.35),
-# Meta Muse-Glimmer 1.5 30B (strata-glimmer, shape glimmer,
-# engine/src/glimmer, added in 0.2.38), and DeepSeek-V4.1-Flash-1214
-# (strata-dsv41, shape dsv41, engine/src/dsv41, added in 0.2.39). This package
-# does not build those three shapes yet; the Terminal and app fetch them from
-# the signed feed. The Qwen4 geometry headers are unchanged in this tag.
+# Custom shape engines upstream: NemoChonk-Nano-95B-A7B (strata-nemochonk,
+# shape nemochonk, engine/src/nemochonk, added in 0.2.35) is built here by
+# nemochonk_engine.nix. Meta Muse-Glimmer 1.5 30B (strata-glimmer, shape
+# glimmer, engine/src/glimmer, added in 0.2.38) and DeepSeek-V4.1-Flash-1214
+# (strata-dsv41, shape dsv41, engine/src/dsv41, added in 0.2.39) are not built
+# here; the Terminal and app fetch them from the signed feed. The Qwen4
+# geometry headers are unchanged in this tag.
 #
 # Pictures (the strata-vision encoder) are a build-time choice only:
 # `visionEncoder` says whether the package BUILDS and ships the encoder. Whether
@@ -100,6 +100,7 @@
 , buildHy4 ? true       # build Hy4-Flash engine (custom shape)
 , buildInkling ? true   # build Inkling-2-Mini engine (custom shape)
 , buildLing32 ? true    # build Ling-3.2-Air engine (custom shape)
+, buildNemochonk ? true # build NemoChonk-Nano-95B-A7B engine (custom shape)
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
@@ -156,11 +157,12 @@ let
     }
   ) (lib.lists.length shapeEngines);
 
-  # Custom shape engines: Hy4-Flash, Inkling-2-Mini and Ling-3.2-Air use
-  # separate CMake trees (engine/src/hy4flash/run/, engine/src/inkling2/,
-  # engine/src/ling32/) with their own entrypoint names (strata-hy4,
-  # strata-inkling, strata-ling32). They are not geometry headers — they are
-  # self-contained CMake builds with vendored ZSTD.
+  # Custom shape engines: Hy4-Flash, Inkling-2-Mini, Ling-3.2-Air and
+  # NemoChonk-Nano-95B-A7B use separate CMake trees
+  # (engine/src/hy4flash/run/, engine/src/inkling2/, engine/src/ling32/,
+  # engine/src/nemochonk/) with their own entrypoint names (strata-hy4,
+  # strata-inkling, strata-ling32, strata-nemochonk). They are not geometry
+  # headers — they are self-contained CMake builds with vendored ZSTD.
   customShapeComponents =
     lib.optionals buildHy4 [ (callPackage ./hy4_engine.nix {
       inherit strataSrc engineVersion cudaArch isCachyOS;
@@ -169,6 +171,9 @@ let
       inherit strataSrc engineVersion cudaArch isCachyOS;
     }) ]
     ++ lib.optionals buildLing32 [ (callPackage ./ling32_engine.nix {
+      inherit strataSrc engineVersion cudaArch isCachyOS;
+    }) ]
+    ++ lib.optionals buildNemochonk [ (callPackage ./nemochonk_engine.nix {
       inherit strataSrc engineVersion cudaArch isCachyOS;
     }) ];
 

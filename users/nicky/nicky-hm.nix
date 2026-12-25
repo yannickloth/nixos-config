@@ -281,10 +281,9 @@ in
   # Nix manages only service lifecycle: start/stop, GPU handoff, deployment layout.
   strata = lib.mkIf (isP16 || isNike) {
     enable = true;
-    # Shape engines: all Qwen4 geometry headers, plus the three custom shapes.
-    # NemoChonk (added in 0.2.35), Muse-Glimmer (0.2.38) and DeepSeek-V4.1
-    # (0.2.39) are custom shape engines not built here; see
-    # packages/strata/default.nix.
+    # Shape engines: all Qwen4 geometry headers, plus the four custom shapes.
+    # Muse-Glimmer (0.2.38) and DeepSeek-V4.1 (0.2.39) are custom shape engines
+    # not built here; see packages/strata/default.nix.
     # No manual engine switching needed — `strata launch` picks the right
     # component based on the model's feed family.
     #
@@ -298,6 +297,7 @@ in
     #   hy4      Hy4-Flash — Tencent Hy4 shape engine (strata-hy4)
     #   inkling2 Inkling-2-Mini — Project Maya engine (strata-inkling)
     #   ling32   Ling-3.2-Air — inclusionAI Ling engine (strata-ling32)
+    #   nemochonk NemoChonk-Nano-95B-A7B — Mistral 5 Nano engine (strata-nemochonk)
     shapeEngines = [
       "q4_lite"
       "q4_mid"
@@ -307,6 +307,7 @@ in
     buildHy4 = true;
     buildInkling = true;
     buildLing32 = true;
+    buildNemochonk = true;
     # Reachable beyond loopback (the other inference host, the LAN, the
     # tailnet); the host firewall scopes it to private ranges (see
     # hosts/<host>/<host>.nix). The server's Host-header check still guards
