@@ -1,8 +1,8 @@
 #!/bin/sh
 # Install the CachyOS-side host tuning for laptop-p16 (see README.md).
 #
-#   sudo ./install.sh [--apply-hugepages]   # one-shot bootstrap of /etc
-#   ./install.sh --check                    # no root: is /etc in sync with here?
+#   sudo ./install.sh          # one-shot bootstrap of /etc and hugetlb release
+#   ./install.sh --check       # no root: is /etc in sync with here?
 #
 # Run this once per CachyOS install, and again after you edit one of the
 # conf/json files below: it *copies* into /etc, it does not symlink, so the
@@ -12,10 +12,8 @@
 # (After the migration to NixOS it is all declarative and this directory
 # becomes history; see hosts/laptop-p16/*.nix and README.md.)
 #
-# The hugetlb reservation is NOT applied live by default: reserving 48 GiB of
-# contiguous 2 MiB pages while Strata already holds its ~47 GiB pinned arena can
-# stall the machine in memory compaction. It is reserved by systemd-sysctl at
-# boot instead (before Strata starts). Pass --apply-hugepages to force it now.
+# 99-strata-hugepages.conf sets vm.nr_hugepages=0: NemoChonk uses cudaHostAlloc
+# pinned RAM, not MAP_HUGETLB, so the pool is released live here as well.
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -61,24 +59,17 @@ for f in $files; do
   install -Dm644 "$here/${f%%:*}" "${f#*:}"
 done
 
-# Deliberately NOT `sysctl --system` here: that would apply
-# vm.nr_hugepages=22528 live, which can stall in memory compaction while
-# Strata holds its pinned arena. It is reserved by systemd-sysctl at boot.
-# The memlock drop-in takes effect on daemon-reload + the next login/reboot.
+# Release any hugetlb pages reserved by an older install. Setting the pool to
+# zero is safe while an engine runs: it frees pages, it does not compact.
+sysctl -w vm.nr_hugepages=0 >/dev/null 2>&1 || true
 
-case "${1:-}" in
-  --apply-hugepages)
-    # May take a while (and compact memory) while the arena is pinned.
-    sysctl -w vm.nr_hugepages=22528
-    ;;
-  *)
-    printf '%s\n' \
-      "host tuning installed." \
-      "The 22528-page hugetlb reservation applies at next boot (or run" \
-      "  sudo sysctl -w vm.nr_hugepages=22528" \
-      "now, accepting a possible stall). Re-login or reboot for the memlock limits." \
-      "Firefox policies: restart Firefox to pick up /etc/firefox/policies/policies.json."
-    ;;
-esac
+# Deliberately NOT `sysctl --system` here: the rest of the sysctl files can be
+# applied directly, but the memlock drop-in takes effect on daemon-reload +
+# the next login/reboot.
+printf '%s\n' \
+  "host tuning installed." \
+  "hugetlb pool set to 0 pages (NemoChonk does not use MAP_HUGETLB)." \
+  "Re-login or reboot for the memlock limits." \
+  "Firefox policies: restart Firefox to pick up /etc/firefox/policies/policies.json."
 
 systemctl daemon-reload

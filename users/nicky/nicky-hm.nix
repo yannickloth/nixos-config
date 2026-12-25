@@ -261,24 +261,20 @@ in
   # because inside the container llama.cpp is baked into the image.
   unsloth-studio.strataGpuHandoff = isP16 || isNike;
 
-  # Strata (Qwen3.8-Flash-Next 125B MoE inference, OpenAI/Anthropic API on
+  # Strata (local NemoChonk-Nano-95B-A7B inference, OpenAI/Anthropic API on
   # localhost). Both inference hosts qualify on the card: laptop-p16's RTX A3000
-  # 12GB and server-nike's RTX 3060 12GB are sm_86, and both have the RAM for the
-  # expert arena (128 GiB and 94 GiB). server-nike ran the same model line before
-  # 2026-11-19 — its own settings.json calibration records 39.4 tok/s on
-  # swift-1.5-iq3_xxs at 131072 context. Each host serves its own :8080; the
-  # LiteLLM proxy (services/litellm-proxy.nix) is the single place that decides
-  # which host the shared ranks point at. `dataOnDataVolume` keeps the model files
-  # on /data (laptop-p16 only, see below).
+  # 12GB and server-nike's RTX 3060 12GB are sm_86, and both have the RAM for
+  # the host-offloaded experts (128 GiB and 94 GiB). Each host serves its own
+  # :8080; the LiteLLM proxy (services/litellm-proxy.nix) is the single place
+  # that decides which host the shared ranks point at. `dataOnDataVolume` keeps
+  # the model files on /data (laptop-p16 only, see below).
   #
-  # Upstream 0.2.23: engine/Control 0.1.70. The Hy4-Flash shape engine is a
-  # separate component fetched on demand; the Qwen 125B keeps the engine this
-  # package builds. Still the 0.2.17 defaults: route-tail-skip OFF, 17 GB RAM free.
-  # The engine is an upstream engine component (versioned, per-file manifest)
-  # built in the Nix store — the app and the Terminal are version-locked together.
-  # All engine tuning (context, KV format, rope scaling, PCIe fraction, pool
-  # workers, adapt-every, spec-min-p) is left to `strata --setup` at runtime.
-  # Nix manages only service lifecycle: start/stop, GPU handoff, deployment layout.
+  # The main engine and the NemoChonk shape engine are built in the Nix store
+  # as upstream engine components (versioned, per-file manifest); the app and
+  # the Terminal are version-locked together. Model tuning (context, memory
+  # placement, reasoning effort) lives in the run config / `strata launch`, not
+  # in Nix policy. Nix manages only service lifecycle: start/stop, GPU handoff,
+  # deployment layout.
   strata = lib.mkIf (isP16 || isNike) {
     enable = true;
     # Shape engines: all Qwen4 geometry headers, plus the four custom shapes.
@@ -678,21 +674,22 @@ in
     EOF
   '';
 
-  # CachyOS: the Strata engine needs a 2 MiB hugetlb pool covering its whole
-  # ~40 GiB arena, and an unlimited RLIMIT_MEMLOCK for the systemd user manager
-  # (the strata unit's LimitMEMLOCK=infinity is capped at the manager's 8 MiB
-  # otherwise). Both live in /etc, which home-manager cannot write. Apply the
-  # bundled installer, but only non-interactively (`sudo -n`) so `home-manager
-  # switch` never blocks: run `sudo -v` beforehand to have it applied, else it
-  # prints the one command. The future NixOS install uses hosts/laptop-p16/
-  # instead and never runs this (isCachyOS is false there).
+  # CachyOS: an unlimited RLIMIT_MEMLOCK for the systemd user manager (the
+  # strata unit's LimitMEMLOCK=infinity is capped at the manager's 8 MiB
+  # otherwise), and keep the hugetlb pool at zero (NemoChonk uses
+  # cudaHostAlloc pinned host RAM, not MAP_HUGETLB). Both live in /etc, which
+  # home-manager cannot write. Apply the bundled installer, but only
+  # non-interactively (`sudo -n`) so `home-manager switch` never blocks: run
+  # `sudo -v` beforehand to have it applied, else it prints the one command.
+  # The future NixOS install uses hosts/laptop-p16/ instead and never runs this
+  # (isCachyOS is false there).
   home.activation.strataHostTuning = lib.mkIf (isP16 && isCachyOS) (
     lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       # Activation scripts run in a restricted environment; make sure sudo is
       # available (it lives on the system PATH, not in the Nix store).
       export PATH="/usr/bin:/usr/sbin:$PATH"
       setup=${../../hosts/laptop-p16/cachyos}
-      if [ "$(cat /proc/sys/vm/nr_hugepages 2>/dev/null || echo 0)" -lt 20480 ] \
+      if [ "$(cat /proc/sys/vm/nr_hugepages 2>/dev/null || echo 0)" -gt 0 ] \
          || [ ! -e /etc/systemd/system/user@.service.d/99-strata-memlock.conf ]; then
         if sudo -n true 2>/dev/null; then
           $DRY_RUN_CMD sudo "$setup/install.sh"
@@ -759,17 +756,18 @@ in
   # inference hosts (strata.defaultConfig below). The UI saves a random API
   # key on every change, breaking the proxy; api_key is always "strata" here.
   #
-  # One model per instance. server-nike serves swift-1.5-iq3_s across both
-  # RTX 3060 cards (layer split), and its 48 GiB hugepage pool covers that
-  # model's 46.84 GiB expert arena. laptop-p16 keeps swift-1.5-iq3_xxs: RAM
-  # is the scarce resource there, and an IQ3_S run misses the arena (see
-  # hosts/laptop-p16/laptop-p16.nix). The two hosts therefore serve different
-  # quants behind the same proxy ranks.
+  # One model per instance: Mistral 5 NemoChonk-Nano-95B-A7B (GSQ-RCO-IQ3_S)
+  # on both hosts, with the same 262144-token context. The engine is
+  # `strata-nemochonk` (packages/strata/nemochonk_engine.nix, installed as the
+  # `nemochonk` shape component). NemoChonk places its experts itself: on a
+  # 12 GB card the experts that do not fit stay pinned in host RAM through
+  # cudaHostAlloc, not MAP_HUGETLB, so the host configs keep vm.nr_hugepages
+  # at 0. The model, Vision shard and tokenizer live under
+  # models/nemochonk/; tokenizer-serve is the converted tokenizer directory
+  # serve writes at its first start.
   #
-  # The vision "exe" carries an engine version in its path; the server
-  # re-points it at the installed component on every start
-  # (Strata's serve/server_parts/http_api.py (line 739), with_current_reader), so the version
-  # written here only has to name the engine folder it was written against.
+  # The run config holds no --ram-gib: serve adds it at every start from the
+  # RAM that is free then (serve/nemochonk_kind.py memory_args).
   home.file.".config/strata/run.json" = {
     text = (import ../../lib).jsonFile (
       let
@@ -777,112 +775,50 @@ in
           if isP16 then "/data/Strata-data" else "${config.home.homeDirectory}/.local/share/Strata-data";
         strataRuntime =
           if isP16 then "/data/strata" else "${config.home.homeDirectory}/.local/share/strata";
-        strataModel =
-          if isNike then
-            {
-              name = "swift-1.5-iq3_s";
-              pack = "swift-iq3_s";
-              dir = "swift-IQ3_S";
-              file = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf";
-              log = "iq3_s-256k.engine.log";
-            }
-          else
-            {
-              name = "swift-1.5-iq3_xxs";
-              pack = "swift-iq3_xxs";
-              dir = "swift-IQ3_XXS";
-              file = "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf";
-              log = "iq3_xxs-256k.engine.log";
-            };
-        strataModelFile = "${strataData}/models/${strataModel.dir}/${strataModel.file}";
-        strataArgs = [
-          "--pack"
-          "${strataData}/packs/${strataModel.pack}"
-          "--native"
-          strataModelFile
-          "--ple-gguf"
-          strataModelFile
-          "--expert-profile"
-          "${strataRuntime}/data/expert-profile.bin"
-          "--expert-cache"
-          "auto"
-          "--prefill"
-          "auto"
-          "--spec"
-          "4"
-          "--spec-min-p"
-          "0.5"
-          "--mtp"
-          "${strataData}/mtp/rt"
-          "--max-context"
+        nemochonkDir = "${strataData}/models/nemochonk";
+        nemochonkModelFile = "${nemochonkDir}/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf";
+        nemochonkVisionFile = "${nemochonkDir}/NemoChonk-Nano-95B-A7B-Vision.strata";
+        nemochonkArgs = [
+          "--model"
+          nemochonkModelFile
+          "--ctx"
           "262144"
-          "--kv"
-          "int8"
-        ]
-        # What `strata launch` wrote on laptop-p16, and what its live engine
-        # receives (verified on the engine cmdline). server-nike's engine
-        # runs without these two flags.
-        ++ lib.optionals isP16 [
-          "--ple-io"
-          "ram"
-        ]
-        ++ [
-          "--kv-resident"
-          "32768"
           "--vision"
-        ]
-        ++ lib.optionals isP16 [ "--prompt-cache-tail" ];
+          nemochonkVisionFile
+          "--vision-mode"
+          "cpu"
+        ];
       in
       {
-        exe = "component:strata-engine";
-        args = strataArgs;
+        exe = "component:strata-nemochonk";
+        args = nemochonkArgs;
         cwd = strataRuntime;
-        tokenizer = "${strataData}/packs/${strataModel.pack}/tokenizer";
-        model_name = strataModel.name;
-        log = "${config.home.homeDirectory}/.local/state/strata/launch/${strataModel.log}";
+        tokenizer = "${nemochonkDir}/tokenizer-serve";
+        model_name = "nemochonk-gsq-rco-iq3_s";
+        arch = "nemochonk";
+        family = "nemochonk";
+        log = "${config.home.homeDirectory}/.local/state/strata/launch/nemochonk-gsq-rco-iq3_s-256k.engine.log";
         lib_dirs = [ ];
         port = 8080;
-        # server-nike splits the model across both cards. gpu_roles keeps the
-        # launch UI's choice: card 0 takes the first layers, card 1 is Main and
-        # is staged last. laptop-p16 serves from its single card; every other
-        # host keeps the one-card default (this file is inert there, but the
-        # value stays host-neutral like the original).
-        gpu =
-          if isNike then
-            [
-              0
-              1
-            ]
-          else
-            0;
+        drafting = "off";
+        gpu = 0;
         gpus_asked = true;
-        vision = {
-          exe = "${config.home.homeDirectory}/.local/share/strata/components/engine/0.1.94-linux-x86_64-cuda/strata-vision";
-          mmproj = "${strataData}/models/mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf";
-          model = strataModelFile;
-          gpu = false;
-          max_tokens = 300;
-          threads = if isNike then 16 else 12;
+        nemochonk_vision = nemochonkVisionFile;
+        nemochonk_vision_device = "cpu";
+        nemochonk_vision_ram_gib = 1.62;
+        sampling = {
+          temperature = 1.0;
+          top_p = 1.0;
+          min_p = 0.005;
         };
         api_monitor = true;
         idle_unload_s = 0;
-        env = {
-          STRATA_ADAPT_OVERLAP = "0";
-        };
         # args_written and args_derived record what `strata --setup` last wrote;
         # they carry the same engine arguments.
-        args_written = strataArgs;
-        args_derived = strataArgs;
+        args_written = nemochonkArgs;
+        args_derived = nemochonkArgs;
         api_key = config.strata.apiKey; # always "strata"
         open_browser = false;
-      }
-      // lib.optionalAttrs isNike {
-        gpu_roles = {
-          "0" = "helper";
-          "1" = "main";
-        };
-        gpu_order = "as_given";
-        layer_split = "auto";
       }
     );
   };

@@ -1,23 +1,16 @@
 # CachyOS host tuning for Strata (laptop-p16)
 
 laptop-p16 runs **CachyOS + standalone home-manager** (`users/flake.nix`), so
-the NixOS system modules do not apply here. Two engine requirements therefore
-live in `/etc`:
+the NixOS system modules do not apply here. One engine requirement and one
+disabled reservation therefore live in `/etc`:
 
-- **2 MiB hugetlb pool** large enough for Strata's whole expert arena. The
-  arena is one large anonymous mmap with `MAP_HUGETLB|MAP_HUGE_2MB`
-  (`src/core/pinned.cu`); the mmap is all-or-nothing, so a pool even one page
-  short makes the whole arena fall back to 4 KiB pages (8.3M TLB entries). Size
-  it for the arena this host serves (engine logs from server-nike, 2026-11-29):
-  IQ3_XXS is 39.97 GiB = 20465 pages and IQ3_S is 46.84 GiB = 23983 pages.
-  This host serves **IQ3_XXS only**, so `22528` = 44 GiB covers it with 2063
-  pages (4.03 GiB) of headroom and returns 4 GiB to a host that runs at ~3 GiB
-  free. IQ3_S lives on server-nike (48 GiB pool there). A move to IQ3_S here
-  needs `25600` = 50 GiB and the RAM to back it: on 44 GiB an IQ3_S run misses
-  its arena by 1455 pages and reads experts from the file (3.6 tok/s measured,
-  against 67-70 tok/s when covered).
+- **No hugetlb pool**: the served model is NemoChonk (`strata-nemochonk`),
+  whose host tier pins experts through `cudaHostAlloc`, not `MAP_HUGETLB`.
+  `99-strata-hugepages.conf` explicitly sets `vm.nr_hugepages = 0` so the 44 GiB
+  (22528 pages) the main engine once reserved for its Swift 1.5 /
+  Qwen3.8-Flash-Next expert arena returns to normal RAM.
 - **Unlimited `RLIMIT_MEMLOCK`** for nicky's shells and for the systemd user
-  manager, because `MAP_HUGETLB` charges the mapping to `MEMLOCK`. The strata
+  manager, for the CUDA host allocations that pin the model's RAM. The strata
   user unit already sets `LimitMEMLOCK=infinity` (`packages/strata/home.nix`),
   but that is capped by the user manager's inherited 8 MiB without the drop-in.
 
@@ -47,20 +40,19 @@ these four files are declarative (`boot.kernel.sysctl`,
 `security.pam.loginLimits`, `programs.firefox.policies`, and
 `hosts/laptop-p16/data-volume.nix` for `/data`).
 
-Then **reboot** (or re-login). The hugepage pool is reserved by systemd-sysctl
-early at boot, before Strata starts, so it never competes with the live pinned
-arena. Verify:
+Then **reboot** (or re-login). The sysctl file keeps the hugetlb pool at zero
+at boot and `install.sh` also sets it to zero live; the memlock limit needs the
+next login/reboot. Verify:
 
 ```sh
-grep HugePages_Total /proc/meminfo          # 22528
+grep HugePages_Total /proc/meminfo          # 0
 ulimit -l                                   # unlimited
 ```
 
 ### Swappiness (Strata's cold load)
 
-The engine's cold load faults in ~24 GiB of model file pages and `mlock`s
-them while the desktop and the 44 GiB parked hugepage pool share the rest of
-the 125 GiB. A high `vm.swappiness` (CachyOS's stock value is 100-150) spends
+The engine's cold load faults in model file pages and `mlock`s them while the
+desktop shares the 125 GiB. A high `vm.swappiness` (CachyOS's stock value is 100-150) spends
 that time compressing anonymous pages into zram instead of dropping file
 cache. The live cold load ran ~869 s here versus ~116 s on server-nike
 (measured 2026-11-22); part of the gap is that reclaim work, part is the

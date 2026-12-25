@@ -43,7 +43,7 @@ in
   imports = [ ../ai-slice.nix ];
 
   options.strata = {
-    enable = mkEnableOption "Strata (local Qwen3.8-Flash-Next 125B MoE inference, OpenAI/Anthropic API on localhost)";
+    enable = mkEnableOption "Strata (local NemoChonk-Nano-95B-A7B inference, OpenAI/Anthropic API on localhost)";
 
     # Which shape engines to build alongside the main engine. Each shape is a
     # geometry-specific build of the same C++ source, installed as its own
@@ -373,7 +373,7 @@ in
 
       systemd.user.services.strata = {
         Unit = {
-          Description = "Strata server (${if cfg.preloadEngine then "engine preloaded at start" else "engine loads on demand"}; Unsloth Studio's 125B endpoint)";
+          Description = "Strata server (${if cfg.preloadEngine then "engine preloaded at start" else "engine loads on demand"}; Unsloth Studio's local model endpoint)";
           After = [ "network-online.target" ];
           # Unlimited restarts: a unit that gives up would leave Studio's 125B
           # endpoint dead. StartLimit* belongs in [Unit] - in [Service] systemd

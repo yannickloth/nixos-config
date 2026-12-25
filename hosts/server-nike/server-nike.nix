@@ -223,8 +223,8 @@ with lib;
   };
 
   # Strata runs on server-nike beside Unsloth Studio (both 12 GB sm_86 cards,
-  # each host serves its own :8080). The hugepage pool and the locked-memory
-  # limits below are gated on nicky's profile enabling Strata here.
+  # each host serves its own :8080). The locked-memory limits below are gated
+  # on nicky's profile enabling Strata here.
 
   # Bootloader — keep 5 generations max to prevent EFI partition fill-up.
   boot.loader.systemd-boot.enable = true;
@@ -240,40 +240,15 @@ with lib;
   roles.nix.maxJobs = 16;
   roles.nix.cores = 0;
 
-  # Strata's expert arena uses MAP_HUGETLB|MAP_HUGE_2MB and needs the whole mmap
-  # covered (all-or-nothing, else it falls back to 4 KiB pages).
-  #
-  # Size the pool for the LARGEST arena this host serves, not for the smallest.
-  # The engine logs of 2026-11-29 give the two sizes this host asks for:
-  #   iq3_xxs  39.97 GiB = 20465 pages  (7 run logs, 128k and 256k contexts)
-  #   iq3_s    46.84 GiB = 23983 pages  (Swift 1.5 and Qwen3.8-Flash-Next logs)
-  # 22528 pages (44 GiB) covered iq3_xxs with 2063 pages to spare, and could not
-  # cover iq3_s: that arena is 1455 pages (2.84 GiB) more than the old pool.
-  # On that pool the iq3_xxs runs got the arena ("expert arena: hugetlb 2 MB
-  # pages") and decoded at 67-70 tok/s; the iq3_s runs did not ("not enough RAM
-  # for the expert arena ... this run reads the experts from the file") and
-  # decoded at 3.6 tok/s (Swift) and 14.1 tok/s (Qwen). Only the pool size is
-  # asserted here: the iq3_s logs also show the arena waiting 20 s for another
-  # engine to exit, so free RAM at load time matters as well.
-  # 24576 * 2 MiB = 48 GiB covers the iq3_s arena and leaves 593 pages (1.16 GiB)
-  # of headroom. This host keeps 48 GiB because it serves IQ3_S (46.84 GiB
-  # arena): 94 GiB total, 46 GiB left after the pool. The shards were already
-  # staged here, and this host has the RAM for it.
-  # laptop-p16 runs 22528 (44 GiB) instead - it serves IQ3_XXS only, and its
-  # RAM is the scarce resource there (see hosts/laptop-p16/laptop-p16.nix).
-  # vm.nr_overcommit_hugepages stays 0: the arena must be fully covered at
-  # mmap time.
-  #
-  # Only reserve it while nicky's home-manager profile enables Strata here; a
-  # fixed pool is parked RAM that normal allocations cannot use, and Unsloth
-  # Studio runs beside Strata on this host.
-  boot.kernel.sysctl."vm.nr_hugepages" = lib.mkIf (config.home-manager.users.nicky.strata.enable
-    or false
-  ) 24576;
+  # No hugetlb pool: the served model is NemoChonk (strata-nemochonk), whose
+  # host tier pins experts with cudaHostAlloc, not MAP_HUGETLB. A reserved
+  # pool would only park RAM that normal allocations cannot use (the old 48 GiB
+  # pool served the main engine's Swift 1.5 / Qwen3.8-Flash-Next arena). Keep
+  # it explicitly at zero so a switch clears any reservation left from boot.
+  boot.kernel.sysctl."vm.nr_hugepages" = 0;
 
-  # Strata's expert arena uses MAP_HUGETLB|MAP_HUGE_2MB; that needs both the
-  # global hugepage pool (boot.kernel.sysctl) and an unlimited locked-memory
-  # limit for the process doing the mmap.
+  # Unlimited locked-memory limit for the process that pins the model's host
+  # RAM (CUDA host allocations and memory locking):
   # - PAM login limits cover interactive shells after login/reboot.
   # - systemd's system-wide default also raises the limit for the user manager
   #   and all user units (including the strata service and any systemd-run
