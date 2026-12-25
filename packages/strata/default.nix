@@ -193,6 +193,18 @@ let
       mkdir -p $out/share/strata
       cp -r terminal/* $out/share/strata/
       install -m644 terminal/VERSION $out/share/strata/ 2>/dev/null || true
+      # Upstream 0.2.42 pins the NemoChonk GSQ-RCO GGUFs to an ISTA-DASLab
+      # Hugging Face revision (113bcf6123ac) that no longer exists (the repo was
+      # rewritten; the files at current revision e91443894077 still have the
+      # exact sizes and SHA-256 hashes pinned in nemochonk_family.py). Point the
+      # downloader at the live revision so `strata launch` does not stop with
+      # "update Strata" when it selects a GSQ-RCO build.
+      substituteInPlace $out/share/strata/data/nemochonk-sources.json \
+        --replace-fail "113bcf6123acaa456a3cba0e9427f029387358e4" "e91443894077fb5c48c426c242fe05e277bf9137"
+      substituteInPlace $out/share/strata/strata_control/nemochonk_family.py \
+        --replace-fail "113bcf6123acaa456a3cba0e9427f029387358e4" "e91443894077fb5c48c426c242fe05e277bf9137"
+      substituteInPlace $out/share/strata/tests/terminal/test_nemochonk_gsqrco.py \
+        --replace-fail "113bcf6123acaa456a3cba0e9427f029387358e4" "e91443894077fb5c48c426c242fe05e277bf9137"
       runHook postInstall
     '';
   };
