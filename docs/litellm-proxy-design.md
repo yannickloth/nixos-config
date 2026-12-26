@@ -183,8 +183,8 @@ Nemotron is 04-l-sergeant's last-resort tier:
 
 | Local model | Role |
 | --- | --- |
-| `swift-1.5-iq3_s` (Swift 1.5 IQ3_S, served by Strata on **server-nike**) | 04-l-sergeant order 1, 10-l-second-lieutenant order 2, 08-l-warrant-officer / 08-l-warrant-officer-v order 2, 11-l-lieutenant / 11-l-lieutenant-v — each rank normally carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count). While laptop-p16 is in repair (2026-12-22), only the server-nike loopback rows are active |
-| `swift-1.5-iq3_xxs` (the same family, IQ3_XXS, served by Strata on **laptop-p16**) | the same six ranks at the same orders, weight 35 — all commented out while laptop-p16 is in repair (2026-12-22). The quant differs per instance: server-nike's 48 GiB hugepage pool covers the IQ3_S arena, while laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models") |
+| `nemochonk-gsq-rco-iq3_s` (NemoChonk GSQ-RCO-IQ3_S, served by Strata on **both** hosts since 2026-12-25) | 04-l-sergeant order 1, 10-l-second-lieutenant order 2, 08-l-warrant-officer / 08-l-warrant-officer-v order 2, 11-l-lieutenant / 11-l-lieutenant-v — each rank normally carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count). While laptop-p16 is in repair (2026-12-22), only the server-nike loopback rows are active |
+| `swift-1.5-iq3_s` / `swift-1.5-iq3_xxs` (legacy ids the rows still send) | not Strata catalog ids: the resident NemoChonk engine answers them. The per-host quant split they encoded (server-nike's 48 GiB hugepage pool vs laptop-p16's RAM bound) ended with the model move — no host reserves a hugepage pool now (docs/ai-ranks.md, "Local models") |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | 04-l-sergeant order 2 — only when the Strata engine cannot answer |
 
 **How the two-instance pair works.** LiteLLM has no cross-`model_name`

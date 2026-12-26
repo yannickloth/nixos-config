@@ -429,20 +429,35 @@ let
 
   # The resident Strata model, one per host (one model per engine — a swap
   # costs a full load; see docs/litellm-proxy-design.md "Local model policy").
-  # server-nike serves swift-1.5-iq3_s: its 48 GiB hugepage pool covers that
-  # model's 46.84 GiB expert arena, and both RTX 3060 cards hold the layers.
-  # laptop-p16 keeps swift-1.5-iq3_xxs: RAM is the scarce resource there
-  # (hosts/laptop-p16/laptop-p16.nix). `strata launch` writes --max-context
-  # 262144 and the live GET /v1/models reports n_ctx 262144 on both hosts.
-  # Output 65536 sits inside the shared window, same as the 11-l-lieutenant rank card.
+  # Both inference hosts serve the same model since 2026-12-25: NemoChonk
+  # GSQ-RCO-IQ3_S (run.json model_name `nemochonk-gsq-rco-iq3_s`). The ids
+  # below are the legacy rank names — they are not Strata catalog ids, so the
+  # resident engine answers them regardless. NemoChonk pins its host-RAM
+  # experts with cudaHostAlloc (no hugepage pool; see
+  # hosts/laptop-p16/laptop-p16.nix). The run config writes --ctx 262144 and
+  # the live GET /v1/models reports n_ctx 262144 on both hosts.
+  # Measured on server-nike, 2026-12-26: prefill 557 tok/s, decode 9.4 tok/s;
+  # prompt and generation share the one 262144 window (serve advertises
+  # output 262136: the whole room).
+  # input 131072 caps opencode's compaction WINDOW: the summarize request
+  # carries the whole conversation (auto-compaction at ~85% of the window =
+  # ~111k tokens, a ~200 s prefill), so roughly half the served window stays
+  # free as summary output room. At the old full-window cards the summarize
+  # prompt itself filled the engine (a 258467-token prompt measured in the
+  # engine's last_timings), leaving ~3.7k of output room, and compaction
+  # failed with "Compaction summary reached the output token limit"
+  # (opencode.log 2026-12-25).
+  # output 131072 is what a request may name; serve lowers it to the room the
+  # prompt leaves (fit_max_tokens), so the cap costs nothing on long prompts.
   strataModelCard = id: {
     name = "${id} @ Strata (local engine)";
-    attachment = true; # both quants serve the proxy's vision slots (pixel
-    # tests passed; live /v1/models reports input_modalities text+image), so
-    # the direct path keeps a vision slot while the gateway is down
+    attachment = true; # the engine reads images (live /v1/models reports
+    # input_modalities text+image), so the direct path keeps a vision slot
+    # while the gateway is down
     limit = {
       context = 262144;
-      output = 65536;
+      input = 131072;
+      output = 131072;
     };
   };
   strataModelsNike = {
@@ -500,6 +515,13 @@ let
       settings = {
         baseURL = proxyBaseURL;
         apiKey = keyfile "litellm-proxy";
+        # 15 min for response headers (default 5): a compaction summarize
+        # request prefills the whole compaction window before its first
+        # token — 463 s measured at 258k prompt tokens on the local engine
+        # (the 2026-12-22/23 "Timed out waiting for response headers"
+        # failures). chunkTimeout keeps the 15-min default: once decoding,
+        # chunks arrive per token.
+        headerTimeout = 900000;
       };
       models = {
         # --- rank ladder: every model of the ranked providers holds a rank slot.
@@ -510,19 +532,24 @@ let
           name = "04-l-sergeant — fast executor";
           # order 1 = Strata on server-nike (n_ctx 262144, the served window);
           # order 2 = Studio Nemotron (128256) when the Strata engine cannot
-          # answer. Output 65536 sits inside both windows (prompt and
-          # generation share one n_ctx), same as 11-l-lieutenant.
+          # answer. input 131072 sizes opencode's compaction window to the
+          # slow-prefilling Strata path (see strataModelCard above). output
+          # stays 65536 because the order-2 engine's own window is 128256 — a
+          # larger advertised output would overstate that tier.
           limit = {
             context = 262144;
+            input = 131072;
             output = 65536;
           };
         };
         "08-l-warrant-officer" = {
           name = "08-l-warrant-officer — workhorse (local)";
           # Text-only rank; the vision slot is 08-l-warrant-officer-v.
-          # Local Strata serves 262144 on both hosts, so the group has one window.
+          # Both hosts serve the same window; input 131072 sizes opencode's
+          # compaction window (see strataModelCard above).
           limit = {
             context = 262144;
+            input = 131072;
             output = 32768;
           };
         };
@@ -532,14 +559,17 @@ let
           # the vision contract
           limit = {
             context = 262144;
+            input = 131072;
             output = 32768;
           };
         };
         "10-l-second-lieutenant" = {
           name = "10-l-second-lieutenant — local Strata reasoning";
-          # Local Strata serves 262144 on both hosts, so the group has one window.
+          # input 131072 sizes opencode's compaction window (see
+          # strataModelCard above).
           limit = {
             context = 262144;
+            input = 131072;
             output = 32768;
           };
         };
@@ -547,28 +577,36 @@ let
           name = "11-l-lieutenant — deep reasoning (default)";
           reasoning = true;
           # Text-only rank; the vision slot is 11-l-lieutenant-v (same model).
-          # Context is the window the engine actually SERVES, not what the model
-          # can do natively: `strata launch` writes --max-context 262144 into the
-          # run config, and live `GET :8080/v1/models` reports n_ctx 262144 on
-          # both hosts. The 384K the model supports natively is not what these
-          # cards serve.
-          # Output 65536 sits INSIDE that window: the engine's 262144 is one
-          # shared n_ctx (prompt and generation come out of the same capacity),
-          # so a full 65536-token answer only fits a short prompt, and a long
-          # prompt leaves proportionally less.
+          # Context is the window the engine actually SERVES, not a native
+          # model claim: the run config writes --ctx 262144 and live
+          # `GET :8080/v1/models` reports n_ctx 262144 on both hosts.
+          # output 131072 — maximized for this rank (2026-12-26, after the
+          # compaction summaries died at the old 65536 cap): the engine clamps
+          # a request to the room the prompt leaves (fit_max_tokens), so the
+          # raised cap costs nothing on long prompts and doubles the budget
+          # on short ones. Physical bound: prompt + output share the one
+          # 262144 window, and at the measured 9.4 tok/s a full-cap answer
+          # would run for hours — the model's stop token is the practical
+          # limit, not the card. input 131072 keeps opencode's compaction
+          # window at half the served window so the summarize request
+          # (~111k tokens, ~200 s prefill at the measured 557 tok/s) leaves
+          # ~150k of output room; see strataModelCard above.
           limit = {
             context = 262144;
-            output = 65536;
+            input = 131072;
+            output = 131072;
           };
         };
         "11-l-lieutenant-v" = {
           name = "11-l-lieutenant-v — deep reasoning, multimodal";
           reasoning = true;
           attachment = true; # same model as 11-l-lieutenant; the -v slot carries vision
-          # Same deployment, same served window as `11-l-lieutenant` (see above).
+          # Same deployment, same served window and limits as `11-l-lieutenant`
+          # (see above).
           limit = {
             context = 262144;
-            output = 65536;
+            input = 131072;
+            output = 131072;
           };
         };
         "12-r-captain" = {
@@ -759,6 +797,8 @@ let
       settings = {
         baseURL = "http://server-nike:8080/v1";
         apiKey = "strata";
+        # Same compaction-prefill budget as the proxy provider (see there).
+        headerTimeout = 900000;
       };
       models = strataModelsNike;
     };
@@ -784,6 +824,8 @@ let
       settings = {
         baseURL = "http://laptop-p16:8080/v1";
         apiKey = "strata";
+        # Same compaction-prefill budget as the proxy provider (see there).
+        headerTimeout = 900000;
       };
       models = strataModelsP16;
     };

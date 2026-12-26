@@ -123,25 +123,31 @@ until a new paid Inference Token exists.
 
 | Model | Rank | Purpose |
 |---|---|---|
-| `swift-1.5-iq3_s` (Swift 1.5 Flash-Next, IQ3_S, via Strata on **server-nike**) | 04-l-sergeant (OR-4) order 1, 11-l-lieutenant (OF-1b) order 1, 11-l-lieutenant-v order 1, 08-l-warrant-officer (OR-8) order 2, 08-l-warrant-officer-v order 2, 10-l-second-lieutenant (OF-1a) order 2 | One of two Strata instances. In the NixOS proxy (server-nike) **every** local rank normally carries a deployment on **both** hosts, weighted 65/35 (this host 65; the router picks by in-flight count since 2026-12-11, so the weights are provenance only), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. While laptop-p16 is in repair (2026-12-22) the p16 rows are commented out, so only server-nike's loopback rows are active. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model per instance serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
-| `swift-1.5-iq3_xxs` (the same model family, IQ3_XXS, via Strata on **laptop-p16**) | the same six rows at the same orders, weight 35 (provenance only: `least-busy` picks the free engine) | The same logical engine's second half; the `-v` slots use it too. It keeps the smaller quant because laptop-p16 is RAM-bound: an IQ3_S run misses the expert arena there. Completely unavailable while laptop-p16 is in repair (2026-12-22): its peer rows are commented out on server-nike and its direct provider exists only on laptop-p16 itself. |
+| `nemochonk-gsq-rco-iq3_s` (NemoChonk-Nano-95B-A7B-Preview, GSQ-RCO-IQ3_S, via Strata on **server-nike** and **laptop-p16**, 2026-12-25) | 04-l-sergeant (OR-4) order 1, 11-l-lieutenant (OF-1b) order 1, 11-l-lieutenant-v order 1, 08-l-warrant-officer (OR-8) order 2, 08-l-warrant-officer-v order 2, 10-l-second-lieutenant (OF-1a) order 2 | The one resident Strata model, same on both hosts. In the NixOS proxy (server-nike) **every** local rank normally carries a deployment on **both** hosts, weighted 65/35 (this host 65; the router picks by in-flight count since 2026-12-11, so the weights are provenance only), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. While laptop-p16 is in repair (2026-12-22) the p16 rows are commented out, so only server-nike's loopback rows are active. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model per instance serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
+| `swift-1.5-iq3_s` / `swift-1.5-iq3_xxs` (legacy rank ids) | the same rows | What the proxy rows still SEND. Neither is a Strata catalog id, so the resident NemoChonk engine answers them regardless. The per-host quant split these ids once named ended on 2026-12-25; renaming the ids in the proxy and opencode tables is deferred. |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | 04-l-sergeant (OR-4) fallback | Answers only when the Strata engine is absent; it costs a model load. |
 
-**Quant tier differs per host on purpose.** `server-nike` serves
+**One quant on both hosts.** Until 2026-12-25 the hosts split the Swift
+Qwen3.8-Flash-Next quants: `server-nike` served
 `Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S` (46.84 GiB expert arena; KLD 0.144674
-against Swift BF16): its 48 GiB hugepage pool (`vm.nr_hugepages` 24576 covers
-the 23983-page arena) and its two RTX 3060 cards hold it. `laptop-p16` serves
-`...-IQ3_XXS` (39.97 GiB arena; KLD 0.240139): RAM is the scarce resource
-there, and its 44 GiB pool is 1455 pages short of the IQ3_S arena, so an IQ3_S
-run would read experts from the file (3.6 tok/s measured, against 67-70 tok/s
-when covered). The two hosts therefore put two quantizations behind one proxy
-rank. That is accepted because the GSQ-RCO card reports ~100% BF16 recovery at
-both tiers and its task averages do not order monotonically with KLD, so the
-quality difference does not resolve at task level — while the throughput cost
-of IQ3_S on laptop-p16 would be large. The earlier policy was one tier on both
-hosts; server-nike moved to IQ3_S on 2026-12-09.
+against Swift BF16) behind a 48 GiB hugepage pool, `laptop-p16` served
+`...-IQ3_XXS` (39.97 GiB arena; KLD 0.240139) behind 44 GiB, because an IQ3_S
+run there would have read experts from the file (3.6 tok/s measured, against
+67-70 tok/s when covered). The served model is now Mistral 5
+NemoChonk-Nano-95B-A7B-Preview (GSQ-RCO-IQ3_S) on both hosts: NemoChonk places
+its experts itself and pins the host tier with cudaHostAlloc, not MAP_HUGETLB,
+so neither host reserves a hugepage pool any more (`vm.nr_hugepages = 0` on
+both; hosts/laptop-p16/cachyos keeps the sysctl file at zero too). Measured on
+server-nike 2026-12-26: prefill 557 tok/s, decode 9.4 tok/s (hybrid placement,
+about 21% of the expert tiles in VRAM). The Swift measurements above are
+history of the retired deployment.
 
 ## Reasoning effort and thinking budget (Strata)
+
+> 2026-12-26: the measurements in this section are from the retired Swift 1.5
+> deployment. The resident model is now NemoChonk-Nano-95B-A7B (default effort
+> `high`); the per-rank pinning policy below stands unchanged, and the
+> GPQA/thinking-token trade-offs have not been re-measured on it.
 
 Strata accepts `reasoning_effort` on `POST /v1/chat/completions` and maps the
 client spelling onto the three levels the model template knows

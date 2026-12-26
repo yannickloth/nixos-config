@@ -7,9 +7,10 @@
 # deployments when server-nike is unreachable, so server-nike is where the
 # global spend log and latency metrics live. Every other host reaches the
 # server-nike instance over Tailscale (http://server-nike:4000/v1). server-nike
-# hosts the proxy next to the swift-1.5 pool: two Strata instances, one per
-# host (server-nike serves swift-1.5-iq3_s, laptop-p16 serves
-# swift-1.5-iq3_xxs — see "Local model policy" in docs/litellm-proxy-design.md).
+# hosts the proxy next to the resident Strata engine: two Strata instances, one
+# per host, both serving NemoChonk GSQ-RCO-IQ3_S since 2026-12-25 (the rows
+# send the legacy rank ids swift-1.5-*, which Strata accepts as non-catalog
+# ids — see "Local model policy" in docs/litellm-proxy-design.md).
 # Three classes of model name:
 #   - the rank ladder of docs/ai-ranks.md. Every model of every ranked provider
 #     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API —
@@ -192,13 +193,15 @@ let
 
   # The proxy configuration. Rationale for every section:
   # docs/litellm-proxy-design.md ("The configuration" + doc references).
-  # Measured Strata throughput per engine: server-nike ~65-70 tok/s,
-  # laptop-p16 ~35-40. The loopback row is this host's own engine, so its
-  # weight and model follow the host, not the file: server-nike serves
-  # swift-1.5-iq3_s, laptop-p16 serves swift-1.5-iq3_xxs (one model per
-  # instance; docs/ai-ranks.md, "Local models"). CachyOS is the same machine
-  # as laptop-p16 (packages/litellm-proxy/home.nix), so its rows are all 35
-  # and IQ3_XXS.
+  # The loopback row is this host's own engine, so its weight and model id
+  # follow the host, not the file. Since 2026-12-25 both instances serve the
+  # SAME resident model, NemoChonk GSQ-RCO-IQ3_S (run.json model_name
+  # nemochonk-gsq-rco-iq3_s; measured 2026-12-26 on server-nike: prefill
+  # 557 tok/s, decode 9.4 tok/s). The swift-1.5-* ids are legacy rank names;
+  # Strata accepts any non-catalog id, so the rows still reach the resident
+  # engine (docs/ai-ranks.md, "Local models"). CachyOS is the same machine
+  # as laptop-p16 (packages/litellm-proxy/home.nix), so its rows keep the
+  # p16 id and weight.
   localStrataWeight = if config.networking.hostName == "laptop-p16" then "35" else "65";
   localStrataModel =
     if config.networking.hostName == "laptop-p16" then "swift-1.5-iq3_xxs" else "swift-1.5-iq3_s";
@@ -252,11 +255,19 @@ let
       # ---------------------------------------------------------------------------
       # Standing stack (local): the auto-fallback ladder
       #
-      # One Strata model per instance: server-nike serves swift-1.5-iq3_s
-      # (loopback, co-located with the proxy) and laptop-p16 serves
-      # swift-1.5-iq3_xxs (one Tailscale hop). Same family, different quant:
-      # server-nike's 48 GiB hugepage pool covers the IQ3_S arena, and
-      # laptop-p16 is RAM-bound (docs/ai-ranks.md, "Local models").
+      # One Strata model per instance: server-nike (loopback, co-located with
+      # the proxy) and laptop-p16 (one Tailscale hop). Since 2026-12-25 both
+      # serve the same resident model, NemoChonk GSQ-RCO-IQ3_S; the rows keep
+      # the legacy swift-1.5-* ids (Strata accepts non-catalog ids).
+      # No hugepage pool: NemoChonk pins its host-RAM experts with
+      # cudaHostAlloc (docs/ai-ranks.md, "Local models").
+      # Timeouts on every local row: a compaction summarize request prefills
+      # the whole opencode compaction window (~131k tokens, ~200 s at the
+      # measured 557 tok/s; the full served window 262k took 463 s) before
+      # its first token, so stream_timeout 180 timed it out (opencode.log
+      # 2026-12-22/23). 1800 s first-token, 3600 s whole-request: at the
+      # measured 9.4 tok/s decode, 3600 s still bounds a runaway answer to
+      # about 34k tokens while letting a long summary finish.
       # LiteLLM has NO cross-model_name deployment reference: a model_name cannot
       # "use" another model_name's deployments. So every rank that uses Strata
       # carries the instance pair itself — two same-order deployments, one per
@@ -309,8 +320,8 @@ let
           reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
-          timeout: 300
-          stream_timeout: 180      # first-token budget covers the lazy load
+          timeout: 3600
+          stream_timeout: 1800     # first-token budget covers the compaction-window prefill
           num_retries: 1          # local: one retry, then move on
           max_parallel_requests: 1
         model_info:
@@ -333,8 +344,8 @@ let
       #     reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
       #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
       #     order: 1
-      #     timeout: 300
-      #     stream_timeout: 180
+      #     timeout: 3600
+      #     stream_timeout: 1800
       #     num_retries: 1          # local: one retry, then move on
       #     max_parallel_requests: 1
       #   model_info:
@@ -375,8 +386,8 @@ let
           reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
-          timeout: 600
-          stream_timeout: 180
+          timeout: 3600
+          stream_timeout: 1800
           num_retries: 1
           max_parallel_requests: 1
         model_info:
@@ -399,8 +410,8 @@ let
       #     reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
       #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
       #     order: 2
-      #     timeout: 600
-      #     stream_timeout: 180
+      #     timeout: 3600
+      #     stream_timeout: 1800
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
@@ -422,8 +433,8 @@ let
           reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
-          timeout: 600
-          stream_timeout: 180
+          timeout: 3600
+          stream_timeout: 1800
           num_retries: 1
           max_parallel_requests: 1
         model_info:
@@ -445,8 +456,8 @@ let
       #     reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
       #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
       #     order: 2
-      #     timeout: 600
-      #     stream_timeout: 180
+      #     timeout: 3600
+      #     stream_timeout: 1800
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
@@ -470,8 +481,8 @@ let
           reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
-          timeout: 600
-          stream_timeout: 180
+          timeout: 3600
+          stream_timeout: 1800
           num_retries: 1
           max_parallel_requests: 1
         model_info:
@@ -492,8 +503,8 @@ let
       #     reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
       #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
       #     order: 2
-      #     timeout: 600
-      #     stream_timeout: 180
+      #     timeout: 3600
+      #     stream_timeout: 1800
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
@@ -523,8 +534,8 @@ let
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 1
-          timeout: 600
-          stream_timeout: 180
+          timeout: 3600
+          stream_timeout: 1800
           num_retries: 1
           max_parallel_requests: 1
         model_info:
@@ -541,8 +552,8 @@ let
       #     weight: 35
       #     api_key: strata            # both engines accept the strata key
       #     order: 1
-      #     timeout: 600
-      #     stream_timeout: 180
+      #     timeout: 3600
+      #     stream_timeout: 1800
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
@@ -568,8 +579,8 @@ let
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
           order: 1
-          timeout: 600
-          stream_timeout: 180
+          timeout: 3600
+          stream_timeout: 1800
           num_retries: 1
           max_parallel_requests: 1
         model_info:
@@ -586,8 +597,8 @@ let
       #     weight: 35
       #     api_key: strata            # both engines accept the strata key
       #     order: 1
-      #     timeout: 600
-      #     stream_timeout: 180
+      #     timeout: 3600
+      #     stream_timeout: 1800
       #     num_retries: 1
       #     max_parallel_requests: 1
       #   model_info:
