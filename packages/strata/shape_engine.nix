@@ -6,7 +6,7 @@
 # It has its own manifest (schema 2, with `"shape": "<name>"`) so the Strata
 # engine's scan (which only looks in `components/engine/`) never sees it.
 #
-# Available geometry headers in the v0.2.42 tag:
+# Available geometry headers in the v0.2.44 tag:
 #   flash_next  (the default engine, already built in engine.nix)
 #   q4_lite     (compact Qwen4, ~7 GB VRAM)
 #   q4_mid      (medium Qwen4, ~12 GB VRAM)
@@ -38,10 +38,10 @@
   strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.42";
-    hash = "sha256-yVk/gXzUbzoS79+4GXgj+HnPvE04PNmlhWt0Mjou7Vo=";
+    rev = "v0.2.44";
+    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
   },
-  engineVersion ? "0.1.94",
+  engineVersion ? "0.1.96",
   isCachyOS ? false,
 }:
 let

@@ -6,12 +6,14 @@
 # (`strata-nemochonk`). It reads pictures through its own vision reader and
 # carries no dependency on the main engine's ggml/llama-cpp backends.
 #
-# Upstream 0.2.42 ships the PR #10138 engine tree (build.py's "pr" dialect):
-# the standalone build has CMAKE_CUDA_ARCHITECTURES (not NEMOCHONK_CUDA) and the
-# shipped program is the `ncx` target, the .strata v3.1 pack runtime. The
-# release script copies it to `strata-nemochonk` and sets NCX_FLEET_RPATH=OFF;
-# this package does the same. The `strata-nemochonk` CMake target in the same
-# tree is the older nc_main runner and is not the program Control starts.
+# Upstream 0.2.42 first shipped the PR #10138 engine tree (build.py's "pr"
+# dialect); 0.2.44 keeps the same tree shape (its 4-vendor GSQ-RCO pass added
+# ncx_topk_par.cuh and tuned the ncx kernels) and the shipped program is still
+# the `ncx` target, the .strata v3.1 pack runtime. The standalone build has
+# CMAKE_CUDA_ARCHITECTURES (not NEMOCHONK_CUDA) and the release script copies
+# it to `strata-nemochonk` and sets NCX_FLEET_RPATH=OFF; this package does the
+# same. The `strata-nemochonk` CMake target in the same tree is the older
+# nc_main runner and is not the program Control starts.
 #
 # Usage from default.nix:
 #   nemochonkComponent = callPackage ./nemochonk_engine.nix {
@@ -34,10 +36,10 @@
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.42";
-    hash = "sha256-yVk/gXzUbzoS79+4GXgj+HnPvE04PNmlhWt0Mjou7Vo=";
+    rev = "v0.2.44";
+    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
   }
-, engineVersion ? "0.1.94"
+, engineVersion ? "0.1.96"
 , isCachyOS ? false
 }:
 let

@@ -1,4 +1,4 @@
-# Strata 0.2.42 — NixOS packaging.
+# Strata 0.2.44 — NixOS packaging.
 #
 # Upstream 0.2.16 restructured the repo (Terminal → terminal/, Engine → engine/),
 # and 0.2.16+ ships the engine as a versioned "component" with a per-file
@@ -16,14 +16,14 @@
 # lives in the runtime directory, untouched by Nix.
 #
 # Since Strata 0.2.0 the tree holds three separately versioned products: the
-# engine (0.1.94), the Terminal (0.2.42, `strata.py` + `strata_cli`), and the
-# desktop app (0.2.42). The engine is versioned apart from the app. The desktop
+# engine (0.1.96), the Terminal (0.2.44, `strata.py` + `strata_cli`), and the
+# desktop app (0.2.44). The engine is versioned apart from the app. The desktop
 # AppImage is packaged separately (desktop.nix) and version-locked to the
 # Terminal in the flake declaration (home.nix).
 #
-# 0.2.42 version split. Upstream labels the app and the Terminal 0.2.42, and
-# Control/engine 0.1.94. The engine source in this tag declares 0.1.94
-# (engine/CMakeLists.txt), so this package labels its built engine 0.1.94.
+# 0.2.44 version split. Upstream labels the app and the Terminal 0.2.44, and
+# Control/engine 0.1.96. The engine source in this tag declares 0.1.96
+# (engine/CMakeLists.txt), so this package labels its built engine 0.1.96.
 # Custom shape engines upstream: NemoChonk-Nano-95B-A7B (strata-nemochonk,
 # shape nemochonk, engine/src/nemochonk, added in 0.2.35) is built here by
 # nemochonk_engine.nix. Meta Muse-Glimmer 1.5 30B (strata-glimmer, shape
@@ -69,7 +69,7 @@
 #   engine is a SEPARATE component (components/shapes/<shape>/engine/...,
 #   strata-hy4 0.1.67) which this package does not build; the Terminal and the
 #   app fetch it from the signed feed when a Hy4-Flash pack is chosen. The
-#   Qwen 125B keeps the Strata engine built here (0.1.94). Nothing else
+#   Qwen 125B keeps the Strata engine built here (0.1.96). Nothing else
 #   changes for this package: same run-config keys, same --expert-cache rule,
 #   same component manifest schema.
 # - Component model: the engine is an installed component (~/.local/share/strata/
@@ -104,17 +104,17 @@
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.42"; # App and Terminal 0.2.42; engine 0.1.94
-    hash = "sha256-yVk/gXzUbzoS79+4GXgj+HnPvE04PNmlhWt0Mjou7Vo=";
+    rev = "v0.2.44"; # App and Terminal 0.2.44; engine 0.1.96
+    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
   }
 ,
 }:
 
 let
-  version = "0.2.42";
-  engineVersion = "0.1.94";
+  version = "0.2.44";
+  engineVersion = "0.1.96";
   # The component folder name upstream's package_engine.py builds:
-  #   f"{version}-{platform}-{backend}"  (0.1.94-linux-x86_64-cuda)
+  #   f"{version}-{platform}-{backend}"  (0.1.96-linux-x86_64-cuda)
   componentDirName = "${engineVersion}-linux-x86_64-cuda";
 
   # The engine build's own id (read_manifest requires a non-empty one).
@@ -179,14 +179,15 @@ let
 
   allShapeComponents = shapeComponents ++ customShapeComponents;
 
-  # Upstream 0.2.42 pins the NemoChonk GSQ-RCO GGUFs to an ISTA-DASLab
+  # Upstream 0.2.42 pinned the NemoChonk GSQ-RCO GGUFs to an ISTA-DASLab
   # Hugging Face revision (113bcf6123ac) that no longer exists (the repo was
-  # rewritten; the files at current revision e91443894077 still have the
-  # exact sizes and SHA-256 hashes pinned in nemochonk_family.py). Point the
-  # downloader at the live revision so `strata launch` does not stop with
-  # "update Strata" when it selects a GSQ-RCO build. Gate the workaround to the
-  # affected release: later versions carry their own pins (and a mismatch there
-  # should fail loudly, not be silently rewritten).
+  # rewritten; the files at revision e91443894077 carry the exact sizes and
+  # SHA-256 hashes pinned in nemochonk_family.py). Point the downloader at that
+  # live revision so `strata launch` does not stop with "update Strata" when it
+  # selects a GSQ-RCO build. Gate the workaround to the affected release:
+  # 0.2.43 still carried the dead pin; 0.2.44 pins e91443894077 itself
+  # (GSQRCO_REVISION), so a mismatch on a later version should fail loudly,
+  # not be silently rewritten.
   nemochonkPinPatch = lib.optionalString (version == "0.2.42") ''
     substituteInPlace $out/share/strata/data/nemochonk-sources.json \
       --replace-fail "113bcf6123acaa456a3cba0e9427f029387358e4" "e91443894077fb5c48c426c242fe05e277bf9137"
@@ -239,7 +240,7 @@ let
   # below must match what tools/packaging/package_engine.py produces:
   #
   #   {"schema_version": 2, "id": "strata-engine", "name": "strata-engine",
-  #    "version": "0.1.94", "platform": "linux-x86_64", "backend": "cuda",
+  #    "version": "0.1.96", "platform": "linux-x86_64", "backend": "cuda",
   #    "archs": ["sm_86", "compute_86"], "min_driver": {"nvidia": "575.51"},
   #    "build_id": "...", "entrypoint": "strata",
   #    "files": [{"path": ..., "sha256": ..., "bytes": ...}, ...],

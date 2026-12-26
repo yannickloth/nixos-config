@@ -1,4 +1,4 @@
-# Strata engine 0.1.94 for Strata 0.2.42 — CUDA 12.9, sm_86 (RTX A3000, RTX 3060).
+# Strata engine 0.1.96 for Strata 0.2.44 — CUDA 12.9, sm_86 (RTX A3000, RTX 3060).
 #
 # Upstream 0.2.16 restructured the repo: engine/ is now a separate top-level
 # directory with a vendored ggml (third_party/strata-ggml). No more FetchContent
@@ -29,10 +29,10 @@
 , strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.42"; # Engine 0.1.94
-    hash = "sha256-yVk/gXzUbzoS79+4GXgj+HnPvE04PNmlhWt0Mjou7Vo=";
+    rev = "v0.2.44"; # Engine 0.1.96
+    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
   }
-, engineVersion ? "0.1.94"
+, engineVersion ? "0.1.96"
 ,
 }:
 
