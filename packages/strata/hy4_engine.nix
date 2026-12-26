@@ -59,6 +59,36 @@ let
       cudaPackages.libcublas
     ];
 
+    # 0.1.96 CUDA fix (upstream still carries the breakage at v0.2.44): the
+    # GGUF MoE decode kernels instantiated at MT=16 (k_moe_gu_gguf_dec<16>,
+    # k_moe_dn_gguf_dec<16>) declare 0xCC00 bytes of static __shared__ — the
+    # xs[16*192] uint4 buffer alone is 0xC000, the iq2/iq3 tables add 0xC00 —
+    # but ptxas caps static shared memory at 0xC000 (48 KiB) on every NVIDIA
+    # arch, so the CUDA build dies at compile time. Upstream CI-builds hy4
+    # only for SYCL/Intel, so the NVIDIA build is ungated there. Cap the CUDA
+    # dispatch at MT=8 (0x6C00 bytes, fits) so 9..16 tokens fall through to
+    # the k_moe_gguf_pf_fdot2 tile kernels, which handle any M; the <16>
+    # instantiations are not referenced under HY4_CUDA at all. ROCm
+    # (HY4_CUDA=0) is untouched.
+    postPatch = ''
+      substituteInPlace engine/src/hy4flash/run/skmoe.hip.h \
+        --replace-fail \
+          'if (M <= dec_lim && M <= 16) {' \
+          '#if HY4_CUDA
+            if (M <= dec_lim && M <= 8) {
+            // ^ MT=16 needs 0xCC00 bytes static __shared__; ptxas caps static
+            //   shared at 0xC000 on NVIDIA. 9..16 tokens fall through to the
+            //   pf tile kernels (which handle any M) instead of dec<16>.
+          #else
+            if (M <= dec_lim && M <= 16) {
+          #endif' \
+        --replace-fail \
+          'else             { HY4_GGUF_DEC(16); }' \
+          '#if !HY4_CUDA
+            else             { HY4_GGUF_DEC(16); }
+          #endif'
+    '';
+
     # Use configurePhase instead of cmakeFlags with -S, because Nix's cmake
     # integration treats -S<path> specially and mangles the path.
     configurePhase = ''
