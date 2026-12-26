@@ -49,7 +49,7 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 | # | NATO | Rank name | Model | Source | Purpose |
 |---|---|---|---|---|---|
 | 10 | OF-1a | **10-l-second-lieutenant** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Local Strata only after the Hetzner Inference removal (2026-12-16). It is the resident Swift 1.5 Flash-Next model (177B params; IQ3_S on server-nike, IQ3_XXS on laptop-p16), served with `reasoning_effort: low`. |
-| 11 | OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata (local) | **Default model.** Deep reasoning, 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 384K the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Natively multimodal model; the vision slot is the sibling rank `11-l-lieutenant-v` (same model). |
+| 11 | OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata (local) | **Default model.** 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 1M the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Runs `reasoning_effort: low` since 2026-12-26 (probe: identical answers at every level, ~half the thinking of the old high default); depth on demand via a per-request `reasoning_effort` or the remote deep ranks. Natively multimodal model; the vision slot is the sibling rank `11-l-lieutenant-v` (same model). |
 | 12 | OF-2 | **12-r-captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `12-r-captain-v`. $0.15/$0.60 off-peak. |
 
 ## Senior Officers (OF-3 to OF-5)
@@ -144,44 +144,60 @@ history of the retired deployment.
 
 ## Reasoning effort and thinking budget (Strata)
 
-> 2026-12-26: the measurements in this section are from the retired Swift 1.5
-> deployment. The resident model is now NemoChonk-Nano-95B-A7B (default effort
-> `high`); the per-rank pinning policy below stands unchanged, and the
-> GPQA/thinking-token trade-offs have not been re-measured on it.
+> 2026-12-26: the GPQA dial numbers below marked "Swift" are from the retired
+> Swift 1.5 deployment. The dial was re-measured on the RESIDENT NemoChonk
+> the same day, live against `127.0.0.1:8080` (GSQ-RCO-IQ3_S, the card's
+> sampling temperature 1.0 / top_p 1.0 / min_p 0.005): 8 questions with
+> calculator-verified answers (easy arithmetic, formula recall,
+> inclusion-exclusion counting, divisor counting of 12!, the 1/7 conditional
+> probability intuition trap, modular arithmetic counting, constrained sums)
+> x low/high/max x 1-2 samples. Result: **36/36 correct at every level** —
+> on anything the model can do, all three levels answer identically, while
+> thinking scales ~1x/1.8x/2.6x (low/high/max, median 33/58/85 words). At
+> the measured 9.4 tok/s decode, deeper effort on solvable tasks is pure
+> latency. Public evidence points the same way for hard tasks: Mistral
+> publishes benchmark numbers at max only (no high comparison), the one
+> systematic third-party study found max generates 2.3x high's tokens
+> (kaitchup.substack.com, 2026-12-23, accuracy table paywalled), and the
+> community reports max running away on long tasks (HF discussion #78). The
+> per-rank pins below were re-derived from this evidence on 2026-12-26.
 
-Strata accepts `reasoning_effort` on `POST /v1/chat/completions` and maps the
-client spelling onto the three levels the model template knows
-(Strata's `serve/frontend.py`, pinned engine lines 199-202; template `chat_template.jinja` lines 46-54):
+Strata accepts `reasoning_effort` on `POST /v1/chat/completions` (and inside
+`chat_template_kwargs`). On the resident NemoChonk the spelling passes through
+to the model template (pinned v0.2.44: `engine/src/nemochonk/nc_tekken.hpp` —
+`xhigh` is rewritten to `max`, `none` emits an empty `[THINK][/THINK]` block;
+`nc_http_server.hpp` — engine-side default `low`). The serve layer
+(`terminal/serve/server.py`) sets the deployment default from the run config's
+`reasoning_effort`, **high when the config pins nothing** — our run.json pins
+nothing, so that was the pre-2026-12-26 effective default — and a request's
+own value wins. The levels the model knows: `low` / `high` / `max` (no
+`medium`; thinking cannot be turned off, only emptied with `none`).
 
-| Client sends | Reaches the model |
-|---|---|
-| `none`, `off`, `minimal`, `disabled`, `false` | `enable_thinking: false` |
-| `low` | `low` |
-| `medium` | `medium` |
-| `high`, `xhigh`, `max`, `maximum` | **`xhigh`** |
-| *(nothing)* | **`xhigh`** — the template's default |
+(Swift 1.5 history, for the record: its template mapped `high`/`xhigh`/`max`
+all to `xhigh` and defaulted to `xhigh` — so an unpinned Swift deployment
+already thought at the deepest level. That is why every local row carries an
+explicit pin instead of trusting the default.)
 
-So `high` is a spelling of `xhigh`, and an *unpinned* deployment already runs at
-`xhigh`. The Swift card's `xhigh` row is therefore the baseline, not an
-unreachable setting. The proxy pins the level **per rank**, because the rank is
-the unit that declares what kind of work it does; the host and the agent are not.
+The proxy pins the level **per rank**, because the rank is the unit that
+declares what kind of work it does; the host and the agent are not.
 
 | Rank | Level | Why |
 |---|---|---|
-| 04-l-sergeant (OR-4) | `low` **on the Strata rows only** | Fast executor: subagents, file edits, one-shot gates. Speed is the rank's contract. The order-2 Studio row carries no effort key: different model, different control surface. |
-| 08-l-warrant-officer (OR-8) and `-v` | `low` **on the Strata rows** | Shorter think: `low` beats `medium` on the Swift card (84.75 vs 83.74 GPQA, 2,645 vs 2,483 tokens). |
-| 10-l-second-lieutenant (OF-1a) | `low` **on the Strata rows** | Local Strata rank: shorter think, same trade as the 08-l-warrant-officer. |
-| 11-l-lieutenant (OF-1b) and `-v` | **default `high` — no override** | The default model and the deep-reasoning rank. It carries most traffic, and the 4.9 points land here. |
+| 04-l-sergeant (OR-4) | `low` **on the Strata rows only** | Fast executor: subagents, file edits, one-shot gates. Speed is the rank's contract; the 2026-12-26 probe shows the level costs nothing measurable on solvable tasks anyway. The order-2 Studio row carries no effort key: different model, different control surface. |
+| 08-l-warrant-officer (OR-8) and `-v` | `low` **on the Strata rows** | Workhorse fallback: the probe shows every level answering identically on solvable tasks at ~1x/1.8x/2.6x the thinking, so depth here buys latency, not quality. |
+| 10-l-second-lieutenant (OF-1a) | `low` **on the Strata rows** | Same trade as 08-l-warrant-officer. |
+| 11-l-lieutenant (OF-1b) and `-v` | `low` **on the Strata rows** | The default model carries mostly workaday traffic (coding Q&A, compaction summaries) where the probe shows identical answers at every level; the pre-2026-12-26 unpinned default (engine default `high`) paid ~2x thinking latency per request for no measured gain. Depth stays reachable: a request may send its own `reasoning_effort` (the request wins), and the remote ranks carry the deep-reasoning slots. |
 
-The dial, measured on the Swift 1.5 card (GPQA-D / mean thinking tokens):
-`xhigh` 89.60 / 7,823 · `low` 84.75 / 2,645 — a measured **2.96×** reduction in
-thinking tokens for 4.85 GPQA points, against the level an unpinned deployment
-already runs.
-
-`low` is chosen over `medium` for quality, not for speed: `low` scores 1.01
-GPQA **higher** (84.75 against 83.74) at **162 more** thinking tokens (2,645
-against 2,483, +6.1%). It is not the cheaper of the two; a rank that cared only
-about latency would take `medium`.
+The dial, measured 2026-12-26 on the resident NemoChonk (thinking words per
+answer, median over 8 samples per level): `low` 33 · `high` 58 (~1.8×) ·
+`max` 85 (~2.6×) — with **zero measured answer difference** (36/36 correct at
+every level, including the 1/7 conditional-probability trap). For history,
+the Swift 1.5 card measured the same kind of dial differently (GPQA-D / mean
+thinking tokens): `xhigh` 89.60 / 7,823 · `low` 84.75 / 2,645 — a 2.96×
+reduction for 4.85 GPQA points. That trade died with Swift; on NemoChonk no
+question in the probe could tell the levels apart. What survives from Swift:
+`low` was chosen over `medium` for quality there (84.75 vs 83.74 GPQA at 162
+more tokens), and NemoChonk's surface doesn't even expose `medium`.
 
 Measure the dial per host with one request: Strata streams
 `delta.reasoning_content`, so the thinking-token count moves visibly. If it does
@@ -205,7 +221,7 @@ tokens.
 | 04-l-sergeant (OR-4) | **4,096** | Swift's mean at `low` is 2,645, so this is 1.55× the mean: it catches runaways, not normal work |
 | 08-l-warrant-officer (OR-8), `-v` | **8,192** | workhorse fallback, 3.1× the `low` mean |
 | 10-l-second-lieutenant (OF-1a) | **8,192** | same trade as the 08-l-warrant-officer |
-| 11-l-lieutenant (OF-1b), `-v` | **none** | the deep rank must not be truncated; a caller can still send its own |
+| 11-l-lieutenant (OF-1b), `-v` | **8,192** | pinned `low` since 2026-12-26, the cap only catches temp-1.0 runaway loops (orders of magnitude above the measured low-effort thinking); a caller can still send its own |
 
 1. It is **per request, not per task** — a 20-turn session can spend 20× the
    ceiling. It bounds per-turn latency, not task cost.
@@ -350,7 +366,7 @@ The CheaperInference pool is the only unranked pool. Accessed by **explicit sele
 The 11-l-lieutenant is the default. When it fails (Strata busy or not reachable), the request cascades down through the local Strata ranks:
 
 ```
-11-l-lieutenant (local, deep reasoning — Strata)
+11-l-lieutenant (local, default model — Strata)
   ↓ fail
 10-l-second-lieutenant (local Strata)
   ↓ fail

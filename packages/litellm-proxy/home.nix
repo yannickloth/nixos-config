@@ -308,13 +308,22 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 11-l-lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
+      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. The default model.
+      # reasoning_effort: low, same policy as the NixOS proxy (2026-12-26
+      # probe, docs/ai-ranks.md "Reasoning effort and thinking budget"):
+      # identical answers at every level on solvable tasks at ~1x/1.8x/2.6x
+      # the thinking, so the old unpinned default (engine default high) paid
+      # ~2x thinking latency for no measured gain. A request may still send
+      # its own reasoning_effort; the request wins.
       - model_name: "11-l-lieutenant"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
           weight: 35
           api_key: strata
+          reasoning_effort: low            # 2026-12-26 probe: identical answers, ~half the thinking of the unpinned high default
+          reasoning_budget_tokens: 8192    # hard cap; far above the low-effort mean, catches runaways
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 600
           stream_timeout: 180
@@ -327,13 +336,16 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 11-l-lieutenant-v
+      # 11-l-lieutenant-v — same policy as 11-l-lieutenant.
       - model_name: "11-l-lieutenant-v"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
           api_base: http://127.0.0.1:8080/v1        # local Strata
           weight: 35
           api_key: strata
+          reasoning_effort: low            # same policy as 11-l-lieutenant
+          reasoning_budget_tokens: 8192    # hard cap; far above the low-effort mean, catches runaways
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 600
           stream_timeout: 180

@@ -303,9 +303,12 @@ failover, no cross-rank fallback in or out.
     kills `reasoning_effort`; the escape hatch is `allowed_openai_params`, and
     every local row that pins a level lists it. `reasoning_budget_tokens` needs
     no allowlist: it is not an OpenAI parameter, so it rides `extra_body`.
-  - Strata maps `high` to `xhigh`, and the model template defaults to `xhigh`
-    (Strata's `serve/frontend.py`, pinned engine lines 199-202), so an unpinned local deployment already
-    thinks at the deepest level. The level is a **default**; the budget is a
+  - Strata's NemoChonk deployment defaults to `high` when nothing is pinned
+    (serve takes the run config's `reasoning_effort`, high by default;
+    `terminal/serve/server.py`, pinned v0.2.44), so every local row pins
+    `low` explicitly — the 2026-12-26 probe (docs/ai-ranks.md, "Reasoning
+    effort and thinking budget") shows identical answers at every level at
+    ~1x/1.8x/2.6x the thinking. The level is a **default**; the budget is a
     **ceiling**.
   - The caller's parameters win over the deployment's (`litellm/router.py`:
     `{**litellm_params, …, **kwargs}`), so a client can override a rank's level
@@ -441,7 +444,7 @@ builds the server-nike Tailscale URL — see `proxyBaseURL` in
       "apiKey": "{file:~/.config/opencode/keys/litellm-proxy.key}"
     },
     "models": {
-      "11-l-lieutenant": { "name": "11-l-lieutenant — deep reasoning (default)", "limit": { "context": 262144, "output": 65536 } },
+      "11-l-lieutenant": { "name": "11-l-lieutenant — default model (low effort; depth on request)", "limit": { "context": 262144, "output": 65536 } },
       "04-l-sergeant": { "name": "04-l-sergeant — fast executor", "limit": { "context": 262144, "output": 65536 } }
     }
   }

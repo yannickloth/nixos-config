@@ -14,7 +14,7 @@
 # Three classes of model name:
 #   - the rank ladder of docs/ai-ranks.md. Every model of every ranked provider
 #     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API —
-#     plus the two local models (Swift 1.5 on Strata,
+#     plus the two local models (NemoChonk on Strata,
 #     Nemotron on Studio) holds a rank slot, so a model swap never needs a
 #     client-config change;
 #   - one explicit name per ranked model, spelled exactly like the upstream id
@@ -299,16 +299,19 @@ let
       # only when Strata is absent (order 2, costs a model load).
       #
       # reasoning_effort: low — the fast-executor tier buys speed with a small
-      # accuracy loss on purpose. Strata maps high->xhigh and the template's
-      # default is xhigh (Strata's serve/frontend.py, pinned engine lines 199-202), so an unpinned rank thinks
-      # at the deepest level; `low` is the real step down from there. The Swift
-      # 1.5 card measures the dial (GPQA-D / mean thinking tokens): xhigh
-      # 89.60/7,823 against low 84.75/2,645 - a 2.96x reduction for 4.85 points.
-      # `low` is chosen over `medium` for quality, not speed: low is 1.01 points
-      # higher at 162 more tokens (2,645 vs 2,483).
-      #
-      # Do not set this on 11-l-lieutenant: the same 4.9 points land on the default
-      # rank, and the measured 3x is not worth the answer quality there.
+      # accuracy loss on purpose. An unpinned rank would run Strata's engine
+      # default (high for NemoChonk); `low` is the step down from there.
+      # Evidence for the dial on the RESIDENT NemoChonk (live probe 2026-12-26
+      # against 127.0.0.1:8080, GSQ-RCO-IQ3_S, the card's sampling, 8 questions
+      # with calculator-verified answers x low/high/max x 1-2 samples):
+      # 36/36 correct at EVERY level - low, high and max answer identically on
+      # anything the model can do, including intuition traps (1/7 conditional
+      # probability); thinking scales ~1x/1.8x/2.6x (low/high/max), which at
+      # the measured 9.4 tok/s decode is pure latency on solvable tasks.
+      # Deeper effort is one request parameter away: a client that sends its
+      # own reasoning_effort overrides the row (see "Precedence" in
+      # docs/ai-ranks.md). Policy: docs/ai-ranks.md, "Reasoning effort and
+      # thinking budget".
       - model_name: "04-l-sergeant"
         litellm_params:
           model: openai/${localStrataModel}
@@ -370,10 +373,12 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 08-l-warrant-officer (OR-8) — local Strata (swift-1.5). No cloud
+      # 08-l-warrant-officer (OR-8) — local Strata (NemoChonk). No cloud
       # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
-      # reasoning_effort: low on the two Strata rows: shorter think. `low` is
-      # chosen over `medium` for quality (1.01 points higher at 162 more tokens).
+      # reasoning_effort: low on the two Strata rows: the 2026-12-26 NemoChonk
+      # probe (docs/ai-ranks.md, "Reasoning effort and thinking budget") shows
+      # every level answering identically on solvable tasks at ~1x/1.8x/2.6x
+      # the thinking, so depth here costs latency, nothing else.
       # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
       # thinking budget".
       - model_name: "08-l-warrant-officer"
@@ -467,7 +472,7 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 10-l-second-lieutenant (OF-1a) — local Strata (swift-1.5). No cloud
+      # 10-l-second-lieutenant (OF-1a) — local Strata (NemoChonk). No cloud
       # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
       # reasoning_effort: low on the Strata rows, same trade as 08-l-warrant-officer
       # (docs/ai-ranks.md, "Reasoning effort and thinking budget").
@@ -514,7 +519,7 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 11-l-lieutenant (OF-1b) — Swift 1.5 on Strata. The default model.
+      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. The default model.
       # The Strata instance pair at order 1 (see the standing-stack note):
       # least-busy picks the instance with fewer in-flight requests, so the
       # free engine takes the call instead of a weighted coin either way.
@@ -523,6 +528,18 @@ let
       # next rank. When both Strata instances fail, 11-l-lieutenant falls through to
       # 10-l-second-lieutenant (the documented "delegates to lower ranks when busy"
       # behavior).
+      # reasoning_effort: low, pinned 2026-12-26. This rank carries most
+      # traffic and its bulk is workaday (coding Q&A, compaction summaries of
+      # ~111k tokens): the live NemoChonk probe shows low/high/max answering
+      # identically there while thinking scales ~1x/1.8x/2.6x — at 9.4 tok/s
+      # decode the old unpinned default (engine default high) paid ~2x
+      # thinking latency on every request for no measured answer gain. Depth
+      # is not removed, it is moved to where it is asked for: a request may
+      # send its own reasoning_effort (the request wins over the row), and
+      # the deep-reasoning slots live in the remote ranks (12-r-captain and
+      # up). reasoning_budget_tokens caps runaway loops at temp 1.0; it sits
+      # orders of magnitude above the measured low-effort thinking (median
+      # 33 words), so normal work never touches it.
       # 256K window: both Strata instances serve --max-context 262144 (live
       # n_ctx), so the rank no longer drops a long prompt early. A prompt
       # above 262144 tokens has no free local deployment left in this
@@ -533,6 +550,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low            # 2026-12-26 probe: identical answers, ~half the thinking of the unpinned high default
+          reasoning_budget_tokens: 8192    # hard cap; far above the low-effort mean, catches runaways
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 3600
           stream_timeout: 1800
@@ -551,6 +571,9 @@ let
       #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
       #     weight: 35
       #     api_key: strata            # both engines accept the strata key
+      #     reasoning_effort: low            # same policy as the nike row
+      #     reasoning_budget_tokens: 8192    # hard cap; the level is only an instruction
+      #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
       #     order: 1
       #     timeout: 3600
       #     stream_timeout: 1800
@@ -563,9 +586,9 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 11-l-lieutenant-v — SAME model as 11-l-lieutenant (Swift 1.5 on Strata is
-      # natively multimodal, verified by pixel-color tests); the -v suffix
-      # exposes the vision slot.
+      # 11-l-lieutenant-v — SAME model as 11-l-lieutenant (the resident
+      # NemoChonk on Strata is natively multimodal, verified by pixel-color
+      # tests); the -v suffix exposes the vision slot.
       # max_parallel_requests is tracked per deployment (model_id), so the
       # swift-1.5 pool gets one slot per instance (2 total); 11-l-lieutenant-v uses
       # the same pool. LiteLLM never cascades vision traffic into the text
@@ -578,6 +601,9 @@ let
           api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
           weight: ${localStrataWeight}
           api_key: strata            # loopback Strata runs with no key set
+          reasoning_effort: low            # same policy as 11-l-lieutenant (2026-12-26 probe)
+          reasoning_budget_tokens: 8192    # hard cap; far above the low-effort mean, catches runaways
+          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 1
           timeout: 3600
           stream_timeout: 1800
@@ -596,6 +622,9 @@ let
       #     cooldown_time: 300        # fail once, then park the peer for 5 min (no per-request probe)
       #     weight: 35
       #     api_key: strata            # both engines accept the strata key
+      #     reasoning_effort: low            # same policy as the nike row
+      #     reasoning_budget_tokens: 8192    # hard cap; the level is only an instruction
+      #     allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
       #     order: 1
       #     timeout: 3600
       #     stream_timeout: 1800
