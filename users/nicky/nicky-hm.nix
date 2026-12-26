@@ -767,7 +767,19 @@ in
   # serve writes at its first start.
   #
   # The run config holds no --ram-gib: serve adds it at every start from the
-  # RAM that is free then (serve/nemochonk_kind.py memory_args).
+  # RAM that is free then (serve/nemochonk_kind.py memory_args). No
+  # nemochonk_dmtp5 key: DMTP-5 drafting is off, which is upstream's default
+  # for these cards on two gates - the default-on rule names 24 GB+ Ampere
+  # (nemochonk_family.py DRAFT_DEFAULT_MIN_VRAM_GIB["ampere"] = 23.0; the
+  # 3060/A3000 are 12 GB), and the engine keeps speculative decoding off
+  # unless the plan holds >= 40% of the experts in VRAM
+  # (DRAFT_MIN_RESIDENT = 0.40; nike's live plan measured 21.4%). The
+  # generic "drafting" key is inert for NemoChonk starts: serve builds
+  # --dmtp5 only from nemochonk_dmtp5 (nemochonk_kind.py _pack_keys, probe
+  # 2026-12-26: with and without the key the engine args are identical).
+  # Enabling it is one key - nemochonk_dmtp5 = ${nemochonkDir}/NemoChonk-
+  # Nano-95B-A7B-DMTP5.strata - and the 1.0 GiB shard is downloaded with the
+  # model (strata launch --family nemochonk --model GSQ-RCO-IQ3_S).
   home.file.".config/strata/run.json" = {
     text = (import ../../lib).jsonFile (
       let
@@ -800,7 +812,6 @@ in
         log = "${config.home.homeDirectory}/.local/state/strata/launch/nemochonk-gsq-rco-iq3_s-256k.engine.log";
         lib_dirs = [ ];
         port = 8080;
-        drafting = "off";
         gpu = 0;
         gpus_asked = true;
         nemochonk_vision = nemochonkVisionFile;
