@@ -225,7 +225,7 @@ Rank names have the form `<rank-number>-<l|r>-<rank>[-v]`:
 
 | Rank | Proxy name | Deployments (order) | Context | Notes |
 | --- | --- | --- | --- | --- |
-| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5` @ Strata (shuffle server-nike + laptop-p16) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 300s timeout / 120s stream, explicit-only; order 2 is last resort |
+| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5` @ Strata (shuffle server-nike + laptop-p16) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 300s timeout / 120s stream, order 2 is last resort; fails over to `08-l-warrant-officer` |
 | 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
 | 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployments as `08-l-warrant-officer` | 262144 | the `-v` slot carries vision (both Strata engines are vision-capable, verified) |
 | 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
@@ -279,11 +279,11 @@ failover, no cross-rank fallback in or out.
   `-r-` name the order is subscription → pay-per-token; inside an `-l-` name it
   is primary local engine → fallback local engine. No name and no fallback edge
   crosses the local/remote boundary.
-- **Cross-rank fallbacks stop at 08-l-warrant-officer**:
-  `11-l-lieutenant → 10-l-second-lieutenant → 08-l-warrant-officer`. 04-l-sergeant is explicit-only:
-  its swift-1.5 pool is the same Strata deployment that 10-l-second-lieutenant and
-  08-l-warrant-officer use as their local fallback, so a rank entry adds no new
-  capacity; its Studio tier would only add a model load. Paid ranks (`12-r-captain`,
+- **Cross-rank fallbacks stay inside the free local stack**:
+  `11-l-lieutenant → 10-l-second-lieutenant → 08-l-warrant-officer`, and
+  `04-l-sergeant → 08-l-warrant-officer`. The 04 edge exists because the
+  sergeant's local engines may be absent (its Studio backend on desktop-leto
+  stops while games or Steam use the GPU). Paid ranks (`12-r-captain`,
   `12-r-captain-v`, `13-r-captain-commandant`, `14-r-major`, `14-r-major-v`, `15-r-lieutenant-colonel`,
   `15-r-lieutenant-colonel-v`, `16-r-brigadier-general`, `16-r-brigadier-general-v`) and every
   explicit model id have no fallback in or out: silent cost escalation is

@@ -45,6 +45,11 @@ let
   # other's json.
   nvidiaIcd = "/run/opengl-driver/share/vulkan/icd.d/nvidia_icd.json";
   nvidiaIcd32 = "/run/opengl-driver-32/share/vulkan/icd.d/nvidia_icd.json";
+
+  # puts Steam (and every game it starts) in the transient user scope
+  # steam-gaming.scope (packages/steam-scoped). This host also sets the Vulkan
+  # ICD in Steam's environment, so it wraps its own steam.override.
+  steamScoped = import ../../packages/steam-scoped { inherit pkgs; };
 in
 {
   imports = [
@@ -367,13 +372,15 @@ in
   # Lutris does not inherit any of this: it runs Wine on the host, where Vulkan
   # offers the RTX, the iGPU and llvmpipe (vulkaninfo --summary, measured). It is
   # exposed to the same switcheroo environment if launched down the iGPU path.
-  programs.steam.package = pkgs.steam.override {
-    extraEnv = {
-      VK_ICD_FILENAMES = "${nvidiaIcd}:${nvidiaIcd32}";
-      VK_DRIVER_FILES = "${nvidiaIcd}:${nvidiaIcd32}";
-      VK_LOADER_DRIVERS_SELECT = "*nvidia*";
-    };
-  };
+  programs.steam.package = steamScoped (
+    pkgs.steam.override {
+      extraEnv = {
+        VK_ICD_FILENAMES = "${nvidiaIcd}:${nvidiaIcd32}";
+        VK_DRIVER_FILES = "${nvidiaIcd}:${nvidiaIcd32}";
+        VK_LOADER_DRIVERS_SELECT = "*nvidia*";
+      };
+    }
+  );
 
   # No MANGOHUD=1 in the Steam environment: it drew the FPS overlay over every
   # game launched on this host, and the overlay is only wanted while measuring.
@@ -381,9 +388,9 @@ in
   # the launch option `mangohud %command%`. No DRI_PRIME is set here: the RTX is
   # the only GPU wired to the display, so offload has nothing useful to select -
   # although switcheroo-control still injects DRI_PRIME for the iGPU (see above).
-  # programs.steam.package is overridden only to scope the Vulkan ICD to the
-  # Steam container (see the block above); every other option stays the module
-  # default.
+  # programs.steam.package is overridden to scope the Vulkan ICD to the Steam
+  # container (see the block above) and to wrap Steam in the user scope
+  # (packages/steam-scoped); every other option stays the module default.
 
   # --- Session type: X11 greeter, X11 Plasma by default, Wayland offered ---
   # Both renderers work on the 620 open modules (GBM + KMS), so neither

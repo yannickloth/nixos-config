@@ -844,6 +844,10 @@ let
       fallbacks:
         - 11-l-lieutenant: [10-l-second-lieutenant]
         - 10-l-second-lieutenant: [08-l-warrant-officer]
+        # 04-l-sergeant's local engines may be absent (its Studio backend can
+        # be stopped while games or Steam use the GPU); stay in the free local
+        # stack.
+        - 04-l-sergeant: [08-l-warrant-officer]
         - 11-l-lieutenant-v: [08-l-warrant-officer-v]
 
       max_fallbacks: 2

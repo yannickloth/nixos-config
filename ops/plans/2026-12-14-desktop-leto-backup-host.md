@@ -48,15 +48,15 @@ primary job — when the kids play, the games must remain playable (operator,
 | Item | Value | Source |
 |---|---|---|
 | `/sync` on desktop-leto | plain directory on the root filesystem, **not a mount** | `hosts/desktop-leto/hardware-configuration.nix:18-44` (fileSystems are only `/`, `/home`, `/nix`, `/boot`); no `fileSystems."/sync"` anywhere in `hosts/desktop-leto/` (grep, 2026-12-14) |
-| Contents of `/sync` | the full Syncthing pool replica — "desktop-leto (2 TB disk) syncs all folders in the pool — exact same access config as the laptops"; ~1.2 TiB | `hosts/desktop-leto/desktop-leto.nix:652-656`; size operator, 2026-12-14 |
+| Contents of `/sync` | the full Syncthing pool replica — "desktop-leto (2 TB disk) syncs all folders in the pool — exact same access config as the laptops"; ~1.2 TiB | `hosts/desktop-leto/desktop-leto.nix:659-663`; size operator, 2026-12-14 |
 | `/sync` permissions | system user `syncthing`, group read on the root, named ACLs per kid folder — root reads all of it without friction | `services/syncthing/default.nix:3-8`; restic `user` default is `root` (pinned `nixos/modules/services/backup/restic.nix:198`) |
-| Root filesystem | 1.9 TiB btrfs, 827 GiB free — measured 2026-12-04, before any games landed since; re-measure at install time | `ops/plans/2026-12-04-desktop-leto-data-volume.md:50`; `hosts/desktop-leto/desktop-leto.nix:773` |
+| Root filesystem | 1.9 TiB btrfs, 827 GiB free — measured 2026-12-04, before any games landed since; re-measure at install time | `ops/plans/2026-12-04-desktop-leto-data-volume.md:50`; `hosts/desktop-leto/desktop-leto.nix:780` |
 | nestor (DS718+) | Syncthing node in the pool with file versioning enabled; holds the family's canonical data; the required non-pool data lives in its SMB shares | pool device at `services/syncthing/pool.nix:70`; versioning + DS718+ operator, 2026-12-14 |
 | nestor shares | `multimedia`, `data`, `usbshare1`, `usbshare3`, `usbshare4` carry the content (plus near-empty `music`/`photo`/`video` and system `home`/`docker`/`web`/`downloads`) — mapped and measured 2026-12-14, see §2.1 | §2.1 (measured over the live `nestor:` rclone mount from laptop-p16, `du -sh`); the two mounts the (inactive) cifs-nestor module defines: `services/cifs-nestor.nix:4-23` |
 | cifs-nestor wiring today | **inactive**: no host imports `services/cifs-nestor.nix` (grep, 2026-12-14), and its agenix mapping exists only as comments that say "enable this once the mount is wired up" | grep 2026-12-14; `services/secrets.nix:123-131`; `secrets.nix:157-159`; the pattern doc `AGENTS.md:94-96` |
 | nestor from leto (rclone) | nicky's rclone mount unit exists but the `nestor` remote is **not deployed** to this host (no `rclone.conf`, no agenix secret; the unit skips via `ConditionPathExists`) — irrelevant to this design since set C uses SMB | `users/nicky/nicky-hm.nix:1093-1128` (the `nestor-mount` unit; `ConditionPathExists` at :1113). The range written on 2026-12-14, 1120-1155 with a "gap at 1133-1140", named the postgresql units at every committed tree — a mis-cite the length-only gate passed until the 2026-12-25 Strata rewrite shortened the file below the range; re-measured 2026-12-26 |
-| Free disk slots | 4 of 6 SATA III ports free (boot SSD + the `sda` data HDD use two); no M.2 on this board | `hosts/desktop-leto/desktop-leto.nix:152` |
-| PSU headroom | 460 W peak / 400 W continuous, peak draw ≈ 204 W — a ~8 W spindle is noise | `hosts/desktop-leto/desktop-leto.nix:505-509` |
+| Free disk slots | 4 of 6 SATA III ports free (boot SSD + the `sda` data HDD use two); no M.2 on this board | `hosts/desktop-leto/desktop-leto.nix:157` |
+| PSU headroom | 460 W peak / 400 W continuous, peak draw ≈ 204 W — a ~8 W spindle is noise | `hosts/desktop-leto/desktop-leto.nix:512-516` |
 | Backups today | none for this host; the pool has replication (Syncthing) and versioning on nestor only | operator, 2026-12-14 |
 
 ### 2.1 nestor tree map — what corresponds to what (measured 2026-12-14)
@@ -95,20 +95,20 @@ disk call (§4.1).
 
 | Claim | Verdict | Evidence |
 |---|---|---|
-| Backing up the local `/sync` equals backing up nestor's pool data | **yes, for the live state** — leto holds a full pool replica, so the backup source is a local directory | `hosts/desktop-leto/desktop-leto.nix:652-656` |
+| Backing up the local `/sync` equals backing up nestor's pool data | **yes, for the live state** — leto holds a full pool replica, so the backup source is a local directory | `hosts/desktop-leto/desktop-leto.nix:659-663` |
 | …so the backup also captures nestor's Syncthing versioning (`.stversions`) | **no** — version dirs exist only on the node running versioning (nestor). restic's own snapshot history replaces that protection here; see the retention policy §4.3 and the risk table §4.6 | operator (versioning on nestor), 2026-12-14 |
 | A nightly backup can catch up after the box was off | **yes** — the restic module's timer defaults to `{ OnCalendar = "daily"; Persistent = true; }` | pinned `nixos/modules/services/backup/restic.nix:180-184`; `Persistent=` in `systemd.timer(5)` |
-| The backup can run while a game runs | **yes, by containment, not timing** — `Nice=19` and (where the I/O scheduler honors it) `IOSchedulingClass=idle` yield CPU and I/O to the game; `CPUQuota` caps compute; `MemoryHigh`/`MemoryMax` bound RAM, this box's documented pressure point, so an ill-timed run dies before the box swaps under the game. Games load from `/data`; the backup reads `/sync` (root disk) and writes `/backup` — separate devices, the backup's I/O never touches the game volume | `systemd.resource-control(5)` (the options §4.3 uses); game libraries on `/data`: `hosts/desktop-leto/desktop-leto.nix:658-659`, `:706-707`; this box's measured swap storms: `hosts/desktop-leto/desktop-leto.nix:730-733` |
+| The backup can run while a game runs | **yes, by containment, not timing** — `Nice=19` and (where the I/O scheduler honors it) `IOSchedulingClass=idle` yield CPU and I/O to the game; `CPUQuota` caps compute; `MemoryHigh`/`MemoryMax` bound RAM, this box's documented pressure point, so an ill-timed run dies before the box swaps under the game. Games load from `/data`; the backup reads `/sync` (root disk) and writes `/backup` — separate devices, the backup's I/O never touches the game volume | `systemd.resource-control(5)` (the options §4.3 uses); game libraries on `/data`: `hosts/desktop-leto/desktop-leto.nix:665-666`, `:713-714`; this box's measured swap storms: `hosts/desktop-leto/desktop-leto.nix:737-740` |
 | nestor's pool replica lives in one folder | **no — scattered**: `data/sync` holds 36 of the 37 pool folders (under old directory names), and the `music` folder's nestor path is `multimedia/audio/music`. Set A does not care — leto's `/sync` is the full replica — but the mapping matters for what is genuinely nestor-unique | §2.1: `data/sync/Photos` and the `10-19` category content-identical to `~/sync/...` (comm, 2026-12-14); `~/sync/music` ≡ `multimedia/audio/music` (comm: only `@eaDir`); the pool folder list `services/syncthing/pool.nix:100-259` |
 | `multimedia/photo` is the pool's photo library | **no — a stale legacy library**: its content does not overlap `~/sync/Photos`'s event-dated tree, and its directories are frozen around 2022-07 (the pre-pool organization) | §2.1; comm 2026-12-14 (zero overlap of event folders); dir mtime 2022-07-12 vs 2025-10-05 local (stat) |
 | `data/sync/apn3p-rscuc` needs set C | **no** — an exact duplicate of the `Camera Pixel3a` pool folder (the raw-ID directory it was first added under) | comm 2026-12-14: zero difference vs `data/sync/Camera Pixel3a` |
 | Sets A and B need the rclone/nestor path | **no** — their source is a local directory; no user unit, no network, no Tailscale dependency | §2 rows 1-2; the nestor rclone gap (`users/nicky/nicky-hm.nix:1106-1113`, the not-deployed note and `ConditionPathExists`; re-measured 2026-12-26 — the 1133-1140 written earlier named unrelated tail lines, never the unit) |
 | A one-time seed over the network would be competitive | **no** — 1.2 TiB at ~150 MB/s (disk-to-disk) ≈ 2 h 27 min (qalc `1.2 TiB / 150 MB/s to hours`); at ~40 MB/s (real-world Wi-Fi) ≈ 9 h 10 min (qalc `1.2 TiB / 40 MB/s to hours`). Set C is the minority of the data (operator, 2026-12-14), so its network cost is bounded | computed 2026-12-14 |
-| bees on the backup volume would dedup the restic repo | **no** — restic pack files are encrypted, compressed chunks; bees matches plaintext extents. No bees instance | restic repository format; bees mechanism as used on `/data`, `hosts/desktop-leto/desktop-leto.nix:720-740` |
+| bees on the backup volume would dedup the restic repo | **no** — restic pack files are encrypted, compressed chunks; bees matches plaintext extents. No bees instance | restic repository format; bees mechanism as used on `/data`, `hosts/desktop-leto/desktop-leto.nix:727-747` |
 | A missing backup disk must abort boot (like `/data`) | **no — deliberately different.** `/data` missing is a hardware fault this box must surface; `/backup` missing means *backups* are down, and a family gaming box must still boot for its primary job. `nofail` + `x-systemd.automount` | the `/data` stance: `hosts/desktop-leto/data-volume.nix:91-96`; automount entries supported by `roles/data-volume.nix` (laptop-p16 precedent, `ops/plans/2026-12-04-desktop-leto-data-volume.md:87-99`) |
 | A third boot passphrase is needed for the new LUKS volume | **no** — keyfile unlock via agenix, the exact mechanism `data-volume.nix` names | `hosts/desktop-leto/data-volume.nix:64-67` |
 | The module can also run the integrity check | **yes** — a non-empty `checkOpts` flips `runCheck` on automatically | pinned `nixos/modules/services/backup/restic.nix:255-272` |
-| Set C can ride the same system-level restic shape | **yes, if the source is a system-level mount**: SMB mounts per the existing `services/cifs-nestor.nix` pattern (automount, timeouts, credentials file), ordered via `RequiresMountsFor=` — the mechanism beesd already uses for `/data`. The alternative — nicky's user-level rclone mount — cannot be ordered from a system unit: user units live in the user's systemd manager, a different manager from the system one | `services/cifs-nestor.nix:4-23`; `hosts/desktop-leto/desktop-leto.nix:723-724` (beesd `RequiresMountsFor` precedent); `users/nicky/nicky-hm.nix:1093-1128` (the `nestor-mount` unit, re-measured 2026-12-26) |
+| Set C can ride the same system-level restic shape | **yes, if the source is a system-level mount**: SMB mounts per the existing `services/cifs-nestor.nix` pattern (automount, timeouts, credentials file), ordered via `RequiresMountsFor=` — the mechanism beesd already uses for `/data`. The alternative — nicky's user-level rclone mount — cannot be ordered from a system unit: user units live in the user's systemd manager, a different manager from the system one | `services/cifs-nestor.nix:4-23`; `hosts/desktop-leto/desktop-leto.nix:730-731` (beesd `RequiresMountsFor` precedent); `users/nicky/nicky-hm.nix:1093-1128` (the `nestor-mount` unit, re-measured 2026-12-26) |
 | The CIFS credentials secret is new work | **mostly no** — the mapping slots exist, commented out with "enable this once the mount is wired up"; the work is creating the `.age` file and uncommenting | `services/secrets.nix:123-131`; `secrets.nix:157-159`; `AGENTS.md:94-96` |
 | A NAS-side push (Hyper Backup → rsyncd on leto) fits this host | **no** — the box is off when unused; pushes fail while the target is down. Pull + `Persistent` matches the duty cycle | operator, 2026-12-14; §3 row 3 |
 
@@ -193,7 +193,7 @@ services.restic.backups.sync = {
   the collision *into* the gaming session, not avoid it. Containment makes
   the catch-up-at-power-on safe by construction (§3 row 4).
 - Device separation does most of the disk work: games load from `/data`
-  (`hosts/desktop-leto/desktop-leto.nix:658-659`, `:706-707`); the backup
+  (`hosts/desktop-leto/desktop-leto.nix:665-666`, `:713-714`); the backup
   reads `/sync` on the root disk and writes `/backup` on its own disk — its
   I/O never touches the game volume. At install, check
   `lsblk -d -o NAME,ROTA,SIZE` for the root disk: if it is a spindle, run
@@ -218,7 +218,7 @@ services.restic.backups.sync = {
   re-downloadable), the NixOS config repo at its real path (verify at
   implementation that the path is not a symlink — restic does not follow a
   symlinked backup root), and `/data/shared`
-  (`hosts/desktop-leto/desktop-leto.nix:707-711` — small, root-owned shared
+  (`hosts/desktop-leto/desktop-leto.nix:714-718` — small, root-owned shared
   game data such as the quake3 paks).
 - Own repo at `/backup/restic/leto` (one repo per source set: a corrupted
   repo cannot take the other sets down with it), same cadence shape as set A.
@@ -263,7 +263,7 @@ services.restic.backups.sync = {
 - **Ordering**: host-level override on the generated service,
   `systemd.services."restic-backups-nestor-shares".unitConfig.RequiresMountsFor =
   [ "/nestor/multimedia" … ]` — the same mechanism beesd uses for `/data`
-  (`hosts/desktop-leto/desktop-leto.nix:723-724`); it resolves the mount
+  (`hosts/desktop-leto/desktop-leto.nix:730-731`); it resolves the mount
   (automount included) covering each path and orders the service after it.
 - **Containment**: the §4.3 override shape applies to
   `restic-backups-nestor-shares` identically — the local footprint is the
@@ -326,7 +326,7 @@ services.restic.backups.sync = {
    (`journalctl -u 'restic-backups-*'`); and with a game running during the
    catch-up, the game stays playable — the measured form: MangoHud (opt-in
    per game with the `mangohud %command%` launch option,
-   `hosts/desktop-leto/desktop-leto.nix:387-388`) shows no frame-time
+   `hosts/desktop-leto/desktop-leto.nix:394-395`) shows no frame-time
    collapse while `systemd-cgtop` pins the restic cgroup within its
    `CPUQuota` and memory bounds (§4.3).
 8. **Boot path, disk absent**: power off, unplug the disk's SATA power, boot.

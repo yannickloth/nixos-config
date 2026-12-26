@@ -468,7 +468,7 @@ themselves).
   per-host `systemd.tmpfiles.rules` `/data` sets are desktop-leto 12 (the
   `d /data 0755 root root -` from environments/family-host.nix's
   allDataDirRules, declared at :42-52 and rendered at :282, plus the
-  game-library rules at hosts/desktop-leto/desktop-leto.nix:462-474),
+  game-library rules at hosts/desktop-leto/desktop-leto.nix:469-481),
   laptop-hera / laptop-p16 / laptop-xps 5 (family-host's `/data` +
   `/data/postgres` rules, services/postgresql.nix:155's
   `d /data/postgres/18 0700 postgres postgres -`, and the Studio-dir rules

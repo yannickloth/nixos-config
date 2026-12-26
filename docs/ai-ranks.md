@@ -32,7 +32,7 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 | 1 | OR-1 | **Private** (soldat) | | | Sub-1B models. Space for tiny executors later. |
 | 2 | OR-2 | **Corporal** | | | 1–3B models. Space for smaller executors. |
 | 3 | OR-3 | **Corporal Chief** | | | 3–5B models. |
-| 4 | OR-4 | **04-l-sergeant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata (local, both hosts) + Unsloth Studio | Fast executor. Faithful instruction following, subagent-level tasks. The primary tier is the same Strata pair the 08-l-warrant-officer uses as its local fallback; the Studio Nemotron answers only when Strata is absent. |
+| 4 | OR-4 | **04-l-sergeant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata (local, both hosts) + Unsloth Studio | Fast executor. Faithful instruction following, subagent-level tasks. The primary tier is the same Strata pair the 08-l-warrant-officer uses as its local fallback; the Studio Nemotron answers only when Strata is absent. When all its local deployments are absent, the rank falls back to `08-l-warrant-officer` (local, free). |
 
 ## Warrant Officers (OR-5 to OR-9)
 
@@ -279,7 +279,7 @@ inside a session.
 
 | Rank | Proxy name | Deployments (model @ backend, order) | Context | Notes |
 |---|---|---|---|---|
-| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS, commented out while laptop-p16 is in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`, explicit-only; order 2 is last resort. |
+| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS, commented out while laptop-p16 is in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`; order 2 is last resort; fails over to `08-l-warrant-officer`. |
 | 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
 | 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployments as `08-l-warrant-officer` | 262144 / 262144 | the `-v` slot carries vision (both deployments verified). |
 | 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
@@ -371,8 +371,13 @@ The 11-l-lieutenant is the default. When it fails (Strata busy or not reachable)
 10-l-second-lieutenant (local Strata)
   ↓ fail
 08-l-warrant-officer (local Strata)
-  ↓ stop — 04-l-sergeant is explicit-only
+  ↓ stop — every paid rank and explicit model id is explicit-only
 [paid ranks + every explicit model id — explicit selection only]
+
+04-l-sergeant (local fast executor)
+  ↓ fail — its local deployments are absent (e.g. its Studio backend is
+  ↓        stopped while games or Steam use the GPU)
+08-l-warrant-officer (local Strata)
 ```
 
 **The local ranks hold the same window.** Strata serves 262144 tokens, so `11-l-lieutenant`, `10-l-second-lieutenant` and the Strata tiers of `04-l-sergeant` / `08-l-warrant-officer` all advertise 262144. Above 262144 tokens the local stack has no deployment left; only the paid ranks (1M) can hold such a prompt, and only by explicit selection.
@@ -384,10 +389,10 @@ router_settings:
   fallbacks:
     - 11-l-lieutenant: [10-l-second-lieutenant, 08-l-warrant-officer]
     - 10-l-second-lieutenant: [08-l-warrant-officer]
+    - 04-l-sergeant: [08-l-warrant-officer]        # its local engines may be absent (gaming gate)
     - 11-l-lieutenant-v: [08-l-warrant-officer-v]   # vision cascade stays inside -v ranks
   max_fallbacks: 2
-  # 04-l-sergeant, all paid ranks, all explicit model ids: explicit-only, no fallback in or out
-  # (04-l-sergeant's own order-2 Studio tier is intra-rank, not a cross-rank fallback)
+  # all paid ranks and all explicit model ids: explicit-only, no fallback in or out
 ```
 
 **No fallback between paid ranks** — `12-r-captain`, `12-r-captain-v`, `13-r-captain-commandant`, `14-r-major`, `14-r-major-v`, `15-r-lieutenant-colonel`, `15-r-lieutenant-colonel-v`, `16-r-brigadier-general`, `16-r-brigadier-general-v` are explicit selections. Auto-fallback across them would silently escalate cost, and circular fallbacks are unreliable in LiteLLM (it does not retry 4xx errors, and warns against cycles).

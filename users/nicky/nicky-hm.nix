@@ -420,7 +420,7 @@ in
     # ops/plans/2026-12-04-desktop-leto-data-volume.md) - this line is the only
     # thing that keeps `psql -h ...` and `~/.pgpass` (the activation below) usable
     # at all. Two sites install this package: this one, ungated, and
-    # packages/litellm-proxy/home.nix:905 inside that module's own `cfg.enable`
+    # packages/litellm-proxy/home.nix:909 inside that module's own `cfg.enable`
     # gate, where the proxy's backend is a *user*-level PostgreSQL and needs the
     # server binaries (laptop-p16 under CachyOS; users/nicky/nicky-hm.nix gates its
     # postgres user units on the same flag). Everywhere that module does not

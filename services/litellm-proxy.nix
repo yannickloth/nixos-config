@@ -1275,19 +1275,19 @@ let
       # pinning layer that would route every session to whichever instance
       # served first.
 
-      # Cross-rank fallbacks — local only. 04-l-sergeant is deliberately
-      # NOT in this chain: its swift-1.5 pool is the same Strata deployment
-      # that 08-l-warrant-officer and 10-l-second-lieutenant use as their fallback, so a
-      # rank entry would add no new capacity (only its Studio Nemotron tier would
-      # be new, and that costs a model load). 04-l-sergeant is
-      # explicit-selection-only. Paid ranks are explicit for the same reason
-      # (silent cost escalation): 12-r-captain, 12-r-captain-v, 13-r-captain-commandant, 14-r-major,
+      # Cross-rank fallbacks — local only. 04-l-sergeant falls back to
+      # 08-l-warrant-officer because the sergeant's local engines may be absent
+      # (for example its Studio backend on desktop-leto stops while games or
+      # Steam use the GPU); the edge stays inside the free local stack.
+      # Paid ranks are explicit (silent cost escalation is worse than a
+      # visible error): 12-r-captain, 12-r-captain-v, 13-r-captain-commandant, 14-r-major,
       # 14-r-major-v, 15-r-lieutenant-colonel, 15-r-lieutenant-colonel-v, 16-r-brigadier-general,
       # 16-r-brigadier-general-v, and every explicit model id — no fallback in or out
       # of any of them.
       fallbacks:
         - 11-l-lieutenant: [10-l-second-lieutenant]
         - 10-l-second-lieutenant: [08-l-warrant-officer]
+        - 04-l-sergeant: [08-l-warrant-officer]
         # Vision cascade: -v ranks are the only image slots, so a vision
         # request falls only to another -v rank. Only the free ranks cascade;
         # the paid -v ranks (12-r-captain-v, 14-r-major-v, 15-r-lieutenant-colonel-v,
@@ -1299,7 +1299,8 @@ let
         # attachment-capable names).
         - 11-l-lieutenant-v: [08-l-warrant-officer-v]
 
-      # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer is two hops.
+      # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer is two
+      # hops; 04-l-sergeant -> 08-l-warrant-officer is one.
       max_fallbacks: 2
 
     litellm_settings:
