@@ -234,7 +234,7 @@ let
       # RANK LADDER
       #
       # Every model of the ranked providers — Z.ai Coding Plan, Kimi Code (legacy
-      # Allegretto plan), DeepSeek API — plus the two local models (Swift 1.5 on
+      # Allegretto plan), DeepSeek API — plus the two local models (NemoChonk on
       # Strata, Nemotron on Studio) holds a rank slot;
       # docs/ai-ranks.md carries the mapping and its evidence. Two rules govern
       # the ladder:
@@ -478,8 +478,8 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 08-l-warrant-officer-v — the local Strata Swift 1.5 deployment. The
-      # -v suffix exposes the vision slot, keeping the text rank text-only.
+      # 08-l-warrant-officer-v — the local Strata NemoChonk deployment (the
+      # -v suffix exposes the vision slot, keeping the text rank text-only).
       - model_name: "08-l-warrant-officer-v"
         litellm_params:
           model: openai/${localStrataModel}
