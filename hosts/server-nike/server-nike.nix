@@ -222,9 +222,10 @@ with lib;
     AllowHybridSleep = false;
   };
 
-  # Strata runs on server-nike beside Unsloth Studio (both 12 GB sm_86 cards,
-  # each host serves its own :8080). The locked-memory limits below are gated
-  # on nicky's profile enabling Strata here.
+  # Strata runs on server-nike beside Unsloth Studio (both 12 GB sm_86 cards;
+  # nike serves two instances, :8080 and :8082, one per card). The
+  # locked-memory limits below are gated on nicky's profile enabling Strata
+  # here.
 
   # Bootloader — keep 5 generations max to prevent EFI partition fill-up.
   boot.loader.systemd-boot.enable = true;
@@ -296,10 +297,11 @@ with lib;
   # by Tailscale peers (other laptops pair to it over the mesh), same CGNAT gate
   # as nix-serve in environments/laptop-firewall.nix. Kept in the host rather
   # than the HM module because orca.server is a home-manager option and cannot
-  # touch networking.firewall. Same for strata (:8080), unsloth-studio (:8888)
-  # and the LiteLLM proxy (:4000) below: reachable from the other inference
-  # host, the LAN and the tailnet (the private-range set from lib, IPv6
-  # included). Loopback needs no rule: the firewall accepts lo by default.
+  # touch networking.firewall. Same for strata (:8080 and the second instance
+  # on :8082), unsloth-studio (:8888) and the LiteLLM proxy (:4000) below:
+  # reachable from the other inference host, the LAN and the tailnet (the
+  # private-range set from lib, IPv6 included). Loopback needs no rule: the
+  # firewall accepts lo by default.
   networking.firewall.extraInputRules = ''
     tcp dport 5000 ip saddr 100.64.0.0/10 accept  # nix-serve (Tailscale)
     tcp dport 5000 ip saddr 192.168.178.0/24 accept # nix-serve (local LAN)
@@ -308,9 +310,10 @@ with lib;
   + (import ../../lib).privateNetRules {
     tcp = [
       "8080"
+      "8082"
       "8888"
       "4000"
-    ]; # strata + unsloth studio + litellm proxy
+    ]; # strata x2 + unsloth studio + litellm proxy
   };
 
   # LiteLLM proxy: the rank gateway all hosts' opencode/pi point at (see

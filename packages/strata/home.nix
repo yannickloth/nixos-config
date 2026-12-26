@@ -541,8 +541,9 @@ in
           SYSTEMCTL=""
         fi
         # The engine mmaps the model files, and a reload half-way through the
-        # copy would find them missing: stop the server once, before the first
-        # move.
+        # copy would find them missing: stop the servers once, before the
+        # first move. Both instances mmap the same trees; stop each unit
+        # that is enabled (strata-2 only exists where strata.second.enable).
         stop_strata() {
           if [ "$STOPPED" = 1 ] || [ -z "$SYSTEMCTL" ]; then
             return 0
@@ -551,6 +552,12 @@ in
             $DRY_RUN_CMD "$SYSTEMCTL" --user stop strata.service
             STOPPED=1
           fi
+          ${lib.optionalString cfg.second.enable ''
+            if "$SYSTEMCTL" --user is-active --quiet strata-2.service 2>/dev/null; then
+              $DRY_RUN_CMD "$SYSTEMCTL" --user stop strata-2.service
+              STOPPED=1
+            fi
+          ''}
           return 0
         }
         # name of the folder under ~/.local/share : the folder on /data.
@@ -588,11 +595,12 @@ in
         ${lib.optionalString cfg.autoStart ''
           if [ "$STOPPED" = 1 ]; then
             $DRY_RUN_CMD "$SYSTEMCTL" --user start strata.service
+            ${lib.optionalString cfg.second.enable ''$DRY_RUN_CMD "$SYSTEMCTL" --user start strata-2.service''}
           fi
         ''}
         ${lib.optionalString (!cfg.autoStart) ''
           if [ "$STOPPED" = 1 ]; then
-            echo "Strata: strata.service was stopped for the move and stays stopped (strata.autoStart = false): systemctl --user start strata" >&2
+            echo "Strata: strata.service${lib.optionalString cfg.second.enable " and strata-2.service"} stopped for the move and not restarted (strata.autoStart = false)" >&2
           fi
         ''}
       '';
