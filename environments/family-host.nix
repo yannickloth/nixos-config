@@ -23,7 +23,7 @@
 let
   # The service directories follow the users who actually configured the service:
   # the paths are per-user options in the home-manager module
-  # (users/nicky/nicky-hm.nix:205-206 sets unsloth-studio.podmanStorageRoot and
+  # (users/nicky/nicky-hm.nix:218-219 sets unsloth-studio.podmanStorageRoot and
   # .dataDir), so gating the rules on ONE user's flag is a coupling - a
   # second account that enables Studio (users/aeiuno/aeiuno-hm.nix invites exactly
   # that) would get a missing graphroot, and podman fails every command when its
@@ -268,8 +268,9 @@ in
   # mode. A host that manages such a dir itself lists it in
   # roles.family-host.hostManagedDataDirs (roles/data-dir-ownership.nix) and gets
   # no rule for it: server-nike sets 2770 setgid group-write on /data/unsloth and
-  # /data/containers/nicky in hosts/server-nike/server-nike.nix:152-171 (`chmod 2770`
-  # at :169 for those two, at :167 for /data/sync) - the Studio-external share and
+  # /data/containers/nicky in hosts/server-nike/server-nike.nix:153-172 (`chmod 2770`
+  # at :170 for those two, at :168 for /data/sync; re-measured 2026-12-26 - the
+  # unit shifted by one line since this note was written) - the Studio-external share and
   # podman storage. The text here used to claim
   # "d only creates what is missing, so server-nike's stricter modes are never
   # overwritten", the opposite of what tmpfiles does: it reset server-nike's dirs

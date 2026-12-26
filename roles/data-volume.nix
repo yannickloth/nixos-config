@@ -52,7 +52,8 @@
 # Applied, not deferred: the hosts that mount `/data` all import this module and
 # set `roles.data-volume.mountPoints`
 # (`hosts/laptop-hera/laptop-hera.nix:146` - `/data` and `/sync` from round 19,
-# `hosts/server-nike/server-nike.nix:195` - likewise (moved from 188 by the
+# `hosts/server-nike/server-nike.nix:196` - likewise (195 when this note was
+# written, re-measured 2026-12-26; moved from 188 by the
 # round-20 last-writer comment above it),
 # `hosts/laptop-p16/data-volume.nix:48`, and desktop-leto's
 # `hosts/desktop-leto/data-volume.nix:122`; eval claim at this revision (the
@@ -533,7 +534,9 @@ in
           # secondary volume can mount against the root-FS placeholder - `mount -o
           # bind` succeeds against an empty directory, silently, every boot. The
           # fleet's own binds carry `depends = [ "/data" ]` by hand
-          # (hosts/laptop-hera/laptop-hera.nix:100, hosts/server-nike/server-nike.nix:127);
+          # (hosts/laptop-hera/laptop-hera.nix:100, hosts/server-nike/server-nike.nix:128
+          # - the 127 written at the round-27 re-measure is now the `options` line
+          # above it; re-measured 2026-12-26);
           # this assertion makes the hand-maintained fact a checked one. Round 21:
           # judge EVERY record that claims the mount point (a duplicate mountPoint
           # would hide the second record from a findFirst), and refuse a source

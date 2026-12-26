@@ -476,7 +476,7 @@ themselves).
   directories, it has no `/data` mount), and server-nike 3 (its two Studio
   paths are skipped via roles.family-host.hostManagedDataDirs,
   roles/data-dir-ownership.nix - nike's own unit at
-  hosts/server-nike/server-nike.nix:152-171 owns them). Measured by eval at
+  hosts/server-nike/server-nike.nix:153-172 owns them). Measured by eval at
   HEAD (one host per invocation): identical sets to the round-18 sweep
   (12/5/5/5/3).
 
@@ -581,7 +581,9 @@ scope comment, 56-58 after the round-21 UUID assertion, 57 at round 22, 61 at ro
   `environments/laptop-firewall.nix:11`), and server-nike imports family-host directly
   at `hosts/server-nike/server-nike.nix:22` and sets
   `networking.nftables.enable = true` at
-`hosts/server-nike/server-nike.nix:304`. Accepted as-is: the failure is loud
+`hosts/server-nike/server-nike.nix:284` (304 at the round-28 re-measure; the
+  2026-12-25 Strata rewrite removed the hugepage sysctl block above it -
+  re-measured 2026-12-26). Accepted as-is: the failure is loud
   (evaluation refuses, and the message names `games/steam.nix`), and the fleet uses the
   same pattern in `services/avahi.nix:10-11`, `services/sonos.nix:12-13` and
   `services/tor.nix:27`. What it costs is the pointer: a host that drops the nftables
@@ -599,9 +601,10 @@ scope comment, 56-58 after the round-21 UUID assertion, 57 at round 22, 61 at ro
 
 - **`litellm-db-password` is decryptable by every host.** `secrets.nix:145` gives the (line 137 at `5652d1a`; the round-18 comment grew the file to 160 lines)
   key to `user-nicky ++ hosts`, while **server-nike and laptop-p16** consume it (measured at
-  `hosts/laptop-p16/laptop-p16.nix:233` is `services.litellm-proxy.enable = true;`
+  `hosts/laptop-p16/laptop-p16.nix:220` is `services.litellm-proxy.enable = true;`
   (222 at `5652d1a`; the round-19 and round-21 comment edits shifted it to 233 - round 28
-  re-measured), the module import is `:60`,
+  re-measured; the 2026-12-25 Strata run-config rewrite moved it again, to 220 -
+  re-measured 2026-12-26), the module import is `:60`,
   and laptop-p16's eval mounts `/run/agenix/litellm-db-password`);
   the mount gate in
   `services/secrets.nix:113-121` is now strict (`litellm-proxy.enable &&
