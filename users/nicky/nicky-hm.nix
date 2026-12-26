@@ -354,6 +354,13 @@ in
     ];
     beforeLoad = "${config.home.homeDirectory}/.local/bin/unsloth-studio-unload.sh";
     apiKey = "strata";
+    # Second instance on server-nike's second GPU: same model, port 8082,
+    # declarative config run.gpu1.json written above. The proxy distributes
+    # across 8080/8082 (both listen on 0.0.0.0 behind the host firewall).
+    # Measured 2026-12-26: 72-73 tok/s aggregate across the pair.
+    second.enable = isNike;
+    second.port = 8082;
+    second.configFile = "${config.home.homeDirectory}/.config/strata/run.gpu1.json";
     # Force the service to serve this declarative config so the UI cannot
     # overwrite the API key (the UI writes into the run config, which then
     # overrides the env var). The path must be absolute: systemd does not
@@ -766,6 +773,15 @@ in
   # models/nemochonk/; tokenizer-serve is the converted tokenizer directory
   # serve writes at its first start.
   #
+  # The sampling block is Mistral's recommended setting for all reasoning
+  # efforts (temperature 1.0, top-p 1.0, min-p 0.005, top-k off) - the same
+  # values the GGUF embeds as defaults and ISTA-DASLab benchmarked every
+  # GSQ-RCO result with (verified against the model card and Unsloth's
+  # NemoChonk guide, 2026-12-26). reasoning_effort "high" pins the family
+  # default explicitly: all published GSQ-RCO numbers were measured at high,
+  # and the key stops a UI-side default from drifting. Per request, clients
+  # can still ask for "low" (fast replies) or "max".
+  #
   # The run config holds no --ram-gib: serve adds it at every start from the
   # RAM that is free then (serve/nemochonk_kind.py memory_args). No
   # nemochonk_dmtp5 key: DMTP-5 drafting is off, which is upstream's default
@@ -812,7 +828,14 @@ in
         log = "${config.home.homeDirectory}/.local/state/strata/launch/nemochonk-gsq-rco-iq3_s-256k.engine.log";
         lib_dirs = [ ];
         port = 8080;
-        gpu = 0;
+        # One engine on GPU0. The second card runs a second instance (its own
+        # unit, strata-2, and run.gpu1.json) rather than replicas or a
+        # dual-card engine: measured 2026-12-26 on server-nike, two manual
+        # instances give 72-73 tok/s aggregate where one server with
+        # replicas=2 gives 59-64 (replicas partition the CPU cores, 22+22 of
+        # 44) and a single engine spanning both cards is refused by the peer
+        # planner (33.16 GiB of experts vs 16.4 GiB room on 2x 3060 12 GB).
+        gpu = [ 0 ];
         gpus_asked = true;
         nemochonk_vision = nemochonkVisionFile;
         nemochonk_vision_device = "cpu";
@@ -822,6 +845,7 @@ in
           top_p = 1.0;
           min_p = 0.005;
         };
+        reasoning_effort = "high";
         api_monitor = true;
         idle_unload_s = 0;
         # args_written and args_derived record what `strata --setup` last wrote;
@@ -829,6 +853,68 @@ in
         args_written = nemochonkArgs;
         args_derived = nemochonkArgs;
         api_key = config.strata.apiKey; # always "strata"
+        open_browser = false;
+      }
+    );
+  };
+
+  # Second NemoChonk instance for server-nike's second GPU (strata-2 serves
+  # this config on port 8082; the LiteLLM proxy distributes across 8080 and
+  # 8082). Identical engine arguments to run.json; only the card, port, log
+  # and model_name differ. Measured 2026-12-26: two instances give 72-73
+  # tok/s aggregate where replicas=2 on one server gives 59-64 (replicas
+  # partition the CPU cores). GPU1 also carries the KDE desktop (~0.7 GiB);
+  # the engine's planner auto-shrinks the hot pool around it at full speed.
+  # laptop-p16 has one GPU: the file is written but harmless there, and
+  # strata.second.enable stays false so no unit references it.
+  home.file.".config/strata/run.gpu1.json" = {
+    text = (import ../../lib).jsonFile (
+      let
+        strataData =
+          if isP16 then "/data/Strata-data" else "${config.home.homeDirectory}/.local/share/Strata-data";
+        strataRuntime =
+          if isP16 then "/data/strata" else "${config.home.homeDirectory}/.local/share/strata";
+        nemochonkDir = "${strataData}/models/nemochonk";
+        nemochonkModelFile = "${nemochonkDir}/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf";
+        nemochonkVisionFile = "${nemochonkDir}/NemoChonk-Nano-95B-A7B-Vision.strata";
+        nemochonkArgs = [
+          "--model"
+          nemochonkModelFile
+          "--ctx"
+          "262144"
+          "--vision"
+          nemochonkVisionFile
+          "--vision-mode"
+          "cpu"
+        ];
+      in
+      {
+        exe = "component:strata-nemochonk";
+        args = nemochonkArgs;
+        cwd = strataRuntime;
+        tokenizer = "${nemochonkDir}/tokenizer-serve";
+        model_name = "nemochonk-gsq-rco-iq3_s-gpu1";
+        arch = "nemochonk";
+        family = "nemochonk";
+        log = "${config.home.homeDirectory}/.local/state/strata/launch/nemochonk-gsq-rco-iq3_s-256k.gpu1.engine.log";
+        lib_dirs = [ ];
+        port = 8082;
+        gpu = [ 1 ];
+        gpus_asked = true;
+        nemochonk_vision = nemochonkVisionFile;
+        nemochonk_vision_device = "cpu";
+        nemochonk_vision_ram_gib = 1.62;
+        sampling = {
+          temperature = 1.0;
+          top_p = 1.0;
+          min_p = 0.005;
+        };
+        reasoning_effort = "high";
+        api_monitor = true;
+        idle_unload_s = 0;
+        args_written = nemochonkArgs;
+        args_derived = nemochonkArgs;
+        api_key = config.strata.apiKey;
         open_browser = false;
       }
     );
