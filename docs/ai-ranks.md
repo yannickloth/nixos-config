@@ -41,7 +41,7 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 | 5 | OR-5 | **First Sergeant** | | | 5–10B models. |
 | 6 | OR-6 | **First Sergeant Chief** | | | 10–15B models. |
 | 7 | OR-7 | **First Sergeant Major** | | | 15–20B models. |
-| 8 | OR-8 | **08-l-warrant-officer** | `qwen4-35b-a3b` (Qwen4-35B-A3B UD-IQ4_XS, llama.cpp MTP+MoE cache, server-nike GPU1 :8082, since 2026-12-27) | Fast local lane (llama-server) | **Fast workhorse.** 112 tok/s MTP on / 64 off (measured at 32K; raw decode ~12x NemoChonk's 9.4 tok/s decode), 262144 served window, multimodal text/image/video via `--mmproj`. Quality tradeoff vs NemoChonk on this box (GPQA -3.6, LiveCodeBench -17, agentic weaker) — right for mechanical/formatting/drafting/prose/fix loops, wrong for deep reasoning or language-accuracy judgment. The vision slot is `08-l-warrant-officer-v` (same deployment). |
+| 8 | OR-8 | **08-l-warrant-officer** | `qwen4-35b-a3b` (Qwen4-35B-A3B UD-IQ4_XS, llama.cpp MTP+MoE cache, server-nike GPU1 :8082, since 2026-12-27) | Fast local lane (llama-server) | **Fast workhorse.** 112 tok/s MTP on / 64 off (measured at 32K; raw decode ~12x NemoChonk's 9.4 tok/s decode), 262144 served window, multimodal text/image/video reported by the model card and live `/props` via `--mmproj` (vision validation noted below). Quality tradeoff vs NemoChonk on this box (GPQA -3.6, LiveCodeBench -17, agentic weaker) — right for mechanical/formatting/drafting/prose/fix loops, wrong for deep reasoning or language-accuracy judgment. The vision slot is `08-l-warrant-officer-v` (same deployment). |
 | 9 | OR-9 | **Chief Warrant Officer** | | | Reserved. |
 
 ## Junior Officers (OF-1a to OF-2)
@@ -224,8 +224,8 @@ tokens.
 | Rank | Ceiling | Why |
 |---|---|---|
 | 04-l-sergeant (OR-4) | **4,096** | Legacy utility-rank ceiling (inherited Swift-era 1.55× `low` mean); catches runaways, not normal work |
-| 08-l-warrant-officer (OR-8), `-v` | **8,192** | workhorse fallback, 3.1× the `low` mean |
-| 10-l-second-lieutenant (OF-1a) | **8,192** | same trade as the 08-l-warrant-officer |
+| 08-l-warrant-officer (OR-8), `-v` | **8,192** | fast Qwen4 lane ceiling: catches runaway thinking at temp 1.0; the level is a latency dial, not a quality boost on simple work |
+| 10-l-second-lieutenant (OF-1a) | **8,192** | legacy NemoChonk low-effort fallback ceiling; far above the measured low-effort mean, catches runaways |
 | 11-l-lieutenant (OF-1b), `-v` | **8,192** | pinned `low` since 2026-12-26, the cap only catches temp-1.0 runaway loops (orders of magnitude above the measured low-effort thinking); a caller can still send its own |
 
 1. It is **per request, not per task** — a 20-turn session can spend 20× the

@@ -57,7 +57,7 @@ LiteLLM proxy (server-nike and laptop-p16, loopback for local backends)
     ├──→ Strata           127.0.0.1:8080/v1          (04-l-sergeant, 10-l-second-lieutenant, 11-l-lieutenant / -v)
     ├──→ Qwen4 fast lane  127.0.0.1:8082/v1          (08-l-warrant-officer / -v, llama.cpp MTP + MoE cache)
     ├──→ Unsloth Studio   127.0.0.1:8888/v1          (04-l-sergeant order-2 tier only)
-    ├──→ Strata           laptop-p16:8080/v1         (11-l-lieutenant)
+    ├──→ Strata           laptop-p16:8080/v1         (11-l-lieutenant; DISABLED while laptop-p16 is in repair — rows commented out)
     ├──→ DeepSeek         api.deepseek.com           (paid, explicit)
     ├──→ Z.AI             api.z.ai/api/coding/paas/v4 (paid subscription, explicit)
     ├──→ Kimi             api.kimi.com/coding/v1     (paid subscription, explicit)
@@ -132,8 +132,7 @@ server-nike now runs **two different local models**, one per GPU:
 NemoChonk-Nano-95B-A7B on Strata ``:8080`` (GPU0; 04/10/11 and `11-l-lieutenant-v`)
 and Qwen4-35B-A3B on the llama.cpp fast lane ``:8082`` (GPU1; 08 and
 `08-l-warrant-officer-v`). laptop-p16's peer rows are commented out while the
-host is in repair, so the active local deployments are two single-slot loopback
-rows on server-nike (one per model/engine), not a two-instance same-model pair.
+host is in repair, so the active local deployments are two single-slot local engines on server-nike (:8080 and :8082), each with its own model rows — not a two-instance same-model pair.
 `least-busy` picks the deployment with the fewest in-flight requests inside an
 order tier; a rank names one engine (same-order twins across engines would
 answer with different models).
@@ -315,8 +314,8 @@ failover, no cross-rank fallback in or out.
   Qwen4-35B-A3B with `--mmproj` on llama.cpp :8082, live `/props` modalities
   vision+video, model card text/image/video; `11-l-lieutenant-v` = NemoChonk on
   Strata :8080 with the Pixtral vision tower, live `GET /v1/models`
-  `input_modalities: [text, image]` and repo pixel-color tests; legacy Strata
-  tiers stay text-only by contract). Paid
+  `input_modalities: [text, image]`, a 64x64 solid-red probe answered correctly
+  (1x1 was inconclusive); legacy Strata tiers stay text-only by contract). Paid
   vision slots: `12-r-captain-v` (deepseek-flash, provider-spec modality),
   `14-r-major-v` (1: kimi-for-coding → 2: glm-5.3-flash — K2.8 is image-capable per
   Kimi's model table + live endpoint metadata + third-party pixel tests,

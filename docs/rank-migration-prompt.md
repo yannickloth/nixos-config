@@ -112,8 +112,11 @@ Sequential launch → Axis 1 decides. Verify per skill — do not assume the old
    - each agent: `"model": "proxy/<rank>"`;
    - **delete provider-specific `options`** (`thinking`, `reasoning_effort`,
      provider quirks) from rank agents;
-   - top level: `model` = `proxy/11-l-lieutenant` (main session),
-     `small_model` = `proxy/08-l-warrant-officer` (fast sequential utilities: title/summary/compaction).
+   - top level: `model` = `proxy/11-l-lieutenant` (main session);
+     do not rely on deprecated `small_model`; add explicit `agent` entries for the
+     built-ins `title`, `summary`, `compaction`, and `explore` on
+     `proxy/08-l-warrant-officer`. (Legacy v1 configs may still use
+     `small_model`, which reaches only `title`.)
 2. **Agent frontmatter** (`.opencode/agents/*.md` or equivalent): mirror
    the config value exactly — frontmatter **overrides** config, so drift
    is a live bug. Files present in both must match byte-for-byte on the
@@ -182,8 +185,8 @@ Imperative subjects, no "and", no generated or out-of-scope files, no
 ## Report
 
 - Final distribution table (rank → agent count → role).
-- Notable decisions: anything moved against its capability axis (parallel
-  override), anything left on a lower rank than the user might expect
-  (with the reason), vision assignments.
+- Notable decisions: anything moved between fast and deep lanes, anything left
+  on a lower rank than the user might expect (with the reason), vision
+  assignments.
 - Verification gate results, one line each.
 - Uncommitted items and where they sit (e.g. foreign WIP in nixos).

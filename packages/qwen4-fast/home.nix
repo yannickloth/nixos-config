@@ -6,7 +6,7 @@
 # One llama-server process on GPU1: Qwen4-35B UD-IQ4_XS with the MTP head
 # on and llama.cpp's MoE cache holding the working experts in VRAM while
 # the rest stay in system RAM. Measured on server-nike 2026-12-27: 64 tok/s
-# with MTP off, 112 tok/s with it on (81% draft acceptance), measured at a 32K prompt/window —
+# with MTP off, 112 tok/s with it on (81% draft acceptance), measured at a 32K prompt —
 # ~12x NemoChonk's 9.4 tok/s decode, at a documented quality tradeoff (GPQA -3.6,
 # LiveCodeBench -17, agentic weaker vs NemoChonk; see the 08-l-warrant-
 # officer rank comments in services/litellm-proxy.nix).
