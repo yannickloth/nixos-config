@@ -7,10 +7,10 @@
 # deployments when server-nike is unreachable, so server-nike is where the
 # global spend log and latency metrics live. Every other host reaches the
 # server-nike instance over Tailscale (http://server-nike:4000/v1). server-nike
-# hosts the proxy next to the resident Strata engine: two Strata instances, one
-# per host, both serving NemoChonk GSQ-RCO-IQ3_S since 2026-12-25 (the rows
-# send the legacy rank ids swift-1.5-*, which Strata accepts as non-catalog
-# ids — see "Local model policy" in docs/litellm-proxy-design.md).
+# hosts the proxy next to the local engines: NemoChonk GSQ-RCO-IQ3_S on Strata :8080
+# (04/10/11; rows send legacy rank ids swift-1.5-*, which Strata accepts as
+# non-catalog ids) and Qwen4-35B-A3B on the llama.cpp fast lane :8082 (08).
+# See "Local model policy" in docs/litellm-proxy-design.md.
 # Three classes of model name:
 #   - the rank ladder of docs/ai-ranks.md. Every model of every ranked provider
 #     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API —
@@ -257,10 +257,10 @@ let
       #
       # Since 2026-12-27 server-nike runs TWO engines, one per GPU:
       # 127.0.0.1:8080 (GPU0, strata.service) serves NemoChonk GSQ-RCO-IQ3_S
-      # — the smart model for the lieutenant ranks; 127.0.0.1:8082 (GPU1,
-      # qwen4-fast.service) serves Qwen4-35B-A3B UD-IQ4_XS through llama.cpp
-      # with MTP speculative decoding (measured 112 tok/s, ~3x a NemoChonk
-      # stream) — the fast model for the 08-l-warrant-officer rank. Each
+      # — the smart model for the lieutenant ranks (decode 9.4 tok/s);
+      # 127.0.0.1:8082 (GPU1, qwen4-fast.service) serves Qwen4-35B-A3B UD-IQ4_XS
+      # through llama.cpp with MTP speculative decoding (measured 112 tok/s at
+      # 32K, ~12x NemoChonk's decode) — the fast model for 08-l-warrant-officer. Each
       # rank names its engine; same-order twin rows would spread a rank
       # across both, but with two DIFFERENT models behind the ports a twin
       # would answer the wrong model, so no rank twins across engines.
@@ -389,7 +389,7 @@ let
       # 08-l-warrant-officer (OR-8) — the Qwen4-35B-A3B fast lane (llama.cpp
       # MTP + MoE cache on GPU1, qwen4-fast.service :8082). Since 2026-12-27.
       # Measured on server-nike: 64 tok/s with MTP off, 112 tok/s on (81%
-      # draft acceptance) — ~3x a NemoChonk stream. Quality tradeoff vs the
+      # draft acceptance) — ~12x NemoChonk's 9.4 tok/s decode. Quality tradeoff vs the
       # NemoChonk it replaces on this rank (2026-12-27 comparison, IQ3_S vs
       # UD-IQ4_XS): GPQA -3.6, LiveCodeBench -17, agentic (Terminal-Bench,
       # DeepSWE) clearly weaker — right for the fast warrant-officer tier,
@@ -1247,7 +1247,7 @@ let
     # -----------------------------------------------------------------------------
     router_settings:
       # least-busy: pick the deployment with the fewest in-flight requests in
-      # the current order tier. The two Strata engines are single-slot
+      # the current order tier. The local engines are single-slot
       # (`max_parallel_requests: 1` each), and a weighted random pick
       # (simple-shuffle, the former setting) cannot see queue depth: it sent a
       # request to the busy engine while the other sat free, because it

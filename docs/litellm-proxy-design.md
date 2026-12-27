@@ -37,7 +37,7 @@ the LAN and tailnet via `lib.privateNetRules`.
 
 The gateway is the primary path, not the only one. `users/opencode.nix` also
 defines one direct provider per backend (Z.ai Coding Plan, Kimi, DeepSeek,
-CheaperInference, the two Strata engines, Unsloth Studio), so every configured
+CheaperInference, the Strata NemoChonk engine, Unsloth Studio), so every configured
 harness (opencode/opencode-desktop, pi, hermes, Freehand, Dial, Magpie,
 DeepSeek Harness) keeps working when server-nike, the `litellm-proxy` unit or
 the Tailscale path to it is down. Direct selection is explicit — clients do not
@@ -54,7 +54,8 @@ opencode / pi / hermes ── server-nike (NixOS): http://127.0.0.1:4000/v1
 LiteLLM proxy (server-nike and laptop-p16, loopback for local backends)
     ├──→ server-nike proxy server-nike:4000          (laptop-p16 order-0 delegation)
     ├──→ PostgreSQL 18    127.0.0.1:5432              (admin UI, keys, spend)
-    ├──→ Strata           127.0.0.1:8080/v1          (04-l-sergeant, 10-l-second-lieutenant and 08-l-warrant-officer fallback)
+    ├──→ Strata           127.0.0.1:8080/v1          (04-l-sergeant, 10-l-second-lieutenant, 11-l-lieutenant / -v)
+    ├──→ Qwen4 fast lane  127.0.0.1:8082/v1          (08-l-warrant-officer / -v, llama.cpp MTP + MoE cache)
     ├──→ Unsloth Studio   127.0.0.1:8888/v1          (04-l-sergeant order-2 tier only)
     ├──→ Strata           laptop-p16:8080/v1         (11-l-lieutenant)
     ├──→ DeepSeek         api.deepseek.com           (paid, explicit)
@@ -125,41 +126,35 @@ Two operational notes:
   then drops every delegated row to the local fallback. `httpx` uses system
   `getaddrinfo` and resolves MagicDNS names on both CachyOS and NixOS.
 
-## Load distribution across the Strata engines
+## Load distribution across the local engines (2026-12-27 topology)
 
-The two Strata engines do not run at the same speed: server-nike measures about
-65-70 tokens per second, laptop-p16 about 35-40. Each rank that uses Strata
-therefore carries a `weight` per deployment: `weight: 65` on the server-nike
-engine and `weight: 35` on the laptop-p16 engine. The weights are constants
-measured on 2026-12-01, kept for provenance only. The router runs
-`least-busy`: it picks the deployment with the fewest in-flight requests inside
-the order tier, so the free engine takes the call and the slower engine is
-chosen when the fast one is busy, not at a fixed 35 % rate. A weighted random
-pick (`simple-shuffle`, the setting before 2026-12-11) could not see queue
-depth and sent work to a saturated single-slot engine while the other idled;
-measured on 2026-12-11: request-duration p50 132 s, p95 273 s on the delegated
-rank rows, with both slots busy at once. The loopback row carries the host's own
-engine weight, so laptop-p16's NixOS instance labels its own engine 35, not 65.
+server-nike now runs **two different local models**, one per GPU:
+NemoChonk-Nano-95B-A7B on Strata ``:8080`` (GPU0; 04/10/11 and `11-l-lieutenant-v`)
+and Qwen4-35B-A3B on the llama.cpp fast lane ``:8082`` (GPU1; 08 and
+`08-l-warrant-officer-v`). laptop-p16's peer rows are commented out while the
+host is in repair, so the active local deployments are two single-slot loopback
+rows on server-nike (one per model/engine), not a two-instance same-model pair.
+`least-busy` picks the deployment with the fewest in-flight requests inside an
+order tier; a rank names one engine (same-order twins across engines would
+answer with different models).
 
-A weight is now provenance only: `least-busy` counts in-flight requests and never
-reads `weight`, so a row without one cannot be starved by a weighted peer. The
-values stay on every Strata row so the measured throughput of each engine is
-readable from the config, and so a future switch back to a weighted strategy
-would not silently give the other row 0.
+Weights (`weight: 65`/`35` from the retired 2026-12-01 two-host Strata pair, and
+the 65/35 server-nike/laptop-p16 split) remain provenance-only comments; the
+router ignores them. The earlier weighted random pick could not see queue depth
+and sent work to a saturated single-slot engine while the other idled (measured
+2026-12-11 p50 132 s, p95 273 s with both slots busy). `least-busy` fixed that.
 
 LiteLLM runs the cross-rank cascade only for a model group with more than one
-order level. The delegating host always has two levels, because delegation adds
-`order: 0`. On the primary, `11-l-lieutenant` and `11-l-lieutenant-v` have a single
-balanced level, so their cascade stays inert there. Giving them two levels
-would turn the balanced pair into a priority pair and defeat the shared load,
-so the cascade is left off for those two ranks on the primary.
+order level. On the primary the local ranks have a single order tier on the
+active server-nike row, so the intra-rank shuffle is inert; the cross-rank
+fallback chain (`11 -> 10 -> 08`, `04 -> 08`, `11-v -> 08-v`) is what remains.
 
 The proxy `After=` `user@1000.service` so it waits for the user manager,
-within which `strata.service` runs (same unit ordering on server-nike and
-laptop-p16). `Wants=`, not `Requires=`, so the proxy still boots if the user
-manager is absent. PostgreSQL is local to each proxy host and only that
-host's proxy talks to it. It stores the virtual-key/spend schema the admin UI
-needs; it is not exposed on the network.
+within which `strata.service` / `qwen4-fast.service` run (same unit ordering on
+server-nike and laptop-p16). `Wants=`, not `Requires=`, so the proxy still boots
+if the user manager is absent. PostgreSQL is local to each proxy host and only
+that host's proxy talks to it. It stores the virtual-key/spend schema the admin
+UI needs; it is not exposed on the network.
 
 Unsloth Studio stays reachable from its host's proxy on loopback
 (`127.0.0.1:8888/v1`) for one deployment only: 04-l-sergeant's order-2 Nemotron
@@ -170,11 +165,14 @@ server-nike Studio endpoint
 (`http://server-nike:8888/v1`) carries the System One MCP
 and tools that need a Studio-native id.
 
-**Why the local tiers share one model.** server-nike cannot hold two different
-models in VRAM at the same time. Every swap costs a full load (~30 s) and
-competes with decode while the weights stream in, so the local ranks all point
-at the single resident Strata model. A second local model is a last-resort
-tier, never a routine target.
+**Why the local tiers split across two models (2026-12-27).** server-nike's
+second GPU held Qwen4-35B-A3B from 2026-12-27: Qwen4 is the fast mechanical/
+drafting/prose/fix lane and NemoChonk is the deep reasoning/formal/science/
+adversarial/language-accuracy lane. Neither model can be resident on the other
+GPU at the same time, so each rank names its engine explicitly: 04/10/11 →
+Strata :8080 (NemoChonk); 08 → qwen4-fast :8082 (Qwen4). A rank does not twin
+across engines because the two ports serve different models. See
+`docs/ai-ranks.md` ("Local models") for the measured capability tradeoff.
 
 ### Local model policy
 
@@ -183,22 +181,20 @@ Nemotron is 04-l-sergeant's last-resort tier:
 
 | Local model | Role |
 | --- | --- |
-| `nemochonk-gsq-rco-iq3_s` (NemoChonk GSQ-RCO-IQ3_S, served by Strata on **both** hosts since 2026-12-25) | 04-l-sergeant order 1, 10-l-second-lieutenant order 2, 08-l-warrant-officer / 08-l-warrant-officer-v order 2, 11-l-lieutenant / 11-l-lieutenant-v — each rank normally carries two same-order deployments, one per instance (server-nike loopback + laptop-p16 Tailscale) with weights 65 / 35 that no longer select (least-busy picks by in-flight count). While laptop-p16 is in repair (2026-12-22), only the server-nike loopback rows are active |
-| `swift-1.5-iq3_s` / `swift-1.5-iq3_xxs` (legacy ids the rows still send) | not Strata catalog ids: the resident NemoChonk engine answers them. The per-host quant split they encoded (server-nike's 48 GiB hugepage pool vs laptop-p16's RAM bound) ended with the model move — no host reserves a hugepage pool now (docs/ai-ranks.md, "Local models") |
+| `nemochonk-gsq-rco-iq3_s` (NemoChonk GSQ-RCO-IQ3_S, served by Strata on **server-nike :8080** since 2026-12-25; laptop-p16 in repair since 2026-12-22) | 04-l-sergeant order 1, 10-l-second-lieutenant, 11-l-lieutenant / 11-l-lieutenant-v — deep local engine; laptop-p16 loopback rows are commented out while in repair |
+| `qwen4-35b-a3b` (Qwen4-35B-A3B UD-IQ4_XS, llama.cpp MTP + MoE cache on **server-nike :8082**, 2026-12-27) | 08-l-warrant-officer / 08-l-warrant-officer-v — fast local lane; single deployment on GPU1; multimodal `--mmproj`; quality tradeoff vs NemoChonk (GPQA -3.6, LiveCodeBench -17, agentic weaker) |
+| `swift-1.5-iq3_s` / `swift-1.5-iq3_xxs` (legacy ids the Strata rows still send) | not Strata catalog ids: the resident NemoChonk engine answers them. The per-host quant split they encoded ended with the model move — no host reserves a hugepage pool now (docs/ai-ranks.md, "Local models"). The Qwen4 fast-lane row sends its real alias `qwen4-35b-a3b` |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | 04-l-sergeant order 2 — only when the Strata engine cannot answer |
 
-**How the two-instance pair works.** LiteLLM has no cross-`model_name`
-deployment reference: one model_name cannot reuse another's deployments. So
-each rank that uses Strata carries the instance pair itself — two same-`order`
-deployments (one per instance), each `max_parallel_requests: 1`. `least-busy`
-picks the instance with fewer in-flight requests (two in-flight slots), a
-failure on one
-instance promotes the other mid-retry, and only when both fail does the rank's
-fallback chain fire. The `stream_timeout` on these rows (180 s) is the
-first-token budget and must cover the engine's lazy load (~130 s after an idle
-unload). Both engines accept the literal `strata` key; verified 2026-12-01 on
-laptop-p16 over loopback and the tailnet address (401 without a key, 200 with
-it).
+**How the local rows work now.** Each local rank carries the single active
+server-nike loopback deployment for its engine (`max_parallel_requests: 1`):
+04/10/11 point at Strata :8080 (NemoChonk), 08 points at qwen4-fast :8082
+(Qwen4). While laptop-p16 is in repair its same-rank peer rows are commented
+out; a failure on the active row triggers the rank's cross-rank fallback chain.
+`stream_timeout` on the Strata rows (1800 s in the current file) covers the
+engine's lazy load and compaction-window prefill; the Qwen4 row uses the same
+long budget. Both engines are single-slot and sequential-only; there is no free
+parallel-safe rank.
 
 The rest of the Studio library (`unsloth/Qwen3.6-35B-A3B-MTP-GGUF` and the
 older entries: translation, OCR, LFM2.5, Qwythos, Swift-Bonsai, Qwen3.5-9B,
@@ -215,7 +211,7 @@ Rank names have the form `<rank-number>-<l|r>-<rank>[-v]`:
 - The two-digit number is the slot's position in the ladder from 1 (`soldat`)
   to 19 (`General`), padded so model pickers sort in rank order. Reserved slots
   keep their numbers.
-- `l` is a local model (weights run on the fleet: Strata, Studio); `r` is a
+- `l` is a local model (weights run on the fleet: Strata :8080, the Qwen4 llama.cpp fast lane :8082, Studio); `r` is a
   remote paid API (Z.ai, Kimi, DeepSeek, CheaperInference).
 - `-v` is the vision sibling and keeps the parent rank's number and letter.
 - A name holds one locality class; no deployment mix and no fallback edge
@@ -225,11 +221,11 @@ Rank names have the form `<rank-number>-<l|r>-<rank>[-v]`:
 
 | Rank | Proxy name | Deployments (order) | Context | Notes |
 | --- | --- | --- | --- | --- |
-| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5` @ Strata (shuffle server-nike + laptop-p16) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 300s timeout / 120s stream, order 2 is last resort; fails over to `08-l-warrant-officer` |
-| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
-| 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployments as `08-l-warrant-officer` | 262144 | the `-v` slot carries vision (both Strata engines are vision-capable, verified) |
-| 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | local Strata only after the Hetzner removal (2026-12-16) |
-| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5` @ Strata (shuffle) | 262144 | default; two in-flight slots (one per Strata instance) via shuffle; 262144 is the window the engines serve (`--max-context`, live `n_ctx`), not the model's native 384K |
+| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5` @ Strata/NemoChonk :8080 (server-nike; p16 row commented while in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 3600s timeout / 1800s stream, order 2 is last resort; legacy utility rank; fails over to `08-l-warrant-officer` |
+| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `qwen4-35b-a3b` @ qwen4-fast llama.cpp :8082 (server-nike) | 262144 | fast local lane (MTP + MoE cache); low effort; no cloud deployment |
+| 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployment as `08-l-warrant-officer` | 262144 | the `-v` slot exposes Qwen4 vision (`--mmproj`, live `/props` modalities vision+video) |
+| 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5` @ Strata/NemoChonk :8080 | 262144 | legacy low-effort language tier |
+| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5` @ Strata/NemoChonk :8080 | 262144 | default/deep rank; 262144 is the served window (`--max-context`, live `n_ctx`), not the model's native 1M |
 | 11-l-lieutenant-v | `11-l-lieutenant-v` | same deployment as `11-l-lieutenant` | 262144 | same model; the `-v` slot carries vision |
 | 12-r-captain (OF-2) | `12-r-captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped |
 | 12-r-captain-v | `12-r-captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models` |
@@ -293,9 +289,9 @@ failover, no cross-rank fallback in or out.
   writes and the engine reports as `n_ctx`). The check therefore only separates
   the smaller paid rows (200K `glm-5-turbo`, 262K `k3-256k`) from the 1M rows.
   Above 262144 tokens no free local deployment can hold the prompt.
-- **Reasoning effort and thinking budget are rank properties.** The Strata
-  rows carry `reasoning_effort` and a `reasoning_budget_tokens` ceiling per
-  rank; the policy, the measured dial and the `drop_params` trap live in
+- **Reasoning effort and thinking budget are rank properties.** The local
+  rows (Strata and the Qwen4 fast lane) carry `reasoning_effort` and a
+  `reasoning_budget_tokens` ceiling per rank; the policy, the measured dial and the `drop_params` trap live in
   `docs/ai-ranks.md`, "Reasoning effort and thinking budget". Three facts a
   maintainer needs here:
   - `drop_params: true` removes any parameter LiteLLM does not associate with
@@ -315,9 +311,12 @@ failover, no cross-rank fallback in or out.
     while the row's budget still applies.
 
 - **Vision lives on `-v` ranks**: the ladder ranks whose deployments see images
-  get a `-v` sibling serving the same deployment list (`08-l-warrant-officer-v`,
-  `11-l-lieutenant-v` — both verified by pixel-color tests; Swift 1.5 on Strata
-  accepts images too but `10-l-second-lieutenant` stays text-only by contract). Paid
+  get a `-v` sibling serving the same deployment (`08-l-warrant-officer-v` =
+  Qwen4-35B-A3B with `--mmproj` on llama.cpp :8082, live `/props` modalities
+  vision+video, model card text/image/video; `11-l-lieutenant-v` = NemoChonk on
+  Strata :8080 with the Pixtral vision tower, live `GET /v1/models`
+  `input_modalities: [text, image]` and repo pixel-color tests; legacy Strata
+  tiers stay text-only by contract). Paid
   vision slots: `12-r-captain-v` (deepseek-flash, provider-spec modality),
   `14-r-major-v` (1: kimi-for-coding → 2: glm-5.3-flash — K2.8 is image-capable per
   Kimi's model table + live endpoint metadata + third-party pixel tests,
@@ -481,7 +480,8 @@ not leave them without a model:
 
 Every direct provider reuses the model cards of the proxy table (one card per
 model in `users/opencode.nix`, grouped per backend), so display names, limits
-and modality flags cannot drift between the two paths. Selection is explicit:
+and modality flags cannot drift between the two paths. The Qwen4 fast lane has
+no direct provider (proxy-only, reached through `08-l-warrant-officer[-v]`). Selection is explicit:
 neither opencode nor pi fails over across providers, so when the gateway is
 down, pick a direct model (for example `zai/glm-5.3`, `kimi/k3.1-pro` or
 `strata-p16/swift-1.5-iq3_xxs`). A direct call draws the same quota or

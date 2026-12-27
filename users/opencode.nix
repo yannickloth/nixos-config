@@ -543,10 +543,10 @@ let
           };
         };
         "08-l-warrant-officer" = {
-          name = "08-l-warrant-officer — workhorse (local)";
-          # Text-only rank; the vision slot is 08-l-warrant-officer-v.
-          # Both hosts serve the same window; input 131072 sizes opencode's
-          # compaction window (see strataModelCard above).
+          name = "08-l-warrant-officer — fast workhorse (local Qwen4)";
+          # Text-only rank; the vision slot is 08-l-warrant-officer-v. Server-nike
+          # serves it from the Qwen4-35B-A3B llama.cpp fast lane (:8082) in a
+          # 262144 window; input 131072 sizes opencode's compaction window.
           limit = {
             context = 262144;
             input = 131072;
@@ -554,8 +554,8 @@ let
           };
         };
         "08-l-warrant-officer-v" = {
-          name = "08-l-warrant-officer-v — multimodal workhorse";
-          attachment = true; # both deployments see images; the -v slot carries
+          name = "08-l-warrant-officer-v — multimodal fast workhorse (Qwen4)";
+          attachment = true; # Qwen4 fast lane with --mmproj; the -v slot carries
           # the vision contract
           limit = {
             context = 262144;
@@ -782,8 +782,9 @@ let
 
   }
   // optionalAttrs hasLocalInference {
-    # The two Strata engines, addressed directly. The proxy load-balances the
-    # same pair behind swift-1.5; without it, pick an engine. Strata 0.2.18
+    # Direct Strata provider (NemoChonk on :8080; the proxy rows send the
+    # legacy swift-1.5-* ids) plus the separate Qwen4 fast lane on :8082,
+    # addressed through the proxy. Direct calls pin Strata :8080; Strata 0.2.18
     # requires Bearer STRATA_API_KEY; the literal "strata" below is the
     # packages/strata apiKey default — the same value the proxy sends.
     # Only reachable when the user runs Strata locally (inference hosts).
@@ -1367,8 +1368,8 @@ in
           baseConfig
           // {
             # Default model: the LiteLLM rank gateway's 11-l-lieutenant rank
-            # (Swift 1.5: IQ3_S on server-nike, IQ3_XXS on laptop-p16). Same on
-            # every host.
+            # (NemoChonk-Nano-95B-A7B on Strata :8080; the legacy swift-1.5-*
+            # ids are what the Strata rows send). Same on every host.
             model = "proxy/11-l-lieutenant";
           }
         );

@@ -235,11 +235,11 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 08-l-warrant-officer (OR-8) — local Strata (swift-1.5). No cloud deployment:
+      # 08-l-warrant-officer (OR-8) — laptop-p16 offline fallback: local Strata NemoChonk (swift-1.5), not the server-nike Qwen4 fast lane; answers only when the primary proxy is unreachable. No cloud deployment:
       # Hetzner Inference was retired from this ladder (2026-12-16).
-      # reasoning_effort: low on the Strata row: shorter think beats 4.85 GPQA
-      # points (Swift card: xhigh 89.60, low 84.75, a measured 2.96x fewer
-      # thinking tokens; Strata's `high` IS `xhigh`, the template default).
+      # reasoning_effort: low on the Strata fallback row: NemoChonk's
+      # 2026-12-26 probe showed identical answers across low/high/max with
+      # ~1x/1.8x/2.6x thinking, so low is the latency sweet spot.
       # Policy: docs/ai-ranks.md, "Reasoning effort and thinking budget".
       - model_name: "08-l-warrant-officer"
         litellm_params:
@@ -262,7 +262,7 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 08-l-warrant-officer-v
+      # 08-l-warrant-officer-v — same offline-fallback deployment as 08-l-warrant-officer (Strata NemoChonk)
       - model_name: "08-l-warrant-officer-v"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs

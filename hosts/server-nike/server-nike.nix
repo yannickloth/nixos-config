@@ -222,8 +222,8 @@ with lib;
     AllowHybridSleep = false;
   };
 
-  # Strata runs on server-nike beside Unsloth Studio (both 12 GB sm_86 cards;
-  # nike serves two instances, :8080 and :8082, one per card). The
+  # Server-nike runs NemoChonk (Strata :8080 on GPU0) and the Qwen4 fast lane
+  # (qwen4-fast :8082 on GPU1), one model per 12 GB sm_86 card. The
   # locked-memory limits below are gated on nicky's profile enabling Strata
   # here.
 
@@ -297,8 +297,8 @@ with lib;
   # by Tailscale peers (other laptops pair to it over the mesh), same CGNAT gate
   # as nix-serve in environments/laptop-firewall.nix. Kept in the host rather
   # than the HM module because orca.server is a home-manager option and cannot
-  # touch networking.firewall. Same for strata (:8080 and the second instance
-  # on :8082), unsloth-studio (:8888) and the LiteLLM proxy (:4000) below:
+  # touch networking.firewall. Same for strata (:8080), qwen4-fast (:8082),
+  # unsloth-studio (:8888) and the LiteLLM proxy (:4000) below:
   # reachable from the other inference host, the LAN and the tailnet (the
   # private-range set from lib, IPv6 included). Loopback needs no rule: the
   # firewall accepts lo by default.

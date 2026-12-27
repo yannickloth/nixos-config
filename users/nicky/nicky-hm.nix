@@ -357,7 +357,7 @@ in
     apiKey = "strata";
     # The second GPU no longer runs a second NemoChonk: 2026-12-27 it became
     # the Qwen4-35B-A3B fast lane (qwen4-fast, port 8082, llama.cpp MTP at a
-    # measured 112 tok/s — ~3x a NemoChonk stream — serving the
+    # measured 112 tok/s at 32K — ~12x NemoChonk's 9.4 tok/s decode — serving the
     # 08-l-warrant-officer rank). strata-2 is retired but stays cheap to
     # re-enable (its config file and unit remain).
     second.enable = false;
@@ -876,8 +876,9 @@ in
   };
 
   # Second NemoChonk instance for server-nike's second GPU (strata-2 serves
-  # this config on port 8082; the LiteLLM proxy distributes across 8080 and
-  # 8082). Identical engine arguments to run.json; only the card, port, log
+  # this config on port 8082 is retired: GPU1 :8082 now runs qwen4-fast. The
+  # retired strata.second option still targets that port; stop qwen4-fast before
+  # re-enabling. Identical engine arguments to run.json; only the card, port, log
   # and model_name differ. Measured 2026-12-26: two instances give 72-73
   # tok/s aggregate where replicas=2 on one server gives 59-64 (replicas
   # partition the CPU cores). GPU1 also carries the KDE desktop (~0.7 GiB);

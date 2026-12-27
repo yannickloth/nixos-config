@@ -4,7 +4,7 @@ Rank titles are in English, using the Belgian Air Component (Luchtcomponent / Fo
 
 **A rank name is a pure abstraction over the models currently holding the slot.** Its form is `<rank-number>-<l|r>-<rank>[-v]`: the two-digit number is the slot's position in the ladder from 1 (`soldat`) to 19 (`General`) and stays fixed when a slot is filled or emptied; `l` marks a local model (weights run on the fleet: Strata, Studio) and `r` marks a remote model (paid API: Z.ai, Kimi, DeepSeek, CheaperInference); the only permitted suffix is the *feature* suffix `-v` for the vision-capable slot, which keeps the parent's number and letter. It never contains a model name, provider name, or backend implementation detail (dense/sparse, quant, engine). An empty slot keeps its number: a reserved rank has no proxy name until a model occupies it, and the name then takes that slot's number and locality class. **Multiple models may share one rank** (docs/ai-ranks.md is the source of truth; the proxy lists them as multiple deployments under a single model name).
 
-**The ladder covers every model of every ranked provider** — Z.ai Coding Plan, Kimi Code (legacy **Allegretto** plan), DeepSeek API — plus the two local models (NemoChonk on Strata, Nemotron on Studio; the resident Strata model since 2026-12-25, kept behind the legacy `swift-1.5-*` ids the proxy sends). The CheaperInference reseller catalogue (OpenAI/Anthropic) stays *outside* the ladder: the explicit pay-as-you-go pool, escalated by explicit selection, promoted to a general-officer rank only when a model moves into standing use.
+**The ladder covers every model of every ranked provider** — Z.ai Coding Plan, Kimi Code (legacy **Allegretto** plan), DeepSeek API — plus the local models (NemoChonk on Strata :8080, the resident Strata model since 2026-12-25 kept behind the legacy `swift-1.5-*` ids the proxy sends, and Qwen4-35B-A3B in the server-nike fast lane on llama.cpp :8082 since 2026-12-27; Nemotron on Studio is the 04 fallback). The CheaperInference reseller catalogue (OpenAI/Anthropic) stays *outside* the ladder: the explicit pay-as-you-go pool, escalated by explicit selection, promoted to a general-officer rank only when a model moves into standing use.
 
 Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed from the ladder. Sources: Kimi Code docs (`kimi.com/code/docs/en/kimi-code/models`, `.../membership`) plus the live `GET /coding/v1/models` metadata, Z.ai docs (GLM-5.3, GLM-5.3-Flash/FlashX, and the devpack model-switching pages), DeepSeek API docs (`api-docs.deepseek.com` models & pricing, `GET /v1/models`), hermes-agent #18990 / PR #18999 (third-party pixel tests against the Kimi coding endpoint, 2026-09/11), plus the repo's own pixel-color verification notes.
 
@@ -32,7 +32,7 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 | 1 | OR-1 | **Private** (soldat) | | | Sub-1B models. Space for tiny executors later. |
 | 2 | OR-2 | **Corporal** | | | 1–3B models. Space for smaller executors. |
 | 3 | OR-3 | **Corporal Chief** | | | 3–5B models. |
-| 4 | OR-4 | **04-l-sergeant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata (local, both hosts) + Unsloth Studio | Fast executor. Faithful instruction following, subagent-level tasks. The primary tier is the same Strata pair the 08-l-warrant-officer uses as its local fallback; the Studio Nemotron answers only when Strata is absent. When all its local deployments are absent, the rank falls back to `08-l-warrant-officer` (local, free). |
+| 4 | OR-4 | **04-l-sergeant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) · `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (fallback) | Strata / NemoChonk (local, :8080) + Unsloth Studio | Legacy low-effort mechanical rank (NemoChonk at `reasoning_effort: low`, `temperature: 0.1`); gateway utility/fallback rank, no longer a project-agent default since the Qwen4 fast lane took over 08. Studio Nemotron answers only when Strata is absent. Falls back to `08-l-warrant-officer`. |
 
 ## Warrant Officers (OR-5 to OR-9)
 
@@ -41,15 +41,15 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 | 5 | OR-5 | **First Sergeant** | | | 5–10B models. |
 | 6 | OR-6 | **First Sergeant Chief** | | | 10–15B models. |
 | 7 | OR-7 | **First Sergeant Major** | | | 15–20B models. |
-| 8 | OR-8 | **08-l-warrant-officer** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Workhorse. Local Strata only after the Hetzner Inference removal (2026-12-16). Natively multimodal; the vision slot is the sibling rank `08-l-warrant-officer-v` (same deployments). |
+| 8 | OR-8 | **08-l-warrant-officer** | `qwen4-35b-a3b` (Qwen4-35B-A3B UD-IQ4_XS, llama.cpp MTP+MoE cache, server-nike GPU1 :8082, since 2026-12-27) | Fast local lane (llama-server) | **Fast workhorse.** 112 tok/s MTP on / 64 off (measured at 32K; raw decode ~12x NemoChonk's 9.4 tok/s decode), 262144 served window, multimodal text/image/video via `--mmproj`. Quality tradeoff vs NemoChonk on this box (GPQA -3.6, LiveCodeBench -17, agentic weaker) — right for mechanical/formatting/drafting/prose/fix loops, wrong for deep reasoning or language-accuracy judgment. The vision slot is `08-l-warrant-officer-v` (same deployment). |
 | 9 | OR-9 | **Chief Warrant Officer** | | | Reserved. |
 
 ## Junior Officers (OF-1a to OF-2)
 
 | # | NATO | Rank name | Model | Source | Purpose |
 |---|---|---|---|---|---|
-| 10 | OF-1a | **10-l-second-lieutenant** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata (local) | Local Strata only after the Hetzner Inference removal (2026-12-16). The underlying model is the resident NemoChonk GSQ-RCO (95B MoE; IQ3_S on server-nike, IQ3_XXS on laptop-p16 — the legacy ids in the Model column are what the proxy actually sends), served with `reasoning_effort: low`. |
-| 11 | OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata (local) | **Default model.** 256K context (the window Strata serves — `--max-context 262144`, live `n_ctx 262144` on both hosts; the 1M the model supports natively is not served here). Smart, reliable, delegates to lower ranks. Runs `reasoning_effort: low` since 2026-12-26 (probe: identical answers at every level, ~half the thinking of the old high default); depth on demand via a per-request `reasoning_effort` or the remote deep ranks. Natively multimodal model; the vision slot is the sibling rank `11-l-lieutenant-v` (same model). |
+| 10 | OF-1a | **10-l-second-lieutenant** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata / NemoChonk (local, :8080) | Legacy low-effort language/judgment rank (the resident NemoChonk GSQ-RCO 95B MoE, `reasoning_effort: low`); gateway utility/fallback rank, not a project-agent default now that language-accuracy judgment seats on 11-l-lieutenant and prose style on 08-l-warrant-officer. |
+| 11 | OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata / NemoChonk (local, :8080) | **Default model and deep-reasoning rank.** NemoChonk-Nano-95B-A7B (95.2B total / 6.7B active MoE, 1M native context, 49 languages, text+image; AA Intelligence Index 35.6 max vs Qwen4 24.7 xhigh; stronger on hard science/math, Terminal-Bench 32.8 vs 21.2, FrontierCode 28.2 vs 16.1, HLE-Diamond 24.6 vs 11.1, CritPt Hard 40 vs 13.5). 262144 served window (`--max-context 262144`, live `n_ctx 262144`; native 1M not served here). Runs `reasoning_effort: low` since 2026-12-26 (probe: identical answers at every level, ~half the thinking of the old high default); depth on demand via per-request `reasoning_effort` or paid ranks. Natively multimodal; the vision slot is `11-l-lieutenant-v`. |
 | 12 | OF-2 | **12-r-captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `12-r-captain-v`. $0.15/$0.60 off-peak. |
 
 ## Senior Officers (OF-3 to OF-5)
@@ -119,13 +119,18 @@ Hetzner ended the free Inference experiment and removed the Qwen models on
 configs on 2026-12-16. The old secret entry stays in `secrets/opencode-keys.env.age`
 until a new paid Inference Token exists.
 
-### Local models (Unsloth Studio, Strata)
+### Local models (Unsloth Studio, Strata, Qwen4 fast lane)
 
 | Model | Rank | Purpose |
 |---|---|---|
-| `nemochonk-gsq-rco-iq3_s` (NemoChonk-Nano-95B-A7B-Preview, GSQ-RCO-IQ3_S, via Strata on **server-nike** and **laptop-p16**, 2026-12-25) | 04-l-sergeant (OR-4) order 1, 11-l-lieutenant (OF-1b) order 1, 11-l-lieutenant-v order 1, 08-l-warrant-officer (OR-8) order 2, 08-l-warrant-officer-v order 2, 10-l-second-lieutenant (OF-1a) order 2 | The one resident Strata model, same on both hosts. In the NixOS proxy (server-nike) **every** local rank normally carries a deployment on **both** hosts, weighted 65/35 (this host 65; the router picks by in-flight count since 2026-12-11, so the weights are provenance only), because either host may answer any local rank — the pair is one logical local engine, not a per-host role split. While laptop-p16 is in repair (2026-12-22) the p16 rows are commented out, so only server-nike's loopback rows are active. The p16/CachyOS proxy instead carries one `127.0.0.1:8080` row per rank, so its half answers locally and delegates the rest. One model per instance serves every local tier because a host cannot hold two at once, and a swap costs a load plus decode rate. |
-| `swift-1.5-iq3_s` / `swift-1.5-iq3_xxs` (legacy rank ids) | the same rows | What the proxy rows still SEND. Neither is a Strata catalog id, so the resident NemoChonk engine answers them regardless. The per-host quant split these ids once named ended on 2026-12-25; renaming the ids in the proxy and opencode tables is deferred. |
+| `nemochonk-gsq-rco-iq3_s` (NemoChonk-Nano-95B-A7B-Preview, GSQ-RCO-IQ3_S, via Strata on **server-nike** GPU0 :8080, 2026-12-25; laptop-p16 peer rows commented out while in repair) | 04-l-sergeant (OR-4) order 1, 10-l-second-lieutenant (OF-1a), 11-l-lieutenant (OF-1b) / 11-l-lieutenant-v | **Deep local engine.** NemoChonk-Nano-95B-A7B is Mistral 5 Nano: 95.2B total / 6.7B active MoE, 1M-token context natively, text+image (Pixtral vision tower), ~49 languages, tunable reasoning effort. Local measured on server-nike 2026-12-26: prefill 557 tok/s, decode 9.4 tok/s (hybrid placement, ~21% expert tiles in VRAM), 262144 served window, IQ3_S quant. External evidence agrees on the shape: frontier-class intelligence in a sparse package (Artificial Analysis Intelligence Index v5.0.2 35.6 at max effort vs 24.7 for Qwen4-35B-A3B at xhigh; AA Coding Agent Index 31.1), strongest on hard reasoning/science/math and adversarial work; like all LLMs it can hallucinate and Mistral warns it is not for medical diagnosis/legal advice or high-stakes decisions without human review. |
+| `qwen4-35b-a3b` (Qwen4-35B-A3B UD-IQ4_XS, llama.cpp qwen4-rtx3060 fork with MTP speculative decoding + MoE expert cache, **server-nike** GPU1 :8082, 2026-12-27) | 08-l-warrant-officer (OR-8) / 08-l-warrant-officer-v | **Fast local lane (`qwen4-fast`).** Qwen4-35B-A3B (external model card): 35B total / ~3B active MoE plus a ~20B n-gram embedding table and a ~2B MTP head, native 1M context (hybrid GatedDeltaNet/linear attention), text+image+video, reasoning effort off/low/high/xhigh. Local measured 2026-12-27: 64 tok/s MTP off, 112 tok/s MTP on (81% draft acceptance) at 32K; 262144 served window (`-c 262144 -ctk q4_0 -ctv q4_0`, `--mmproj` vision) — ~12x NemoChonk's decode. Quality tradeoff vs NemoChonk on this box (2026-12-27 paired IQ3_S vs UD-IQ4_XS probe): GPQA -3.6, LiveCodeBench -17, agentic (Terminal-Bench, DeepSWE) clearly weaker. External notes: strong long-horizon agentic/long-document/front-end/3D/game workflow model for its size (DeepSWE 61.8, NL2Repo 51.7, MMMU-Pro 76%), but weak static knowledge/hard science (GPQA 86.9, HLE-Diamond 11.1%, AA-Omniscience 18.9%, CritPt Hard 13.5%, Terminal-Bench-Science 5.2%), verbose per task (AA reports 279k output tokens/task), and independent reviewers note weak multilingual/creative naming and care needed at low reasoning effort (more failed turns/retries). Right for quick mechanical/formatting/drafting/prose/fix loops; wrong for deep reasoning, formal/math/science audits, or language-accuracy judgment. |
+| `swift-1.5-iq3_s` / `swift-1.5-iq3_xxs` (legacy rank ids) | the Strata rows (04/10/11) | What the proxy rows still SEND to Strata. Neither is a Strata catalog id, so the resident NemoChonk engine answers them regardless. |
 | `unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF` (Unsloth Studio) | 04-l-sergeant (OR-4) fallback | Answers only when the Strata engine is absent; it costs a model load. |
+
+**Two engines on server-nike (2026-12-27).** GPU0 runs the Strata/NemoChonk engine (:8080) serving 04/10/11 plus `11-l-lieutenant-v` (only 11 has a `-v` sibling); GPU1 runs `qwen4-fast` (:8082, llama.cpp MTP + MoE cache) serving **08-l-warrant-officer** and its `-v` sibling. The 2026-12-26 two-NemoChonk layout (strata-2) is retired: `strata.second` still targets :8082, so stop `qwen4-fast` before re-enabling it. Because the two ports now serve different models, no rank twins across the two engines; each rank names its engine. Both engines are single-slot (`max_parallel_requests: 1`) and both advertise 262144. `qwen4-fast` has no idle unload and holds GPU1 + ~30 GB RAM permanently, so Unsloth Studio cannot load its own model on this host while it runs.
+
+**Capability summary (why the split).** NemoChonk is the smarter model (frontier-class reasoning, hard science/math, adversarial analysis, translation across ~49 languages, much stronger agentic coding: Terminal-Bench 32.8 vs 21.2, FrontierCode 28.2 vs 16.1, HLE-Diamond 24.6 vs 11.1, CritPt Hard 40.0 vs 13.5, AA Intelligence Index 35.6 vs 24.7) but slow locally (9.4 tok/s). Qwen4-35B-A3B is the fast lane: an efficient long-context/agentic-workflow model with strong token efficiency claims, multimodal text/image/video and a 1M native window (256K served here), raw local decode is ~12x NemoChonk's (112 vs 9.4 tok/s; both numbers measured on server-nike), but with a documented quality drop on GPQA/LiveCodeBench/agentic work and hard science; AA additionally measured it as verbose (279k output tokens per Index task) and slow per task, and a hands-on comparison flagged weaker multilingual/creative naming. Therefore project agents follow the two-model split: `08-l-warrant-officer[-v]` (Qwen4) for mechanical/formatting/fix/volume/drafting/prose-style/vision-check work; `11-l-lieutenant[-v]` (NemoChonk) for deep reasoning, formal/math/proof, adversarial and domain-critical audits, model builders, synthesis and language-accuracy judgment.
 
 **One quant on both hosts.** Until 2026-12-25 the hosts split the Swift
 Qwen3.8-Flash-Next quants: `server-nike` served
@@ -133,7 +138,7 @@ Qwen3.8-Flash-Next quants: `server-nike` served
 against Swift BF16) behind a 48 GiB hugepage pool, `laptop-p16` served
 `...-IQ3_XXS` (39.97 GiB arena; KLD 0.240139) behind 44 GiB, because an IQ3_S
 run there would have read experts from the file (3.6 tok/s measured, against
-67-70 tok/s when covered). The served model is now Mistral 5
+67-70 tok/s when covered). The served Strata model is now Mistral 5
 NemoChonk-Nano-95B-A7B-Preview (GSQ-RCO-IQ3_S) on both hosts: NemoChonk places
 its experts itself and pins the host tier with cudaHostAlloc, not MAP_HUGETLB,
 so neither host reserves a hugepage pool any more (`vm.nr_hugepages = 0` on
@@ -183,10 +188,10 @@ declares what kind of work it does; the host and the agent are not.
 
 | Rank | Level | Why |
 |---|---|---|
-| 04-l-sergeant (OR-4) | `low` **on the Strata rows only** | Fast executor: subagents, file edits, one-shot gates. Speed is the rank's contract; the 2026-12-26 probe shows the level costs nothing measurable on solvable tasks anyway. The order-2 Studio row carries no effort key: different model, different control surface. |
-| 08-l-warrant-officer (OR-8) and `-v` | `low` **on the Strata rows** | Workhorse fallback: the probe shows every level answering identically on solvable tasks at ~1x/1.8x/2.6x the thinking, so depth here buys latency, not quality. |
-| 10-l-second-lieutenant (OF-1a) | `low` **on the Strata rows** | Same trade as 08-l-warrant-officer. |
-| 11-l-lieutenant (OF-1b) and `-v` | `low` **on the Strata rows** | The default model carries mostly workaday traffic (coding Q&A, compaction summaries) where the probe shows identical answers at every level; the pre-2026-12-26 unpinned default (engine default `high`) paid ~2x thinking latency per request for no measured gain. Depth stays reachable: a request may send its own `reasoning_effort` (the request wins), and the remote ranks carry the deep-reasoning slots. |
+| 04-l-sergeant (OR-4) | `low` **on the Strata rows only** | Legacy low-effort utility/fallback rank (NemoChonk, ~9.4 tok/s; Studio Nemotron order 2 carries no effort key). No project agent uses it as an agent default since 08-l-warrant-officer became the Qwen4 fast lane; the probe shows the level costs nothing measurable on solvable tasks. |
+| 08-l-warrant-officer (OR-8) and `-v` | `low` **on the Qwen4 fast-lane rows** | Fast lane: the level is a latency dial; Qwen4's card warns that lowering reasoning effort can increase failed turns/retries on multi-turn agentic work, which is another reason only mechanical/volume work is seated on this rank and deep judgment stays on 11-l-lieutenant. |
+| 10-l-second-lieutenant (OF-1a) | `low` **on the Strata rows** | Legacy language/fallback rank on NemoChonk (not the Qwen4 08 rank); the 2026-12-26 probe shows the level costs nothing measurable on solvable tasks. |
+| 11-l-lieutenant (OF-1b) and `-v` | `low` **on the Strata rows** | Default/deep rank (NemoChonk). Probe shows identical answers at every level; the unmapped engine default `high` paid ~2x thinking latency per request for no measured gain on workaday traffic. Depth stays reachable: a request may send its own `reasoning_effort` (the request wins), and the remote ranks carry the deep-reasoning slots. |
 
 The dial, measured 2026-12-26 on the resident NemoChonk (thinking words per
 answer, median over 8 samples per level): `low` 33 · `high` 58 (~1.8×) ·
@@ -218,7 +223,7 @@ tokens.
 
 | Rank | Ceiling | Why |
 |---|---|---|
-| 04-l-sergeant (OR-4) | **4,096** | Swift's mean at `low` is 2,645, so this is 1.55× the mean: it catches runaways, not normal work |
+| 04-l-sergeant (OR-4) | **4,096** | Legacy utility-rank ceiling (inherited Swift-era 1.55× `low` mean); catches runaways, not normal work |
 | 08-l-warrant-officer (OR-8), `-v` | **8,192** | workhorse fallback, 3.1× the `low` mean |
 | 10-l-second-lieutenant (OF-1a) | **8,192** | same trade as the 08-l-warrant-officer |
 | 11-l-lieutenant (OF-1b), `-v` | **8,192** | pinned `low` since 2026-12-26, the cap only catches temp-1.0 runaway loops (orders of magnitude above the measured low-effort thinking); a caller can still send its own |
@@ -279,11 +284,11 @@ inside a session.
 
 | Rank | Proxy name | Deployments (model @ backend, order) | Context | Notes |
 |---|---|---|---|---|
-| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5-iq3_s` @ Strata (server-nike; the p16 twin serves IQ3_XXS, commented out while laptop-p16 is in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`; order 2 is last resort; fails over to `08-l-warrant-officer`. |
-| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
-| 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployments as `08-l-warrant-officer` | 262144 / 262144 | the `-v` slot carries vision (both deployments verified). |
-| 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | local Strata only after the Hetzner removal (2026-12-16). |
-| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5-iq3_s` @ Strata (server-nike) + `swift-1.5-iq3_xxs` @ Strata (laptop-p16; row commented out while in repair) | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 384K. |
+| 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5-iq3_s` @ Strata/NemoChonk (server-nike :8080; p16 twin commented while in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`; order 2 is last resort; fails over to `08-l-warrant-officer`. |
+| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `qwen4-35b-a3b` @ qwen4-fast (llama.cpp, server-nike loopback :8082) | 262144 | fast local lane; MTP + MoE cache; text+image+video; low effort; no cloud deployment |
+| 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployment as `08-l-warrant-officer` | 262144 | the `-v` slot exposes Qwen4 vision (`--mmproj`, unsloth F16; model card text/image/video). |
+| 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5-iq3_s` @ Strata/NemoChonk (server-nike :8080; p16 row commented while in repair) | 262144 | legacy local NemoChonk low-effort tier. |
+| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5-iq3_s` @ Strata/NemoChonk (server-nike :8080; p16 row commented while in repair) | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 1M. |
 | 11-l-lieutenant-v | `11-l-lieutenant-v` | same deployment as `11-l-lieutenant` | 262144 | the `-v` slot carries vision (verified). |
 | 12-r-captain (OF-2) | `12-r-captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped. |
 | 12-r-captain-v | `12-r-captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models`. |
@@ -317,7 +322,7 @@ Explicit names are single-deployment: one name = exactly one provider's deployme
 
 Every deployment behind a `-v` name (or carrying `attachment = true`) must actually see images:
 
-- **Verified by repo pixel-color tests (1×1 red/blue):** `08-l-warrant-officer` / `08-l-warrant-officer-v` (Swift 1.5 on Strata — the same weights that answered the `11-l-lieutenant-v` tests, and the live `GET :8080/v1/models` reports `input_modalities: [text, image]`), `10-l-second-lieutenant` (Swift 1.5 on Strata), `11-l-lieutenant` / `11-l-lieutenant-v` (Swift 1.5 on Strata).
+- **Verified by live endpoint metadata + model cards:** `08-l-warrant-officer` / `08-l-warrant-officer-v` (Qwen4-35B-A3B on llama.cpp :8082, `--mmproj` loaded — live `/props` reports `modalities: {vision: true, video: true}`; Qwen4 card supports text/image/video. Vision is provider/endpoint-reported; no repo pixel-color test is recorded for Qwen4 yet — a 1x1 red fixture was inconclusive, so validate with a normal-size image before relying on it), `11-l-lieutenant` / `11-l-lieutenant-v` (NemoChonk on Strata :8080; live `GET :8080/v1/models` reports `input_modalities: [text, image]`, Pixtral vision tower; a 64×64 solid-red image probe answered "Red" correctly — a 1×1 probe was inconclusive for both models; the legacy 10-l-second-lieutenant is text-only by contract despite its model seeing images).
 - **Verified by official docs + live endpoint metadata (Kimi K2.8 / K3 / K3.1 Pro line):** `kimi-for-coding` (image+video), `k3` (image+video), `k3-256k` (image only), `k3.1-pro` (image+video). Kimi's model table declares image (+video) input for all of them, the live `GET /coding/v1/models` reports `supports_image_in: true`, and independent third-party pixel tests against this exact endpoint (hermes-agent #18990 / PR #18999, 2026-09 and 2026-11) answered a 1×1 pixel correctly.
   - **Format caveat (Kimi docs):** image parts must be content-array `image_url` entries with a base64 data URL; a public image URL is rejected (400 "unsupported image url").
   - The repo's earlier "Kimi coding endpoint answered black" finding is **superseded**: the image had been embedded as base64 in a plain text string, which the model correctly reported as no image. Sent as a proper `image_url` part, the coding endpoint decodes it. (Kimi also recommends its native APIs for K3.1 Pro — protocol translation through a proxy may vary model behavior.)
@@ -363,31 +368,30 @@ The CheaperInference pool is the only unranked pool. Accessed by **explicit sele
 
 ## Fallback Strategy
 
-The 11-l-lieutenant is the default. When it fails (Strata busy or not reachable), the request cascades down through the local Strata ranks:
+The 11-l-lieutenant is the default. When it fails (Strata busy or not reachable), the request cascades down through the local ranks — now crossing models at the last hop (NemoChonk on :8080 to Qwen4 fast lane on :8082):
 
 ```
-11-l-lieutenant (local, default model — Strata)
+11-l-lieutenant (local NemoChonk, default model — Strata :8080)
   ↓ fail
-10-l-second-lieutenant (local Strata)
+10-l-second-lieutenant (local NemoChonk — Strata :8080)
   ↓ fail
-08-l-warrant-officer (local Strata)
+08-l-warrant-officer (local Qwen4 fast lane — llama.cpp :8082)
   ↓ stop — every paid rank and explicit model id is explicit-only
 [paid ranks + every explicit model id — explicit selection only]
 
-04-l-sergeant (local fast executor)
-  ↓ fail — its local deployments are absent (e.g. its Studio backend is
-  ↓        stopped while games or Steam use the GPU)
-08-l-warrant-officer (local Strata)
+04-l-sergeant (local NemoChonk low-effort executor — Strata :8080,
+  ↓            Studio Nemotron fallback when its Strata deployment is absent)
+08-l-warrant-officer (local Qwen4 fast lane — llama.cpp :8082)
 ```
 
-**The local ranks hold the same window.** Strata serves 262144 tokens, so `11-l-lieutenant`, `10-l-second-lieutenant` and the Strata tiers of `04-l-sergeant` / `08-l-warrant-officer` all advertise 262144. Above 262144 tokens the local stack has no deployment left; only the paid ranks (1M) can hold such a prompt, and only by explicit selection.
+**The local ranks hold the same window.** Both local engines serve 262144 tokens, so `11-l-lieutenant`, `10-l-second-lieutenant`, `04-l-sergeant` (Strata) and `08-l-warrant-officer` (Qwen4 fast lane) all advertise 262144. Above 262144 tokens the local stack has no deployment left; only the paid ranks (1M) can hold such a prompt, and only by explicit selection.
 
 Intra-rank deployment failover (order tiers within one name) is handled by LiteLLM under the same model name — e.g. `14-r-major` Kimi → Z.ai → DeepSeek or `04-l-sergeant` Strata → Studio Nemotron. `router_settings.fallbacks` only crosses ranks, and only downward through the free/local stack:
 
 ```yaml
 router_settings:
   fallbacks:
-    - 11-l-lieutenant: [10-l-second-lieutenant, 08-l-warrant-officer]
+    - 11-l-lieutenant: [10-l-second-lieutenant]   # two hops via max_fallbacks: 2 (11 -> 10 -> 08)
     - 10-l-second-lieutenant: [08-l-warrant-officer]
     - 04-l-sergeant: [08-l-warrant-officer]        # its local engines may be absent (gaming gate)
     - 11-l-lieutenant-v: [08-l-warrant-officer-v]   # vision cascade stays inside -v ranks
