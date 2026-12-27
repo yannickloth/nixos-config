@@ -255,16 +255,20 @@ let
       # ---------------------------------------------------------------------------
       # Standing stack (local): the auto-fallback ladder
       #
-      # Since 2026-12-26 server-nike runs TWO Strata instances of the same
-      # resident model (NemoChonk GSQ-RCO-IQ3_S), one per GPU:
-      # 127.0.0.1:8080 (GPU0, strata.service) and 127.0.0.1:8082 (GPU1,
-      # strata-2.service). Every rank that uses Strata carries the pair as
-      # two same-order deployments, one per port; least-busy spreads the
-      # load (measured 72-73 tok/s aggregate across the pair, ~2x one
-      # instance). laptop-p16 (one Tailscale hop, in repair since
-      # 2026-12-*) keeps its commented peer rows below.
-      # The rows keep the legacy swift-1.5-* ids (Strata accepts
-      # non-catalog ids).
+      # Since 2026-12-27 server-nike runs TWO engines, one per GPU:
+      # 127.0.0.1:8080 (GPU0, strata.service) serves NemoChonk GSQ-RCO-IQ3_S
+      # — the smart model for the lieutenant ranks; 127.0.0.1:8082 (GPU1,
+      # qwen4-fast.service) serves Qwen4-35B-A3B UD-IQ4_XS through llama.cpp
+      # with MTP speculative decoding (measured 112 tok/s, ~3x a NemoChonk
+      # stream) — the fast model for the 08-l-warrant-officer rank. Each
+      # rank names its engine; same-order twin rows would spread a rank
+      # across both, but with two DIFFERENT models behind the ports a twin
+      # would answer the wrong model, so no rank twins across engines.
+      # (The 2026-12-26 two-NemoChonk layout and its strata-2 unit are
+      # retired; re-enable strata.second to get the aggregate back.)
+      # laptop-p16 (one Tailscale hop, in repair since 2026-12-*) keeps its
+      # commented peer rows below. The rows keep the legacy swift-1.5-*
+      # ids (Strata accepts non-catalog ids).
       # No hugepage pool: NemoChonk pins its host-RAM experts with
       # cudaHostAlloc (docs/ai-ranks.md, "Local models").
       # Timeouts on every local row: a compaction summarize request prefills
@@ -301,10 +305,11 @@ let
       # unload) plus margin.
       # ---------------------------------------------------------------------------
 
-      # 04-l-sergeant (OR-4) — fast executor. Local first: the Strata instance
-      # pair at order 1 (server-nike's two instances on 8080/8082;
-      # laptop-p16 commented while in repair), Unsloth Studio fallback
-      # only when Strata is absent (order 2, costs a model load).
+      # 04-l-sergeant (OR-4) — fast executor. Local first: Strata/NemoChonk
+      # at order 1 (server-nike :8080; laptop-p16 commented while in repair),
+      # Unsloth Studio fallback only when Strata is absent (order 2, costs a
+      # model load). (The even faster Qwen4 lane on :8082 is the warrant
+      # officer's, not this rank's: different model, same idea.)
       #
       # reasoning_effort: low — the fast-executor tier buys speed with a small
       # accuracy loss on purpose. An unpinned rank would run Strata's engine
@@ -337,30 +342,6 @@ let
           max_parallel_requests: 1
         model_info:
           id: 04-l-sergeant-swift1.5-nike
-          max_input_tokens: 262144
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      # Second server-nike instance (strata-2, GPU1, port 8082): same model,
-      # same tier. Added 2026-12-26 with the dual-instance layout (measured
-      # 72-73 tok/s aggregate across the pair); least-busy spreads the rank's
-      # requests over both, one slot per engine.
-      - model_name: "04-l-sergeant"
-        litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8082/v1        # server-nike instance 2 (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata            # same STRATA_API_KEY as the 8080 instance
-          temperature: 0.1        # determinism; the card's thinking recipe is 1.0
-          reasoning_effort: low            # fast-executor tier; Strata defaults to high
-          reasoning_budget_tokens: 4096    # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 1
-          timeout: 3600
-          stream_timeout: 1800     # first-token budget covers the compaction-window prefill
-          num_retries: 1          # local: one retry, then move on
-          max_parallel_requests: 1
-        model_info:
-          id: 04-l-sergeant-swift1.5-nike-2
           max_input_tokens: 262144
           input_cost_per_token: 0
           output_cost_per_token: 0
@@ -405,21 +386,24 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 08-l-warrant-officer (OR-8) — local Strata (NemoChonk). No cloud
-      # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
-      # reasoning_effort: low on the two Strata rows: the 2026-12-26 NemoChonk
-      # probe (docs/ai-ranks.md, "Reasoning effort and thinking budget") shows
-      # every level answering identically on solvable tasks at ~1x/1.8x/2.6x
-      # the thinking, so depth here costs latency, nothing else.
-      # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
-      # thinking budget".
+      # 08-l-warrant-officer (OR-8) — the Qwen4-35B-A3B fast lane (llama.cpp
+      # MTP + MoE cache on GPU1, qwen4-fast.service :8082). Since 2026-12-27.
+      # Measured on server-nike: 64 tok/s with MTP off, 112 tok/s on (81%
+      # draft acceptance) — ~3x a NemoChonk stream. Quality tradeoff vs the
+      # NemoChonk it replaces on this rank (2026-12-27 comparison, IQ3_S vs
+      # UD-IQ4_XS): GPQA -3.6, LiveCodeBench -17, agentic (Terminal-Bench,
+      # DeepSWE) clearly weaker — right for the fast warrant-officer tier,
+      # wrong for deep work (the lieutenant and up keep NemoChonk).
+      # No cloud deployment: Hetzner Inference was retired from this ladder
+      # (2026-12-16). reasoning_effort: low, same policy as the Strata ranks:
+      # the level is a latency dial here, and reasoning_budget_tokens caps
+      # runaway thinking at temp 1.0. Policy: docs/ai-ranks.md.
       - model_name: "08-l-warrant-officer"
         litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata            # loopback Strata runs with no key set
-          reasoning_effort: low           # fallback tier: speed over depth
+          model: openai/qwen4-35b-a3b
+          api_base: http://127.0.0.1:8082/v1       # qwen4-fast (llama.cpp, loopback)
+          api_key: dummy            # the fast lane runs with no key; llama-server ignores it
+          reasoning_effort: low           # fast-executor tier: speed over depth
           reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
@@ -428,32 +412,12 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: 08-l-warrant-officer-strata-nike
-          max_input_tokens: 262144
-          supports_vision: false  # text rank: contract, not capability — the
-                                  # model does see images (live GET /v1/models:
-                                  # input_modalities text+image); images are
-                                  # addressed to 08-l-warrant-officer-v
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "08-l-warrant-officer"
-        litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8082/v1        # server-nike instance 2 (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata
-          reasoning_effort: low           # fallback tier: speed over depth
-          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 2
-          timeout: 3600
-          stream_timeout: 1800
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: 08-l-warrant-officer-strata-nike-2
-          max_input_tokens: 262144
-          supports_vision: false  # text rank, second nike instance
+          id: 08-l-warrant-officer-qwen4-fast
+          max_input_tokens: 262144    # the fast lane serves a 256K window
+                                     # (q4_0 KV, MTP n-max 2)
+          supports_vision: true     # --mmproj is loaded (unsloth F16 for the
+                                   # same revision); images route here via
+                                   # 08-l-warrant-officer-v
           input_cost_per_token: 0
           output_cost_per_token: 0
       # - model_name: "08-l-warrant-officer"
@@ -478,15 +442,14 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 08-l-warrant-officer-v — the local Strata NemoChonk deployment (the
-      # -v suffix exposes the vision slot, keeping the text rank text-only).
+      # 08-l-warrant-officer-v — the Qwen4 fast lane's vision slot (same
+      # deployment as 08-l-warrant-officer; the -v suffix exposes images).
       - model_name: "08-l-warrant-officer-v"
         litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata            # loopback Strata runs with no key set
-          reasoning_effort: low           # fallback tier: speed over depth
+          model: openai/qwen4-35b-a3b
+          api_base: http://127.0.0.1:8082/v1       # qwen4-fast (llama.cpp, loopback)
+          api_key: dummy            # the fast lane runs with no key; llama-server ignores it
+          reasoning_effort: low           # fast-executor tier: speed over depth
           reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
@@ -495,31 +458,11 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: 08-l-warrant-officer-v-strata-nike
+          id: 08-l-warrant-officer-v-qwen4-fast
           max_input_tokens: 262144
-          supports_vision: true    # verified: live GET /v1/models reports
-                                   # input_modalities text+image, and the same
-                                   # weights served the 11-l-lieutenant-v pixel tests
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "08-l-warrant-officer-v"
-        litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8082/v1        # server-nike instance 2 (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata
-          reasoning_effort: low           # fallback tier: speed over depth
-          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 2
-          timeout: 3600
-          stream_timeout: 1800
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: 08-l-warrant-officer-v-strata-nike-2
-          max_input_tokens: 262144
-          supports_vision: true    # instance 2 runs the same --vision config
+          supports_vision: true    # --mmproj loaded (unsloth F16, same
+                                   # revision as the model); the multimodal
+                                   # encode runs on the fast lane's GPU
           input_cost_per_token: 0
           output_cost_per_token: 0
       # - model_name: "08-l-warrant-officer-v"
@@ -567,26 +510,6 @@ let
           max_input_tokens: 262144
           supports_vision: false  # text rank; the local model does see images,
                                   # but images are addressed to -v ranks only
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "10-l-second-lieutenant"
-        litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8082/v1        # server-nike instance 2 (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata
-          reasoning_effort: low           # fallback tier: speed over depth
-          reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 2
-          timeout: 3600
-          stream_timeout: 1800
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: 10-l-second-lieutenant-strata-nike-2
-          max_input_tokens: 262144
-          supports_vision: false
           input_cost_per_token: 0
           output_cost_per_token: 0
       # - model_name: "10-l-second-lieutenant"
@@ -656,26 +579,6 @@ let
           supports_vision: false  # text rank; images route via 11-l-lieutenant-v
           input_cost_per_token: 0
           output_cost_per_token: 0
-      - model_name: "11-l-lieutenant"
-        litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8082/v1        # server-nike instance 2 (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata
-          reasoning_effort: low            # same policy as the 8080 row (2026-12-26 probe)
-          reasoning_budget_tokens: 8192    # hard cap; far above the low-effort mean, catches runaways
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 1
-          timeout: 3600
-          stream_timeout: 1800
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: 11-l-lieutenant-strata-nike-2
-          max_input_tokens: 262144
-          supports_vision: false  # text rank; images route via 11-l-lieutenant-v
-          input_cost_per_token: 0
-          output_cost_per_token: 0
       # - model_name: "11-l-lieutenant"
       #   litellm_params:
       #     model: openai/swift-1.5-iq3_xxs
@@ -723,26 +626,6 @@ let
           max_parallel_requests: 1
         model_info:
           id: 11-l-lieutenant-v-strata-nike
-          max_input_tokens: 262144
-          supports_vision: true
-          input_cost_per_token: 0
-          output_cost_per_token: 0
-      - model_name: "11-l-lieutenant-v"
-        litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8082/v1        # server-nike instance 2 (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata
-          reasoning_effort: low            # same policy as the 8080 row (2026-12-26 probe)
-          reasoning_budget_tokens: 8192    # hard cap; far above the low-effort mean, catches runaways
-          allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
-          order: 1
-          timeout: 3600
-          stream_timeout: 1800
-          num_retries: 1
-          max_parallel_requests: 1
-        model_info:
-          id: 11-l-lieutenant-v-strata-nike-2
           max_input_tokens: 262144
           supports_vision: true
           input_cost_per_token: 0

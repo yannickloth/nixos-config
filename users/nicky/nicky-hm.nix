@@ -80,6 +80,7 @@ in
     ../common-hm.nix
     ../emacs-adult.nix
     ../../packages/strata/home.nix
+    ../../packages/qwen4-fast/home.nix
     ../../packages/unsloth-studio/home.nix
     ../../packages/litellm-proxy/home.nix
     ../../packages/kintsugi-27b/home.nix
@@ -354,11 +355,12 @@ in
     ];
     beforeLoad = "${config.home.homeDirectory}/.local/bin/unsloth-studio-unload.sh";
     apiKey = "strata";
-    # Second instance on server-nike's second GPU: same model, port 8082,
-    # declarative config run.gpu1.json written above. The proxy distributes
-    # across 8080/8082 (both listen on 0.0.0.0 behind the host firewall).
-    # Measured 2026-12-26: 72-73 tok/s aggregate across the pair.
-    second.enable = isNike;
+    # The second GPU no longer runs a second NemoChonk: 2026-12-27 it became
+    # the Qwen4-35B-A3B fast lane (qwen4-fast, port 8082, llama.cpp MTP at a
+    # measured 112 tok/s — ~3x a NemoChonk stream — serving the
+    # 08-l-warrant-officer rank). strata-2 is retired but stays cheap to
+    # re-enable (its config file and unit remain).
+    second.enable = false;
     second.port = 8082;
     second.configFile = "${config.home.homeDirectory}/.config/strata/run.gpu1.json";
     # Force the service to serve this declarative config so the UI cannot
@@ -385,6 +387,21 @@ in
     # ~167 GB of models already live there, and /home has 1.5 TB free). Set this
     # to true on nike to move them to /data/strata and /data/Strata-data.
     dataOnDataVolume = isP16;
+  };
+
+  # Qwen4-35B-A3B fast lane on server-nike's second GPU (2026-12-27
+  # layout: NemoChonk on :8080/GPU0, this on :8082/GPU1). The model file is
+  # unsloth's UD-IQ4_XS (two shards + the shared n-gram table, sha256 pins
+  # in the qwen4-35b-mtp repo, verified after download). The unit holds its
+  # card permanently (no idle unload), so Unsloth Studio cannot load its
+  # own model on this host while it runs — stop qwen4-fast.service first.
+  # The fork binary and its kernel-tuning environment are packaged in
+  # packages/qwen4-fast (diff-audited before adoption).
+  qwen4-fast = {
+    enable = isNike;
+    port = 8082;
+    modelFile = "${config.home.homeDirectory}/.local/share/Strata-data/models/qwen4-iq4_xs/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+    mmprojFile = "${config.home.homeDirectory}/.local/share/Strata-data/models/qwen4-iq4_xs/mmproj-F16.gguf";
   };
 
   # Kintsugi-27B (Qwen3.8-27B at 2.47 bits, EXL3 trellis format): disabled

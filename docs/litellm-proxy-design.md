@@ -476,7 +476,7 @@ not leave them without a model:
 | `kimi` | `https://api.kimi.com/coding/v1` | `kimi.key` |
 | `deepseek` | `https://api.deepseek.com` | `deepseek.key` |
 | `cheaperinference` | `https://api.cheaperinference.com/v1` | `cheaperinference.key` |
-| `strata-nike` / `strata-p16` | the two Strata engines, port 8080 (`strata-p16` exists only on laptop-p16 itself while that host is in repair). server-nike runs a second instance of the same model on :8082 (`strata-2`); the proxy load-balances across both, the direct providers below pin :8080 | literal `strata` (the STRATA_API_KEY default) |
+| `strata-nike` / `strata-p16` | the two Strata engines, port 8080 (`strata-p16` exists only on laptop-p16 itself while that host is in repair). Since 2026-12-27 server-nike's :8082 is the Qwen4-35B fast lane (`qwen4-fast`, llama.cpp + MTP), which the proxy serves as the `08-l-warrant-officer` rank; the direct providers below pin :8080 | literal `strata` (the STRATA_API_KEY default) |
 | `unsloth` | `http://127.0.0.1:8888/v1` (the local Studio; keyless-localhost, shared key) | `unsloth.key` |
 
 Every direct provider reuses the model cards of the proxy table (one card per
