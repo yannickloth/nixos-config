@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "proxy/11-l-lieutenant",
+  "model": "proxy/08-l-warrant-officer",
   "small_model": "proxy/08-l-warrant-officer",
   "plugins": [
     "../llm-harness-plugins/guardrail-chain/opencode",

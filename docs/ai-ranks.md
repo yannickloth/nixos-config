@@ -41,7 +41,7 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 | 5 | OR-5 | **First Sergeant** | | | 5–10B models. |
 | 6 | OR-6 | **First Sergeant Chief** | | | 10–15B models. |
 | 7 | OR-7 | **First Sergeant Major** | | | 15–20B models. |
-| 8 | OR-8 | **08-l-warrant-officer** | `qwen4-35b-a3b` (Qwen4-35B-A3B UD-IQ4_XS, llama.cpp MTP+MoE cache, server-nike GPU1 :8082, since 2026-12-27) | Fast local lane (llama-server) | **Fast workhorse.** 112 tok/s MTP on / 64 off (measured at 32K; raw decode ~12x NemoChonk's 9.4 tok/s decode), 262144 served window, multimodal text/image/video reported by the model card and live `/props` via `--mmproj` (vision validation noted below). Quality tradeoff vs NemoChonk on this box (GPQA -3.6, LiveCodeBench -17, agentic weaker) — right for mechanical/formatting/drafting/prose/fix loops, wrong for deep reasoning or language-accuracy judgment. The vision slot is `08-l-warrant-officer-v` (same deployment). |
+| 8 | OR-8 | **08-l-warrant-officer** | `qwen4-35b-a3b` (Qwen4-35B-A3B UD-IQ4_XS, llama.cpp MTP+MoE cache, server-nike GPU1 :8082, since 2026-12-27) | Fast local lane (llama-server) | **Default model and fast workhorse.** 112 tok/s MTP on / 64 off (measured at 32K; raw decode ~12x NemoChonk's 9.4 tok/s decode), 262144 served window, multimodal text/image/video reported by the model card and live `/props` via `--mmproj` (vision validation noted below). Quality tradeoff vs NemoChonk on this box (GPQA -3.6, LiveCodeBench -17, agentic weaker) — right for mechanical/formatting/drafting/prose/fix loops, wrong for deep reasoning or language-accuracy judgment. The vision slot is `08-l-warrant-officer-v` (same deployment). |
 | 9 | OR-9 | **Chief Warrant Officer** | | | Reserved. |
 
 ## Junior Officers (OF-1a to OF-2)
@@ -49,7 +49,7 @@ Research date: 2026-11-21; updated 2026-12-16 when Hetzner Inference was removed
 | # | NATO | Rank name | Model | Source | Purpose |
 |---|---|---|---|---|---|
 | 10 | OF-1a | **10-l-second-lieutenant** | `swift-1.5-iq3_s` (nike) / `swift-1.5-iq3_xxs` (p16) | Strata / NemoChonk (local, :8080) | Legacy low-effort language/judgment rank (the resident NemoChonk GSQ-RCO 95B MoE, `reasoning_effort: low`); gateway utility/fallback rank, not a project-agent default now that language-accuracy judgment seats on 11-l-lieutenant and prose style on 08-l-warrant-officer. |
-| 11 | OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata / NemoChonk (local, :8080) | **Default model and deep-reasoning rank.** NemoChonk-Nano-95B-A7B (95.2B total / 6.7B active MoE, 1M native context, 49 languages, text+image; AA Intelligence Index 35.6 max vs Qwen4 24.7 xhigh; stronger on hard science/math, Terminal-Bench 32.8 vs 21.2, FrontierCode 28.2 vs 16.1, HLE-Diamond 24.6 vs 11.1, CritPt Hard 40 vs 13.5). 262144 served window (`--max-context 262144`, live `n_ctx 262144`; native 1M not served here). Runs `reasoning_effort: low` since 2026-12-26 (probe: identical answers at every level, ~half the thinking of the old high default); depth on demand via per-request `reasoning_effort` or paid ranks. Natively multimodal; the vision slot is `11-l-lieutenant-v`. |
+| 11 | OF-1b | **11-l-lieutenant** | `swift-1.5-iq3_s` (server-nike) / `swift-1.5-iq3_xxs` (laptop-p16) | Strata / NemoChonk (local, :8080) | **Deep-reasoning rank.** NemoChonk-Nano-95B-A7B (95.2B total / 6.7B active MoE, 1M native context, 49 languages, text+image; AA Intelligence Index 35.6 max vs Qwen4 24.7 xhigh; stronger on hard science/math, Terminal-Bench 32.8 vs 21.2, FrontierCode 28.2 vs 16.1, HLE-Diamond 24.6 vs 11.1, CritPt Hard 40 vs 13.5). 262144 served window (`--max-context 262144`, live `n_ctx 262144`; native 1M not served here). Runs `reasoning_effort: low` since 2026-12-26 (probe: identical answers at every level, ~half the thinking of the old high default); depth on demand via per-request `reasoning_effort` or paid ranks. Natively multimodal; the vision slot is `11-l-lieutenant-v`. |
 | 12 | OF-2 | **12-r-captain** | `deepseek-flash` (DeepSeek-V4.1-Flash-1017) | DeepSeek API (pay-per-token) | Cheapest paid coder above the free stack: 1M ctx, 384K out, image input, fastest in the pool. Vision slot: `12-r-captain-v`. $0.15/$0.60 off-peak. |
 
 ## Senior Officers (OF-3 to OF-5)
@@ -191,7 +191,7 @@ declares what kind of work it does; the host and the agent are not.
 | 04-l-sergeant (OR-4) | `low` **on the Strata rows only** | Legacy low-effort utility/fallback rank (NemoChonk, ~9.4 tok/s; Studio Nemotron order 2 carries no effort key). No project agent uses it as an agent default since 08-l-warrant-officer became the Qwen4 fast lane; the probe shows the level costs nothing measurable on solvable tasks. |
 | 08-l-warrant-officer (OR-8) and `-v` | `low` **on the Qwen4 fast-lane rows** | Fast lane: the level is a latency dial; Qwen4's card warns that lowering reasoning effort can increase failed turns/retries on multi-turn agentic work, which is another reason only mechanical/volume work is seated on this rank and deep judgment stays on 11-l-lieutenant. |
 | 10-l-second-lieutenant (OF-1a) | `low` **on the Strata rows** | Legacy language/fallback rank on NemoChonk (not the Qwen4 08 rank); the 2026-12-26 probe shows the level costs nothing measurable on solvable tasks. |
-| 11-l-lieutenant (OF-1b) and `-v` | `low` **on the Strata rows** | Default/deep rank (NemoChonk). Probe shows identical answers at every level; the unmapped engine default `high` paid ~2x thinking latency per request for no measured gain on workaday traffic. Depth stays reachable: a request may send its own `reasoning_effort` (the request wins), and the remote ranks carry the deep-reasoning slots. |
+| 11-l-lieutenant (OF-1b) and `-v` | `low` **on the Strata rows** | Deep rank (NemoChonk). Probe shows identical answers at every level; the unmapped engine default `high` paid ~2x thinking latency per request for no measured gain on workaday traffic. Depth stays reachable: a request may send its own `reasoning_effort` (the request wins), and the remote ranks carry the deep-reasoning slots. |
 
 The dial, measured 2026-12-26 on the resident NemoChonk (thinking words per
 answer, median over 8 samples per level): `low` 33 · `high` 58 (~1.8×) ·
@@ -285,10 +285,10 @@ inside a session.
 | Rank | Proxy name | Deployments (model @ backend, order) | Context | Notes |
 |---|---|---|---|---|
 | 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5-iq3_s` @ Strata/NemoChonk (server-nike :8080; p16 twin commented while in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, `max_parallel_requests: 1`; order 2 is last resort; fails over to `08-l-warrant-officer`. |
-| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `qwen4-35b-a3b` @ qwen4-fast (llama.cpp, server-nike loopback :8082) | 262144 | fast local lane; MTP + MoE cache; text+image+video; low effort; no cloud deployment |
+| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `qwen4-35b-a3b` @ qwen4-fast (llama.cpp, server-nike loopback :8082) | 262144 | **default**; fast local lane; MTP + MoE cache; text+image+video; low effort; no cloud deployment |
 | 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployment as `08-l-warrant-officer` | 262144 | the `-v` slot exposes Qwen4 vision (`--mmproj`, unsloth F16; model card text/image/video). |
 | 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5-iq3_s` @ Strata/NemoChonk (server-nike :8080; p16 row commented while in repair) | 262144 | legacy local NemoChonk low-effort tier. |
-| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5-iq3_s` @ Strata/NemoChonk (server-nike :8080; p16 row commented while in repair) | 262144 | **default**; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 1M. |
+| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5-iq3_s` @ Strata/NemoChonk (server-nike :8080; p16 row commented while in repair) | 262144 | deep-reasoning rank; `max_parallel_requests: 1`; 262144 is the window the engine serves (`--max-context`, live `n_ctx`), not the model's native 1M. |
 | 11-l-lieutenant-v | `11-l-lieutenant-v` | same deployment as `11-l-lieutenant` | 262144 | the `-v` slot carries vision (verified). |
 | 12-r-captain (OF-2) | `12-r-captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped. |
 | 12-r-captain-v | `12-r-captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models`. |
@@ -368,10 +368,11 @@ The CheaperInference pool is the only unranked pool. Accessed by **explicit sele
 
 ## Fallback Strategy
 
-The 11-l-lieutenant is the default. When it fails (Strata busy or not reachable), the request cascades down through the local ranks — now crossing models at the last hop (NemoChonk on :8080 to Qwen4 fast lane on :8082):
+The default model is `08-l-warrant-officer` (local Qwen4 fast lane — llama.cpp :8082). It has no cross-rank fallback. Explicit deep-rank callers cascade down through the local ranks when Strata is busy or unreachable — crossing models at the last hop (NemoChonk on :8080 to Qwen4 fast lane on :8082):
 
 ```
-11-l-lieutenant (local NemoChonk, default model — Strata :8080)
+08-l-warrant-officer (local Qwen4 fast lane — default model; llama.cpp :8082)
+11-l-lieutenant (explicit deep rank — local NemoChonk, Strata :8080)
   ↓ fail
 10-l-second-lieutenant (local NemoChonk — Strata :8080)
   ↓ fail

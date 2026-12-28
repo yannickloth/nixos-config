@@ -221,10 +221,10 @@ Rank names have the form `<rank-number>-<l|r>-<rank>[-v]`:
 | Rank | Proxy name | Deployments (order) | Context | Notes |
 | --- | --- | --- | --- | --- |
 | 04-l-sergeant (OR-4) | `04-l-sergeant` | 1: `swift-1.5` @ Strata/NemoChonk :8080 (server-nike; p16 row commented while in repair) · 2: Nemotron @ Studio | 262144 / 128256 | `temperature: 0.1`, 3600s timeout / 1800s stream, order 2 is last resort; legacy utility rank; fails over to `08-l-warrant-officer` |
-| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `qwen4-35b-a3b` @ qwen4-fast llama.cpp :8082 (server-nike) | 262144 | fast local lane (MTP + MoE cache); low effort; no cloud deployment |
+| 08-l-warrant-officer (OR-8) | `08-l-warrant-officer` | `qwen4-35b-a3b` @ qwen4-fast llama.cpp :8082 (server-nike) | 262144 | **default**; fast local lane (MTP + MoE cache); low effort; no cloud deployment |
 | 08-l-warrant-officer-v | `08-l-warrant-officer-v` | same deployment as `08-l-warrant-officer` | 262144 | the `-v` slot exposes Qwen4 vision (`--mmproj`, live `/props` modalities vision+video) |
 | 10-l-second-lieutenant (OF-1a) | `10-l-second-lieutenant` | `swift-1.5` @ Strata/NemoChonk :8080 | 262144 | legacy low-effort language tier |
-| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5` @ Strata/NemoChonk :8080 | 262144 | default/deep rank; 262144 is the served window (`--max-context`, live `n_ctx`), not the model's native 1M |
+| 11-l-lieutenant (OF-1b) | `11-l-lieutenant` | `swift-1.5` @ Strata/NemoChonk :8080 | 262144 | deep-reasoning rank; 262144 is the served window (`--max-context`, live `n_ctx`), not the model's native 1M |
 | 11-l-lieutenant-v | `11-l-lieutenant-v` | same deployment as `11-l-lieutenant` | 262144 | same model; the `-v` slot carries vision |
 | 12-r-captain (OF-2) | `12-r-captain` | `deepseek-flash` @ DeepSeek | 1048576 | pay-per-token, explicit; cost-mapped |
 | 12-r-captain-v | `12-r-captain-v` | `deepseek-flash` @ DeepSeek | 1048576 | image input per `GET /v1/models` |
@@ -442,7 +442,8 @@ builds the server-nike Tailscale URL — see `proxyBaseURL` in
       "apiKey": "{file:~/.config/opencode/keys/litellm-proxy.key}"
     },
     "models": {
-      "11-l-lieutenant": { "name": "11-l-lieutenant — default model (low effort; depth on request)", "limit": { "context": 262144, "output": 65536 } },
+      "08-l-warrant-officer": { "name": "08-l-warrant-officer — default model (fast local Qwen4)", "limit": { "context": 262144, "output": 32768 } },
+      "11-l-lieutenant": { "name": "11-l-lieutenant — deep reasoning (low effort; depth on request)", "limit": { "context": 262144, "output": 65536 } },
       "04-l-sergeant": { "name": "04-l-sergeant — fast executor", "limit": { "context": 262144, "output": 65536 } }
     }
   }
@@ -486,7 +487,7 @@ down, pick a direct model (for example `zai/glm-5.3`, `kimi/k3.1-pro` or
 `strata-p16/swift-1.5-iq3_xxs`). A direct call draws the same quota or
 billing that the proxy's deployment of the same backend draws.
 
-`model` defaults to `proxy/11-l-lieutenant` on every host. pi reads the same
+`model` defaults to `proxy/08-l-warrant-officer` on every host. pi reads the same
 provider set from `~/.pi/agent/models.json`, generated from the same Nix
 table, with `apiKey: "!cat ~/.config/opencode/keys/<name>.key"` (literal
 keys, such as Strata's `strata`, pass through unchanged).

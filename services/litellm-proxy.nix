@@ -534,7 +534,7 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. The default model.
+      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. Deep-reasoning rank.
       # The Strata instance pair at order 1 (see the standing-stack note):
       # least-busy picks the instance with fewer in-flight requests, so the
       # free engine takes the call instead of a weighted coin either way.

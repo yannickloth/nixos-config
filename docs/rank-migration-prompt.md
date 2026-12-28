@@ -25,8 +25,8 @@ stay unprefixed.
 
 | Rank | Backend class | Concurrency | Use |
 |---|---|---|---|
-| `proxy/08-l-warrant-officer` (`-v` for vision) | local fast lane: Qwen4-35B-A3B on llama.cpp :8082 | **single-slot — sequential only** | fast mechanical/formatting checks, drafting, prose/style, fix loops, long-form generation, vision layout checks |
-| `proxy/11-l-lieutenant` (`-v` for vision) | local deep engine: NemoChonk-Nano-95B-A7B on Strata :8080 | **single-slot — sequential only** | deep reasoning, formal/math/proof, adversarial and domain-critical audits, model builders, synthesis, language-accuracy/translation judgment; main-session default |
+| `proxy/08-l-warrant-officer` (`-v` for vision) | local fast lane: Qwen4-35B-A3B on llama.cpp :8082 | **single-slot — sequential only** | **default model**; fast mechanical/formatting checks, drafting, prose/style, fix loops, long-form generation, vision layout checks |
+| `proxy/11-l-lieutenant` (`-v` for vision) | local deep engine: NemoChonk-Nano-95B-A7B on Strata :8080 | **single-slot — sequential only** | deep reasoning, formal/math/proof, adversarial and domain-critical audits, model builders, synthesis, language-accuracy/translation judgment |
 | legacy `proxy/04-l-sergeant`, `proxy/10-l-second-lieutenant` | local NemoChonk low-effort utility/fallback ranks | single-slot — sequential only | gateway utility only; no project agent should default here |
 | higher ranks (`12-r-captain` and up: `12-r-captain*`, `13-r-captain-commandant`, `14-r-major*`, `15-r-lieutenant-colonel*`, `16-r-brigadier-general*`, plus every explicit model id) | paid | — | explicit per-task escalation only, never an agent default; the only ranks that can run parallel |
 
@@ -112,7 +112,7 @@ Sequential launch → Axis 1 decides. Verify per skill — do not assume the old
    - each agent: `"model": "proxy/<rank>"`;
    - **delete provider-specific `options`** (`thinking`, `reasoning_effort`,
      provider quirks) from rank agents;
-   - top level: `model` = `proxy/11-l-lieutenant` (main session);
+   - top level: `model` = `proxy/08-l-warrant-officer` (main session default);
      do not rely on deprecated `small_model`; add explicit `agent` entries for the
      built-ins `title`, `summary`, `compaction`, and `explore` on
      `proxy/08-l-warrant-officer`. (Legacy v1 configs may still use

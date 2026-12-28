@@ -308,7 +308,7 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. The default model.
+      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. Deep-reasoning rank.
       # reasoning_effort: low, same policy as the NixOS proxy (2026-12-26
       # probe, docs/ai-ranks.md "Reasoning effort and thinking budget"):
       # identical answers at every level on solvable tasks at ~1x/1.8x/2.6x
