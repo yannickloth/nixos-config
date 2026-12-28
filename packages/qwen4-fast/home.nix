@@ -125,6 +125,7 @@ in
             "--jinja"
             "--spec-type draft-mtp"
             "--spec-draft-n-max 2"
+            "--metrics"
             "-bs"
             "-t 8"
             "-cmoe"
