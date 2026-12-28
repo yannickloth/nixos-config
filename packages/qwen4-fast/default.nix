@@ -21,7 +21,6 @@
 # shape lives in ./home.nix.
 
 {
-  lib,
   pkgs,
   fetchFromGitHub,
   fetchurl,
