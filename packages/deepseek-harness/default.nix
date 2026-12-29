@@ -17,16 +17,17 @@
 # `require` (require-builtin-shim.cjs). See the wrapper in postInstall.
 #
 # `dsh web` serves the Web UI on http://127.0.0.1:3080; `dsh` is the CLI.
-{ lib
-, fetchurl
-, buildNpmPackage
-, nodejs
-, writeText
-, runtimeShell
+{
+  lib,
+  fetchurl,
+  buildNpmPackage,
+  nodejs,
+  writeText,
+  runtimeShell,
 }:
 
 let
-  version = "0.3.0-rc.2";
+  version = "0.4.0-rc.2";
 
   # Replaces node-addon-require-builtin at require time. The real addon's
   # `requireBuiltin` is only ever used to obtain internal loaders
@@ -59,14 +60,14 @@ buildNpmPackage {
 
   src = fetchurl {
     url = "https://registry.npmjs.org/@deepseek-ai/dsh/-/dsh-${version}.tgz";
-    hash = "sha256-6nYyzlDeVy1Vq9JMo0coegTRHIswJRQKPmUoHtK89Dk=";
+    hash = "sha256-Ez6sjlqNW4XabJ2PHBGX0NY5Dzg3psgLPZ/C7SjmbAc=";
   };
 
   postPatch = ''
     cp ${./package-lock.json} package-lock.json
   '';
 
-  npmDepsHash = "sha256-LEwxmUd5NxJ5jYZBQULbk+aCucpSmwA8IZZWH0Dpl1k=";
+  npmDepsHash = "sha256-7EjLlchA3wIUbdxst95B9ylpli/YCD0eUb56mZ1RJ9I=";
   makeCacheWritable = true;
 
   dontNpmBuild = true;

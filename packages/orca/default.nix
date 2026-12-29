@@ -26,12 +26,12 @@
 
 let
   pname = "orca-ide";
-  version = "1.4.311";
+  version = "1.4.326";
 
   src = fetchurl {
     url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
     # x86_64 build only; upstream also ships orca-linux-arm64.AppImage.
-    hash = "sha256-LZgHIY3X0LOBW/csj9/gpIIN3wxzMg8Lly5Abh8gidw=";
+    hash = "sha256-02jqwRzfU6sqjRhP+fAvBszJ8eMZ5Z/NYx0enriRLzI=";
   };
 
   # Extract the AppImage a second time (wrapType2's internal extraction is the

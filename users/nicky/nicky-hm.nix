@@ -291,17 +291,17 @@ in
     #   q4_deep  deep (~28 GB VRAM) — fits on 30 GB+ GPUs
     #
     # Custom shapes (separate CMake builds):
-    #   hy4      Hy4-Flash — Tencent Hy4 shape engine (strata-hy4)
     #   inkling2 Inkling-2-Mini — Project Maya engine (strata-inkling)
     #   ling32   Ling-3.2-Air — inclusionAI Ling engine (strata-ling32)
     #   nemochonk NemoChonk-Nano-95B-A7B — Mistral 5 Nano engine (strata-nemochonk)
+    # (hy4 Hy4-Flash — disabled 2026-12-29, not needed; see packages/strata/default.nix)
     shapeEngines = [
       "q4_lite"
       "q4_mid"
       "q4_big"
       "q4_deep"
     ];
-    buildHy4 = true;
+    # buildHy4 = true; # disabled 2026-12-29 — the Hy4-Flash engine is not needed
     buildInkling = true;
     buildLing32 = true;
     buildNemochonk = true;

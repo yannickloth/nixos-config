@@ -37,12 +37,12 @@
 
 let
   pname = "unsloth-desktop";
-  version = "0.1.941-beta";
+  version = "0.1.943-beta";
 
   src = fetchurl {
     name = "Unsloth-Desktop-Linux-${version}.AppImage";
     url = "https://github.com/unslothai/unsloth/releases/download/v${version}/Unsloth-Desktop-Linux.AppImage";
-    hash = "sha256-A3rDK5mfW5mRT1Mj13Jpjp+NLf8c140Zafw3ez4h/Mw=";
+    hash = "sha256-imNy3LwL07J80eELf+2IoMQsZTBHNRz/GqQin3klYrA=";
   };
 
   # wrapType2 extracts the AppImage itself; extract a second time for the

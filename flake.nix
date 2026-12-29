@@ -666,7 +666,7 @@
           browseros = pkgs.callPackage ./packages/browseros { };
           # opencode CLI + Desktop are in-tree pins that lead nixpkgs
           # (nixos-unstable carries the 2.x line at 2.5.0 at the 2026-12-13
-          # pin, built from the monorepo source; the in-tree pins are 2.5.1,
+          # pin, built from the monorepo source; the in-tree pins are 2.7.0,
           # from the npm registry / the released AppImage) and carry an `updateScript`,
           # so `nix-update opencode --flake --use-update-script` (likewise
           # `opencode-desktop`) bumps their version and hashes.

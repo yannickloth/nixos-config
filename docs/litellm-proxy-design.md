@@ -310,7 +310,7 @@ failover, no cross-rank fallback in or out.
     no allowlist: it is not an OpenAI parameter, so it rides `extra_body`.
   - Strata's NemoChonk deployment defaults to `high` when nothing is pinned
     (serve takes the run config's `reasoning_effort`, high by default;
-    `terminal/serve/server.py`, pinned v0.2.44), so every local row pins
+    `terminal/serve/server.py`, pinned v0.2.45), so every local row pins
     `low` explicitly — the 2026-12-26 probe (docs/ai-ranks.md, "Reasoning
     effort and thinking budget") shows identical answers at every level at
     ~1x/1.8x/2.6x the thinking. The level is a **default**; the budget is a

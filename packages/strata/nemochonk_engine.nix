@@ -26,21 +26,22 @@
 # strata-nemochonk, BUILD.json and engine-component.json — ready to be copied
 # into the shape component folder.
 
-{ lib
-, stdenv
-, pkgs
-, cudaPackages
-, cmake
-, fetchFromGitHub
-, cudaArch ? "86"
-, strataSrc ? fetchFromGitHub {
+{
+  lib,
+  stdenv,
+  pkgs,
+  cudaPackages,
+  cmake,
+  fetchFromGitHub,
+  cudaArch ? "86",
+  strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.44";
-    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
-  }
-, engineVersion ? "0.1.96"
-, isCachyOS ? false
+    rev = "v0.2.45";
+    hash = "sha256-9Va1AdAC408UU6PrtbKXvifWyGRNl8S7FvhNkO0ppvk=";
+  },
+  engineVersion ? "0.1.97",
+  isCachyOS ? false,
 }:
 let
   componentId = "strata-nemochonk";
@@ -108,64 +109,70 @@ let
   # The component folder: entrypoint + BUILD.json + manifest.
   # NemoChonk embeds its own picture reader, so no vision_archs field is needed
   # in BUILD.json.
-  nemochonkComponent = pkgs.runCommand "strata-shape-nemochonk-${engineVersion}"
-    {
-      nativeBuildInputs = [ pkgs.python3 pkgs.coreutils ];
-      buildInputs = [ nemochonkBin ];
-    } ''
-    dest=$out/${componentDirName}
-    mkdir -p $dest
+  nemochonkComponent =
+    pkgs.runCommand "strata-shape-nemochonk-${engineVersion}"
+      {
+        nativeBuildInputs = [
+          pkgs.python3
+          pkgs.coreutils
+        ];
+        buildInputs = [ nemochonkBin ];
+      }
+      ''
+            dest=$out/${componentDirName}
+            mkdir -p $dest
 
-    cp "${nemochonkBin}/bin/strata-nemochonk" "$dest/strata-nemochonk"
-    chmod 755 "$dest/strata-nemochonk"
+            cp "${nemochonkBin}/bin/strata-nemochonk" "$dest/strata-nemochonk"
+            chmod 755 "$dest/strata-nemochonk"
 
-    # BUILD.json — custom shapes have no external picture reader dependency.
-    python3 - "$dest" "${engineVersion}" "nemochonk" "${cudaArch}" "${componentId}" <<'BUILDJSON'
-import json, sys
-dest, version, shape, arch, comp_id = sys.argv[1:]
-meta = {
-    "version": version,
-    "source": "nix",
-    "archs": arch,
-    "portable": True,
-    "lib_dirs": [],
-    "shape": shape,
-}
-with open(dest + "/BUILD.json", "w", encoding="utf-8") as f:
-    json.dump(meta, f, indent=1)
-BUILDJSON
+            # BUILD.json — custom shapes have no external picture reader dependency.
+            python3 - "$dest" "${engineVersion}" "nemochonk" "${cudaArch}" "${componentId}" <<'BUILDJSON'
+        import json, sys
+        dest, version, shape, arch, comp_id = sys.argv[1:]
+        meta = {
+            "version": version,
+            "source": "nix",
+            "archs": arch,
+            "portable": True,
+            "lib_dirs": [],
+            "shape": shape,
+        }
+        with open(dest + "/BUILD.json", "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=1)
+        BUILDJSON
 
-    # Manifest — schema 2 with "shape" field and shape-specific id/name.
-    python3 - "$dest" "${componentId}" "${engineVersion}" "nemochonk" "${cudaArch}" <<'MANIFEST'
-import hashlib, json, os, sys
-dest, comp_id, version, shape, arch = sys.argv[1:]
-files = []
-for name in sorted(os.listdir(dest)):
-    path = os.path.join(dest, name)
-    if name == "engine-component.json" or not os.path.isfile(path):
-        continue
-    with open(path, "rb") as f:
-        data = f.read()
-    files.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
-manifest = {
-    "schema_version": 2,
-    "id": comp_id,
-    "name": comp_id,
-    "version": version,
-    "platform": "linux-x86_64",
-    "backend": "cuda",
-    "archs": ["sm_" + arch, "compute_" + arch],
-    "shape": shape,
-    "min_driver": {"nvidia": "575.51"},
-    "build_id": "nix-" + version + "-cuda12",
-    "entrypoint": "strata-nemochonk",
-    "files": files,
-    "signature": None,
-}
-with open(os.path.join(dest, "engine-component.json"), "w", encoding="utf-8") as f:
-    json.dump(manifest, f, indent=1)
-    f.write("\n")
-MANIFEST
-'';
+            # Manifest — schema 2 with "shape" field and shape-specific id/name.
+            python3 - "$dest" "${componentId}" "${engineVersion}" "nemochonk" "${cudaArch}" <<'MANIFEST'
+        import hashlib, json, os, sys
+        dest, comp_id, version, shape, arch = sys.argv[1:]
+        files = []
+        for name in sorted(os.listdir(dest)):
+            path = os.path.join(dest, name)
+            if name == "engine-component.json" or not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                data = f.read()
+            files.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
+        manifest = {
+            "schema_version": 2,
+            "id": comp_id,
+            "name": comp_id,
+            "version": version,
+            "platform": "linux-x86_64",
+            "backend": "cuda",
+            "archs": ["sm_" + arch, "compute_" + arch],
+            "shape": shape,
+            "min_driver": {"nvidia": "575.51"},
+            "build_id": "nix-" + version + "-cuda12",
+            "entrypoint": "strata-nemochonk",
+            "files": files,
+            "signature": None,
+        }
+        with open(os.path.join(dest, "engine-component.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=1)
+            f.write("\n")
+        MANIFEST
+      '';
 
-in nemochonkComponent
+in
+nemochonkComponent

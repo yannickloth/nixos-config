@@ -36,15 +36,16 @@
 
 let
   pname = "dial";
-  version = "0.4.10";
+  version = "0.4.14";
 in
 stdenv.mkDerivation {
   inherit pname version;
 
   src = fetchurl {
     url = "https://github.com/KiidxAtlas/dial/releases/download/v${version}/dial-v${version}-x86_64-unknown-linux-gnu.tar.gz";
-    # The release also publishes SHA256SUMS (and its .sig/.sshsig).
-    hash = "sha256-1K+rIGuHStxJ5VIFthGU9zvDDyrmLOA/CEGYsLZWHC4=";
+    # The release also publishes SHA256SUMS (and its .sig/.sshsig) — v0.4.14
+    # does not; hash prefetched from the tarball itself (2026-12-29).
+    hash = "sha256-VRb0gIfwAvFkp9JShgpqJNP436AqbUnwYW35pOh4L5A=";
   };
 
   # The tarball's single root directory is dial-v<version>-x86_64-unknown-linux-gnu;

@@ -83,12 +83,18 @@
 # ICDs and EGL vendor config to the search, keeping the distro's own driver
 # dirs so a vendor stack (e.g. NVIDIA under /usr/share) still works, with
 # mesa's lavapipe as the guaranteed software fallback.
-{ pkgs
-,
+{
+  pkgs,
 }:
 
 let
-  inherit (pkgs) lib fetchurl stdenvNoCC glibc patchelf;
+  inherit (pkgs)
+    lib
+    fetchurl
+    stdenvNoCC
+    glibc
+    patchelf
+    ;
 
   # Runtime library search path for the wrappers (see file header): glibc
   # covers the NEEDED set (nixpkgs builds libgcc_s inside glibc); alsa-lib
@@ -149,20 +155,20 @@ let
   libraryPath = builtins.concatStringsSep ":" (map (d: "${d}/lib") runtimeLibs);
 
   mkCraftApp =
-    { pname
-    , version
-    , hash
-    , description
-    , runtimePackages ? [ ]
-    , runtimeEnv ? { }
-    , vaapi ? false
-    , srcOverride ? null
-    ,
+    {
+      pname,
+      version,
+      hash,
+      description,
+      runtimePackages ? [ ],
+      runtimeEnv ? { },
+      vaapi ? false,
+      srcOverride ? null,
     }:
     let
       src =
-        if srcOverride != null
-        then srcOverride
+        if srcOverride != null then
+          srcOverride
         else
           fetchurl {
             url = "https://github.com/storytold/${pname}/releases/download/v${version}/${pname}-${version}-linux-x86_64.tar.gz";
@@ -195,14 +201,19 @@ let
       # PATH and LD_LIBRARY_PATH (same convention as the LD_LIBRARY_PATH line
       # in the phase below).
       runtimeLines =
-        (lib.optionalString (runtimePackages != [ ])
-          "\nexport PATH=\"${lib.makeBinPath runtimePackages}${"\\\${PATH:+:\\\$PATH}"}\"")
-        + (lib.concatStrings
-          (lib.mapAttrsToList (name: value: "\nexport ${name}=\"${value}\"") runtimeEnv))
+        (lib.optionalString (
+          runtimePackages != [ ]
+        ) "\nexport PATH=\"${lib.makeBinPath runtimePackages}${"\\\${PATH:+:\\\$PATH}"}\"")
+        + (lib.concatStrings (lib.mapAttrsToList (name: value: "\nexport ${name}=\"${value}\"") runtimeEnv))
         + (lib.optionalString vaapi "\n[ -e /run/opengl-driver/lib/libva.so.2 ] && LD_LIBRARY_PATH=\"\\$LD_LIBRARY_PATH:/run/opengl-driver/lib\"");
     in
     stdenvNoCC.mkDerivation {
-      inherit pname version src description;
+      inherit
+        pname
+        version
+        src
+        description
+        ;
 
       nativeBuildInputs = [ patchelf ];
 
@@ -350,8 +361,8 @@ in
 {
   photocraft = mkCraftApp {
     pname = "photocraft";
-    version = "0.24.6";
-    hash = "sha256-tP4llN8UgaPCQ0js+qsmEehZT3Vzc7cJdfWAJjWieFk=";
+    version = "0.25.0";
+    hash = "sha256-P6L9K9YbntdwOyp/q/f+N009vyMYOI/PMGBdB2OSA4w=";
     description = "Image editor: layers, masks, adjustment layers, type, vectors and real PSD files (clean-room Photoshop reimplementation)";
   };
 
@@ -376,8 +387,8 @@ in
 
   lightcraft = mkCraftApp {
     pname = "lightcraft";
-    version = "0.23.0";
-    hash = "sha256-Io4UjZj478Of92K1Jm1ErqZaMCd4AY+HG2F8XOAX8Ws=";
+    version = "0.24.0";
+    hash = "sha256-01AVS4DZ8osD8/ffPT0lLEJaWTQAX87iOu1tFglzn4c=";
     description = "Photo library and raw developer (clean-room Lightroom reimplementation)";
     # Lens corrections: the lensfun database the app would otherwise download
     # on first GUI start (docs/lens-profiles.md: LIGHTCRAFT_LENSFUN_DIR takes
@@ -397,7 +408,7 @@ in
       # tesseract code whose pack the found tesseract's --list-langs reports —
       # only exists in builds from 2026-12-04 on. Revert to a stable release
       # the day one carries that code (v0.24.0 or later).
-      version = "0.23.2-nightly.20261223.51282902020.1.g49dcfc2a199c";
+      version = "0.23.2-nightly.20261229.52478674793.1.g82d2a9414b99";
       # Nightlies ship Linux in two shapes: a flat launcher tarball (no bin/,
       # no share/, no models) and this .deb, which has the whole conventional
       # layout — real binaries in usr/lib/pdfcraft-nightly/, the OCR models in
@@ -416,32 +427,32 @@ in
       #                                launcher name to bin/pdfcraft.
       deb = pkgs.fetchurl {
         url = "https://github.com/storytold/pdfcraft/releases/download/v${version}/pdfcraft-${version}-linux-x86_64.deb";
-        hash = "sha256-n5OUZVFc6knZpFxhO5AvpqGLAo1OPkuj6ewPBcTmmxg=";
+        hash = "sha256-GHdNstEObObP4S00c8mNSBj5FYYYxWcGCI5zkC6FHYM=";
       };
-      srcOverride = pkgs.runCommand "pdfcraft-${version}-linux-x86_64.tar.gz"
-        { nativeBuildInputs = [ pkgs.binutils ]; }
-        ''
-          ar x ${deb} data.tar.gz
-          mkdir unpacked tree
-          tar xzf data.tar.gz -C unpacked
-          mkdir -p tree/bin tree/share/doc/pdfcraft
-          cp unpacked/usr/lib/pdfcraft-nightly/pdfcraft tree/bin/
-          cp unpacked/usr/lib/pdfcraft-nightly/pdfcraft-cli tree/bin/
-          cp -r unpacked/usr/share/applications unpacked/usr/share/icons unpacked/usr/share/metainfo tree/share/
-          cp -r unpacked/usr/share/doc/pdfcraft-nightly/. tree/share/doc/pdfcraft/
-          mv unpacked/usr/share/pdfcraft-nightly tree/share/pdfcraft
-          sed -i -e 's/^Exec=.*/Exec=pdfcraft %U/' -e 's/^TryExec=.*/TryExec=pdfcraft/' tree/share/applications/*.desktop
-          mkdir tree-top
-          mv tree "tree-top/pdfcraft-${version}-linux-x86_64"
-          tar czf "$out" -C tree-top "pdfcraft-${version}-linux-x86_64"
-        '';
+      srcOverride =
+        pkgs.runCommand "pdfcraft-${version}-linux-x86_64.tar.gz" { nativeBuildInputs = [ pkgs.binutils ]; }
+          ''
+            ar x ${deb} data.tar.gz
+            mkdir unpacked tree
+            tar xzf data.tar.gz -C unpacked
+            mkdir -p tree/bin tree/share/doc/pdfcraft
+            cp unpacked/usr/lib/pdfcraft-nightly/pdfcraft tree/bin/
+            cp unpacked/usr/lib/pdfcraft-nightly/pdfcraft-cli tree/bin/
+            cp -r unpacked/usr/share/applications unpacked/usr/share/icons unpacked/usr/share/metainfo tree/share/
+            cp -r unpacked/usr/share/doc/pdfcraft-nightly/. tree/share/doc/pdfcraft/
+            mv unpacked/usr/share/pdfcraft-nightly tree/share/pdfcraft
+            sed -i -e 's/^Exec=.*/Exec=pdfcraft %U/' -e 's/^TryExec=.*/TryExec=pdfcraft/' tree/share/applications/*.desktop
+            mkdir tree-top
+            mv tree "tree-top/pdfcraft-${version}-linux-x86_64"
+            tar czf "$out" -C tree-top "pdfcraft-${version}-linux-x86_64"
+          '';
     in
     mkCraftApp {
       pname = "pdfcraft";
       inherit version srcOverride;
       # The hash above is the .deb's (consumed by the repack's fetchurl);
       # mkCraftApp does not fetch with srcOverride set.
-      hash = "sha256-n5OUZVFc6knZpFxhO5AvpqGLAo1OPkuj6ewPBcTmmxg=";
+      hash = "sha256-GHdNstEObObP4S00c8mNSBj5FYYYxWcGCI5zkC6FHYM=";
       description = "PDF workbench: read, organize, combine, split and secure";
       # Scan & OCR's second engine (crates/ocr/src/tesseract.rs): an installed
       # `tesseract` the app never bundles — it finds the first one on PATH (or
@@ -456,7 +467,18 @@ in
       runtimePackages = [
         (pkgs.tesseract5.override {
           enableLanguages = [
-            "eng" "deu" "fra" "spa" "ita" "por" "rus" "chi_sim" "jpn" "kor" "ara" "nld"
+            "eng"
+            "deu"
+            "fra"
+            "spa"
+            "ita"
+            "por"
+            "rus"
+            "chi_sim"
+            "jpn"
+            "kor"
+            "ara"
+            "nld"
           ];
         })
       ];
@@ -516,8 +538,8 @@ in
 
   wordcraft = mkCraftApp {
     pname = "wordcraft";
-    version = "0.21.0";
-    hash = "sha256-wlKKkqGO7Te9GUOTI8+G+2fQUIi1ye+SWlEFwum13ec=";
+    version = "0.22.0";
+    hash = "sha256-ROYZwQk5rzjclLEKUJLz1CeJmx2vrWEZpbgq6oANYpM=";
     description = "Word processing (clean-room Microsoft Word reimplementation)";
   };
 
@@ -530,8 +552,8 @@ in
 
   deckcraft = mkCraftApp {
     pname = "deckcraft";
-    version = "0.20.0";
-    hash = "sha256-O6J2y5lLWYqiDfw9MqqjmgJd7qxZrquixVwSCwfZIMg=";
+    version = "0.21.0";
+    hash = "sha256-0qFoeJLWFKoi5ye5uQ1FnOVj/CcJx6P0dGLPcOFkpl4=";
     description = "Presentations and slide shows (clean-room PowerPoint reimplementation)";
   };
 
@@ -544,8 +566,8 @@ in
 
   stencilcraft = mkCraftApp {
     pname = "stencilcraft";
-    version = "0.1.0";
-    hash = "sha256-gIX5Ts9tSmGbhbeOnF4uJwS5DbEwysN5hsLXny+jwk4=";
+    version = "0.1.1";
+    hash = "sha256-SqmU+Ndn8mIbUANdEo+tnUJLAJRbFZHiEyE2RB1gTTY=";
     description = "Stencil & cut preparation studio for laser, vinyl and blade cutters";
   };
 
