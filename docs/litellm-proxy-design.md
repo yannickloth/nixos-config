@@ -143,12 +143,15 @@ router ignores them. The earlier weighted random pick could not see queue depth
 and sent work to a saturated single-slot engine while the other idled (measured
 2026-12-11 p50 132 s, p95 273 s with both slots busy). `least-busy` fixed that.
 
-LiteLLM runs the cross-rank cascade only for a model group with more than one
-order level. On the primary the local ranks have a single order tier on the
+LiteLLM's cross-rank cascade is the external `fallbacks` map, and it runs for
+any failing model group: order levels are a separate mechanism that only
+prepends intra-group order retries ahead of it when a rank spans more than one
+order tier. On the primary the local ranks have a single order tier on the
 active server-nike row, so the intra-rank shuffle is inert; the cross-rank
 fallback chain (`11 -> 10 -> 08`, `04 -> 08`, `11-v -> 08-v`, and since
 2026-12-28 the reverse vision edge `08-v -> 11-v` — a bounded cycle, see the
-"Local model policy" fallback rules) is what remains.
+"Local model policy" fallback rules) is what remains. (litellm 1.86.0,
+`async_function_with_fallbacks_common_utils` in the router source.)
 
 The proxy `After=` `user@1000.service` so it waits for the user manager,
 within which `strata.service` / `qwen4-fast.service` run (same unit ordering on
@@ -337,8 +340,10 @@ failover, no cross-rank fallback in or out.
   which is why every deployment behind a `-v` name is vision-capable (see
   docs/ai-ranks.md "Vision verification" for what is verified vs provider-spec),
   and why opencode/pi only send images to attachment-capable names in the
-  first place. The vision cascade is `11-l-lieutenant-v → 08-l-warrant-officer-v` and
-  never leaves the `-v` ladder; paid `-v` ranks do not cascade at all.
+  first place. The vision cascade is the two-way pair
+  `11-l-lieutenant-v ⇄ 08-l-warrant-officer-v` (the reverse edge added
+  2026-12-28; a bounded cycle — see the fallback rules) and never leaves the
+  `-v` ladder; paid `-v` ranks do not cascade at all.
 - **Pre-call checks** drop deployments whose `max_input_tokens` is below the
   prompt length before a provider call, so a 300K prompt skips the 200K
   (`glm-5-turbo`) / 262K (`k3-256k`) deployments without burning quota.
