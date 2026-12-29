@@ -12,12 +12,12 @@
 # magpie, deepseek-harness, freehand, dial and rea are packaged in-tree
 # (packages/pi, packages/hermes-agent, packages/magpie,
 # packages/deepseek-harness, packages/freehand, packages/dial, packages/rea);
-# pi's prebuilt bundle also avoids the source build and stays at 1.10.0 now
-# that unstable carries the same release (2026-12-13 pin).
-{ unstablePkgs
-, hermesAgent
-, browseros
-,
+# pi's prebuilt bundle also avoids the source build and stands at 1.12.0 now
+# (2026-12-29 bump; nixpkgs carried 1.10.0 at the 2026-12-13 pin).
+{
+  unstablePkgs,
+  hermesAgent,
+  browseros,
 }:
 
 _final: _prev: {
@@ -25,7 +25,7 @@ _final: _prev: {
   # as prebuilt per-platform npm tarballs under the new @opencode scope, so v2
   # is packaged in-tree (packages/opencode2) from the registry. nixpkgs-
   # unstable also builds the 2.x line from the monorepo source (2.5.0 at the
-  # 2026-12-13 pin), but the in-tree pin is newer (2.5.1) and wraps one
+  # 2026-12-13 pin), but the in-tree pin is newer (2.7.0) and wraps one
   # self-contained Bun binary instead of building the monorepo: keep it while
   # it leads, and swap back to `unstablePkgs.opencode` (deleting
   # packages/opencode2) once nixpkgs catches up to the current release.
@@ -33,7 +33,7 @@ _final: _prev: {
   # as per-platform installers. nixpkgs-unstable also builds opencode-desktop
   # from the monorepo source (2.5.0 at the 2026-12-13 pin; it inherits
   # src/version/node_modules from its opencode), so the in-tree AppImage
-  # wrap (2.5.1, packages/opencode-desktop) is kept only while its pin
+  # wrap (2.7.0, packages/opencode-desktop) is kept only while its pin
   # leads — swap back to `unstablePkgs.opencode-desktop` (deleting
   # packages/opencode-desktop) once nixpkgs catches up.
   # History: v1.18.30/31 crashed on every prompt with a custom provider
@@ -52,8 +52,8 @@ _final: _prev: {
   # CLI pin above.
   opencode-desktop = unstablePkgs.callPackage ../packages/opencode-desktop { };
   # pi-coding-agent (pi.dev): packaged in-tree from upstream's per-platform
-  # release bundle (packages/pi) at 1.10.0. nixpkgs now carries 1.10.0 too
-  # (2026-12-13 pin; it was 1.7.0 at the 2026-12-01 pin while upstream was on
+  # release bundle (packages/pi) at 1.12.0. nixpkgs carried 1.10.0 at the
+  # 2026-12-13 pin (it was 1.7.0 at the 2026-12-01 pin while upstream was on
   # 1.8.0) but builds the monorepo from source; the prebuilt bundle avoids
   # that build and keeps the single-binary wrapper. pi's releases are what add
   # harness capability: MCP support landed as a built-in extension only in

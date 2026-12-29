@@ -12,30 +12,32 @@
 #
 # Building it here also means magpie's self-updater is bypassed: update by
 # bumping `version`/`src` and rebuilding, not with `magpie update`.
-{ lib
-, buildGoModule
-, fetchFromGitHub
-, ...
+{
+  lib,
+  buildGoModule,
+  fetchFromGitHub,
+  ...
 }:
 
 buildGoModule rec {
   pname = "magpie";
-  version = "0.1.6631";
+  version = "0.1.7988";
 
   src = fetchFromGitHub {
     owner = "yetone";
     repo = "magpie";
-    rev = "baf6f86d6fd034b033d1076f09a5b2130369e168"; # v0.1.6631
+    rev = "912fd2dd4afc4c2eb9f53d9da48f788337c03126"; # v0.1.7988
     # fetchzip recursive hash of the unpacked source tree (fetchFromGitHub's
     # default for public repos); not the hash of the .tar.gz bytes.
-    hash = "sha256-PdVdONrM/Jl2ixcLkaePsamEFCXlwudgBfh0JBtQ72M=";
+    hash = "sha256-TRkowJYG7VQ/V9oja6lvWM20pIj/okZOL3fFMeXzhqE=";
   };
 
   # SRI hash of the vendored dependencies (the recursive output of `go mod
   # vendor`, computed by buildGoModule) - not the hash of go.sum. Unchanged
   # across 0.1.5736..0.1.5899 (verified 2026-12-07); changed at 0.1.6631
-  # (verified 2026-12-16 via the go-modules FOD mismatch).
-  vendorHash = "sha256-abIR7/UhljflfPlRyKOJRUlT2VRpG/ytAW1ADlv4GSU=";
+  # (verified 2026-12-16 via the go-modules FOD mismatch) and again at
+  # 0.1.7988 (verified 2026-12-29 via the go-modules FOD mismatch).
+  vendorHash = "sha256-+EFUwKtV5OvQVaJ7SG/+NUdHrJfsuEqEYVRjPzKtZtE=";
 
   # Terminal-only build: no cgo, no WebKit/GTK. Cross-compiles cleanly and
   # avoids the broken WebKit rendering path on NVIDIA/Plasma/Wayland.

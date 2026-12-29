@@ -15,26 +15,27 @@
 # server over stdio; `rea --help` lists the CLI. Native analysis optionally
 # uses a caller-supplied Hopper/Ghidra/IDA; the browser tools use a
 # caller-supplied Chromium (playwright-core only, no browser is bundled).
-{ lib
-, fetchurl
-, buildNpmPackage
-, nodejs
+{
+  lib,
+  fetchurl,
+  buildNpmPackage,
+  nodejs,
 }:
 
 buildNpmPackage {
   pname = "rea";
-  version = "7.1.0";
+  version = "7.2.0";
 
   src = fetchurl {
-    url = "https://registry.npmjs.org/rea-agents/-/rea-agents-7.1.0.tgz";
-    hash = "sha256-pd8XwAf9aoUHKjaMm5RPV2mRhZCc3u5pDQuidMvr9Dk=";
+    url = "https://registry.npmjs.org/rea-agents/-/rea-agents-7.2.0.tgz";
+    hash = "sha256-HEnqLfIYeh3LgK3UonHMmBKT2cuZGEEo3OiWB5V9k/g=";
   };
 
   postPatch = ''
     cp ${./package-lock.json} package-lock.json
   '';
 
-  npmDepsHash = "sha256-FczMGxZPiXaOPQAMPdCeA0R0I369yrwZ9biK6209Xl8=";
+  npmDepsHash = "sha256-YWy9IOPehx7YkKmGaXCrxeOEgW8v6pu7QFpDi70oojY=";
 
   dontNpmBuild = true;
 

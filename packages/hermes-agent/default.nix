@@ -37,9 +37,9 @@
 }:
 
 let
-  version = "1.0.4";
+  version = "1.1.2";
 
-  # Pin: v1.0.4 (2026-12-14), commit 3158e0779add.
+  # Pin: v1.1.2 (2026-12-28), commit d8778557d325.
   # Uses fetchurl + mkDerivation to unpack (not fetchFromGitHub) because the
   # pinned hash matches the raw GitHub tarball; fetchFromGitHub normalizes the
   # archive (strips .git, resets timestamps) which changes the content and
@@ -48,8 +48,8 @@ let
   src = stdenv.mkDerivation {
     name = "hermes-agent-source";
     src = fetchurl {
-      url = "https://github.com/NousResearch/hermes-agent/archive/3158e0779add50282a6fa69e16e4eb2a26a9a623.tar.gz";
-      hash = "sha256-dKVylStk9m3acB0crz4XHtwiTdUldBWLZmVCd0e8wnQ=";
+      url = "https://github.com/NousResearch/hermes-agent/archive/d8778557d325ba4ad5c7da02ec9717c7e7b72e66.tar.gz";
+      hash = "sha256-7cAbmbTfie+rc8PpHWP5ToaKDNBImETr5R2VZfQgqMI=";
       # GitHub rate-limits the unauthenticated sandbox download (HTTP 429) on
       # CI runners. See lib.fetchRetryOpts.
       curlOpts = (import ../../lib).fetchRetryOpts;

@@ -28,19 +28,20 @@
 
 let
   pname = "browseros";
-  version = "0.52.1.1";
-  # The 0.52.1/0.52.1.1 patch assets were re-uploaded into the 0.52.0 release
-  # (its original v0.52.0 assets were deleted 2026-11-02), so the asset
-  # version no longer matches the release tag.
-  releaseTag = "browserclaw/v0.52.0";
+  version = "0.54.0.7";
+  # Since 0.54.0 the release tag matches the asset version again (the 0.52.x
+  # patch assets had been re-uploaded into the 0.52.0 release, whose original
+  # assets were deleted 2026-11-02).
+  releaseTag = "browserclaw/v0.54.0.7";
 
   src = fetchurl {
     # Since 0.51.1.2 the neo releases tag as "browserclaw/v<version>" and the
     # AppImage is named BrowserOS_neo_v<version>_x64.AppImage.
     url = "https://github.com/browseros-ai/BrowserOS/releases/download/${releaseTag}/BrowserOS_neo_v${version}_x64.AppImage";
     # x86_64 build only; upstream also ships BrowserOS_neo_v${version}_amd64.deb.
-    # Hash from the release's published asset digest (SHA256SUMS-0.52.1.1.txt).
-    hash = "sha256-xiwFDB/Wdih7EbIDKUqwXI7mrYrvojaarb2gs34aE3k=";
+    # The 0.54.0.7 release publishes no SHA256SUMS asset; hash prefetched from
+    # the AppImage itself (2026-12-29).
+    hash = "sha256-/3zvF6rxQK+DLw0PbogfYWs8exCENX+7ezx7xEIkAHM=";
   };
 
   # Extract once so extraInstallCommands can install the desktop entry and icon.

@@ -1,4 +1,4 @@
-# Kintsugi-27B v1.1.1 — NixOS + CachyOS packaging.
+# Kintsugi-27B v1.2.6 — NixOS + CachyOS packaging.
 #
 # A pre-built GGUF inference engine (Qwen3.8-27B at 2.47 bits per weight) that
 # runs on one 12 GB NVIDIA card with a full 262,144-token context. Apache-2.0.
@@ -29,7 +29,7 @@
 }:
 
 let
-  version = "1.1.1";
+  version = "1.2.6";
   dollar = "$";
 
   # Engine derivation: unpacks the tarball directly and copies the Kintsugi-27B
@@ -39,7 +39,7 @@ let
     inherit version;
     src = fetchurl {
       url = "https://github.com/professorpalmer/Kintsugi-27B/releases/download/v${version}/Kintsugi-27B-v${version}-linux-x86_64.tar.gz";
-      sha256 = "sha256:0d55dd1bc0e943276208ea8343e95d93a42b3f5a025c11c7000c9d95e092d701";
+      sha256 = "sha256-GXrzga+m2/fIaQ7VdBBs28I1rU+xJw5cE9JTrkhhD6k=";
     };
     nativeBuildInputs = [ pkgs.autoAddDriverRunpath ];
     dontBuild = true;
@@ -51,10 +51,12 @@ let
       runHook preInstall
       mkdir -p $out/Kintsugi-27B
       cp -r ./* $out/Kintsugi-27B/
-      cp ${fetchurl {
-        url = "https://huggingface.co/CaryPalmer/Kintsugi-27B/resolve/main/Kintsugi-27B-12G.gguf";
-        sha256 = "sha256:0510bae82445dc53dbc7d0d842d8b7e146b8eafce0837e39b157d411e48c8a74";
-      }} $out/Kintsugi-27B/models/Kintsugi-27B-12G.gguf
+      cp ${
+        fetchurl {
+          url = "https://huggingface.co/CaryPalmer/Kintsugi-27B/resolve/main/Kintsugi-27B-12G.gguf";
+          sha256 = "sha256:0510bae82445dc53dbc7d0d842d8b7e146b8eafce0837e39b157d411e48c8a74";
+        }
+      } $out/Kintsugi-27B/models/Kintsugi-27B-12G.gguf
 
       # NVIDIA driver libraries for runtime resolution of libcuda.so.1.
       # The engine binary (bin/llama-server) dlopen's it at startup.
@@ -75,7 +77,10 @@ let
   # the engine with --port and --wait.
   wrapper = writeShellApplication {
     name = "kintsugi-27b";
-    runtimeInputs = [ coreutils pkgs.bash ];
+    runtimeInputs = [
+      coreutils
+      pkgs.bash
+    ];
     text = ''
       runtime="$HOME/.local/share/kintsugi-27b"
       engineDir="$runtime/Kintsugi-27B"
@@ -134,7 +139,10 @@ let
 in
 symlinkJoin {
   name = "kintsugi-27b-${version}";
-  paths = [ engine wrapper ];
+  paths = [
+    engine
+    wrapper
+  ];
   passthru = {
     runtimeDir = "$HOME/.local/share/kintsugi-27b";
     modelPath = "${engine}/Kintsugi-27B/models/Kintsugi-27B-12G.gguf";
