@@ -181,6 +181,11 @@ let
   # for the upstream v0.2.45 k_router_topk_w32 argument-count bug), in case
   # it is ever re-enabled.
   customShapeComponents =
+    # The parameter stays live so a stale `buildHy4 = true` (e.g. in a home
+    # config) fails eval loudly instead of silently building nothing.
+    assert
+      !buildHy4
+      || throw "buildHy4 = true: re-enable the hy4_engine.nix call in customShapeComponents first (Hy4-Flash engine disabled 2026-12-29, not needed)";
     # lib.optionals buildHy4 [
     #   (callPackage ./hy4_engine.nix {
     #     inherit
