@@ -104,6 +104,7 @@ in
     ../apps/java.nix
     ../apps/kdeconnect.nix
     ../apps/purescript.nix
+    ../apps/solidcraft.nix
     ../apps/typst.nix
     ../apps/waydroid.nix
 
