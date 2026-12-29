@@ -11,9 +11,12 @@
 # the released AppImage instead and wrap it as a normal derivation with
 # appimageTools.wrapType2, the same pattern as packages/orca: hash-pinned,
 # immutable, no self-update, no binfmt AppImage execution at build or run
-# time. The bundle carries everything it links against (usr/lib/solidcraft);
-# the FHS env's defaultFhsEnvArgs already provides the zenity and xdg-utils
-# that upstream's own packaging expects, so extraPkgs stays empty.
+# time. The bundle does NOT carry its linked libraries: its usr/lib/solidcraft
+# holds only symbol data (SolidCraft.sym.gz), and both executables are
+# dynamically linked — the FHS env supplies what they need (the AppImage
+# excludelist set in defaultFhsEnvArgs.multiPkgs), and already provides the
+# zenity and xdg-utils that upstream's own packaging expects, so extraPkgs
+# stays empty.
 #
 # Update: bump `version` and the hash together — the URL carries ${version},
 # so `nix-update --flake solidcraft` does both.
