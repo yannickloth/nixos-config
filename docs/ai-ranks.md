@@ -322,7 +322,7 @@ Explicit names are single-deployment: one name = exactly one provider's deployme
 
 Every deployment behind a `-v` name (or carrying `attachment = true`) must actually see images:
 
-- **Verified by live endpoint metadata + model cards:** `08-l-warrant-officer` / `08-l-warrant-officer-v` (Qwen4-35B-A3B on llama.cpp :8082, `--mmproj` loaded — live `/props` reports `modalities: {vision: true, video: true}`; Qwen4 card supports text/image/video. Vision is provider/endpoint-reported; no repo pixel-color test is recorded for Qwen4 yet — a 1x1 red fixture was inconclusive, so validate with a normal-size image before relying on it), `11-l-lieutenant` / `11-l-lieutenant-v` (NemoChonk on Strata :8080; live `GET :8080/v1/models` reports `input_modalities: [text, image]`, Pixtral vision tower; a 64×64 solid-red image probe answered "Red" correctly — a 1×1 probe was inconclusive for both models; the legacy 10-l-second-lieutenant is text-only by contract despite its model seeing images).
+- **Verified by live endpoint metadata + model cards:** `08-l-warrant-officer` / `08-l-warrant-officer-v` (Qwen4-35B-A3B on llama.cpp :8082, `--mmproj` loaded — live `/props` reports `modalities: {vision: true, video: true}`; Qwen4 card supports text/image/video. Pixel test 2026-12-28 on server-nike: a 32×32 solid-red image in a short prompt answered "Red" correctly through `POST /v1/chat/completions` — the 2026-12-27 "1×1 probe inconclusive" caveat is resolved for small images. Scope limit discovered the same day: a 1024×1024 image at ~48k prompt tokens fails deterministically (llama.cpp mtmd chunk decode, "no KV slot" return, on the qwen4-rtx3060 fork with MTP; see Fallback Strategy) — large images at depth are NOT reliable on this engine and cascade to `11-l-lieutenant-v`), `11-l-lieutenant` / `11-l-lieutenant-v` (NemoChonk on Strata :8080; live `GET :8080/v1/models` reports `input_modalities: [text, image]`, Pixtral vision tower; a 64×64 solid-red image probe answered "Red" correctly — a 1×1 probe was inconclusive for both models; the legacy 10-l-second-lieutenant is text-only by contract despite its model seeing images).
 - **Verified by official docs + live endpoint metadata (Kimi K2.8 / K3 / K3.1 Pro line):** `kimi-for-coding` (image+video), `k3` (image+video), `k3-256k` (image only), `k3.1-pro` (image+video). Kimi's model table declares image (+video) input for all of them, the live `GET /coding/v1/models` reports `supports_image_in: true`, and independent third-party pixel tests against this exact endpoint (hermes-agent #18990 / PR #18999, 2026-09 and 2026-11) answered a 1×1 pixel correctly.
   - **Format caveat (Kimi docs):** image parts must be content-array `image_url` entries with a base64 data URL; a public image URL is rejected (400 "unsupported image url").
   - The repo's earlier "Kimi coding endpoint answered black" finding is **superseded**: the image had been embedded as base64 in a plain text string, which the model correctly reported as no image. Sent as a proper `image_url` part, the coding endpoint decodes it. (Kimi also recommends its native APIs for K3.1 Pro — protocol translation through a proxy may vary model behavior.)
@@ -385,6 +385,23 @@ The default model is `08-l-warrant-officer` (local Qwen4 fast lane — llama.cpp
 08-l-warrant-officer (local Qwen4 fast lane — llama.cpp :8082)
 ```
 
+Vision (-v ranks only, both engines verified image-capable — two edges forming
+one bounded cycle):
+
+```
+08-l-warrant-officer-v (Qwen4 vision — default vision slot; llama.cpp :8082)
+  ↓ fail        2026-12-28: fast-lane mtmd bug — a large image in a long
+                prompt dies with "failed to decode mtmd chunk" (upstream
+                llama.cpp issues 27408, 26108, 27862 — image chunks vs the
+                draft KV cache under speculative decoding)
+11-l-lieutenant-v (NemoChonk vision — Strata :8080)
+  ↓ fail        back to the fast lane — the cycle is bounded (see below)
+
+11-l-lieutenant-v (explicit deep vision rank — Strata :8080)
+  ↓ fail        Strata busy or unreachable
+08-l-warrant-officer-v (Qwen4 vision — llama.cpp :8082)
+```
+
 **The local ranks hold the same window.** Both local engines serve 262144 tokens, so `11-l-lieutenant`, `10-l-second-lieutenant`, `04-l-sergeant` (Strata) and `08-l-warrant-officer` (Qwen4 fast lane) all advertise 262144. Above 262144 tokens the local stack has no deployment left; only the paid ranks (1M) can hold such a prompt, and only by explicit selection.
 
 Intra-rank deployment failover (order tiers within one name) is handled by LiteLLM under the same model name — e.g. `14-r-major` Kimi → Z.ai → DeepSeek or `04-l-sergeant` Strata → Studio Nemotron. `router_settings.fallbacks` only crosses ranks, and only downward through the free/local stack:
@@ -396,11 +413,14 @@ router_settings:
     - 10-l-second-lieutenant: [08-l-warrant-officer]
     - 04-l-sergeant: [08-l-warrant-officer]        # its local engines may be absent (gaming gate)
     - 11-l-lieutenant-v: [08-l-warrant-officer-v]   # vision cascade stays inside -v ranks
+    - 08-l-warrant-officer-v: [11-l-lieutenant-v]   # 2026-12-28: fast-lane vision bug at depth → deep lane
   max_fallbacks: 2
   # all paid ranks and all explicit model ids: explicit-only, no fallback in or out
 ```
 
 **No fallback between paid ranks** — `12-r-captain`, `12-r-captain-v`, `13-r-captain-commandant`, `14-r-major`, `14-r-major-v`, `15-r-lieutenant-colonel`, `15-r-lieutenant-colonel-v`, `16-r-brigadier-general`, `16-r-brigadier-general-v` are explicit selections. Auto-fallback across them would silently escalate cost, and circular fallbacks are unreliable in LiteLLM (it does not retry 4xx errors, and warns against cycles).
+
+**The vision pair is the one deliberate cycle** — `11-l-lieutenant-v → 08-l-warrant-officer-v` and, since 2026-12-28, the reverse. It stays inside the free local stack, and it is bounded by construction: LiteLLM's fallback runner (litellm 1.86.0, `run_async_fallback` in `router_utils/fallback_event_handlers.py`) skips a fallback naming the group it is already on and raises once the hop depth reaches `max_fallbacks`, so the worst case is `08-l-warrant-officer-v → 11-l-lieutenant-v → 08-l-warrant-officer-v` — three attempts, then the original error. The paid-rank cycle caution above stays binding there; the free vision pair costs quota nothing. The reverse edge exists because the Qwen4 fast lane cannot serve a large image inside a long prompt: on 2026-12-28 a 1024×1024 image at ~48k prompt tokens returned 500 deterministically, while the same image at ~9k tokens and a 32px image at ~48k tokens both answered — the llama.cpp server failed the image chunk with the "no KV slot" return (`failed to decode mtmd chunk, res = 1`) far below the served 262144 window, on the qwen4-rtx3060 fork with MTP speculative decoding (the upstream issue family above). Deep vision work therefore lands on NemoChonk instead of a 500-retry loop.
 
 **Vision routing is client-side, and the proxy does no vision filtering.** opencode (and pi) only send images to names marked attachment-capable — the `-v` ranks and the attachment-flagged explicit ids (`kimi-for-coding`, `k3`, `k3-256k`, `k3.1-pro`, `glm-5.3-flash`, `deepseek-flash`). The plain `14-r-major` rank is **not** in that list (text-only by contract), so an image never lands on a plain rank. (LiteLLM 1.86.0 does **not** filter vision-incapable deployments out pre-call — no such check exists — so every deployment behind a `-v` name is image-capable per the verification above, and the client gates the modality.)
 

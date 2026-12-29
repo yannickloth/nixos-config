@@ -1313,6 +1313,31 @@ let
         # client-side modality gate (opencode/pi only send images to
         # attachment-capable names).
         - 11-l-lieutenant-v: [08-l-warrant-officer-v]
+        # The reverse edge (added 2026-12-28): the Qwen4 fast lane's vision
+        # slot is defective at depth. llama.cpp on qwen4-fast (fork
+        # 1.1.1-qwen4-rtx3060, MTP draft decoding) fails an image chunk in a
+        # long prompt with "failed to decode mtmd chunk ... res = 1" — the
+        # llama.cpp "no KV slot" return — far below the served 262144 window.
+        # Probed on server-nike 2026-12-28: a 1024x1024 image at ~48k prompt
+        # tokens returns 500 (reproduced); the same image at ~9k and a 32px
+        # image at ~48k both answer. Matches the upstream mtmd + draft-KV bug
+        # family (ggml-org/llama.cpp issues 27408, 26108, 27862: image chunks
+        # break the draft cache under speculative decoding). Without this
+        # edge the engine bug surfaced as a hard 500 — observed all of
+        # 2026-12-28, three client sessions 500-retrying for hours ("No
+        # fallback model group found for original model_group=
+        # 08-l-warrant-officer-v"). The edge promotes the deep vision lane
+        # (NemoChonk on Strata); both -v ranks behind it are verified
+        # image-capable, as the cascade rule requires.
+        # This closes a CYCLE with the edge above: 11-v -> 08-v -> 11-v. It is
+        # bounded by construction: litellm 1.86.0 run_async_fallback
+        # (router_utils/fallback_event_handlers.py) skips a fallback equal to
+        # the current group and raises once fallback_depth reaches
+        # max_fallbacks, so the worst case is 08-v -> 11-v -> 08-v — three
+        # attempts, then the original error. The budget below (2) is exactly
+        # what both chains need: text 11 -> 10 -> 08 (two hops) and vision
+        # 08-v -> 11-v -> 08-v (two hops).
+        - 08-l-warrant-officer-v: [11-l-lieutenant-v]
 
       # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer is two
       # hops; 04-l-sergeant -> 08-l-warrant-officer is one.

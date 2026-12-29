@@ -146,7 +146,9 @@ and sent work to a saturated single-slot engine while the other idled (measured
 LiteLLM runs the cross-rank cascade only for a model group with more than one
 order level. On the primary the local ranks have a single order tier on the
 active server-nike row, so the intra-rank shuffle is inert; the cross-rank
-fallback chain (`11 -> 10 -> 08`, `04 -> 08`, `11-v -> 08-v`) is what remains.
+fallback chain (`11 -> 10 -> 08`, `04 -> 08`, `11-v -> 08-v`, and since
+2026-12-28 the reverse vision edge `08-v -> 11-v` — a bounded cycle, see the
+"Local model policy" fallback rules) is what remains.
 
 The proxy `After=` `user@1000.service` so it waits for the user manager,
 within which `strata.service` / `qwen4-fast.service` run (same unit ordering on
@@ -275,10 +277,15 @@ failover, no cross-rank fallback in or out.
   is primary local engine → fallback local engine. No name and no fallback edge
   crosses the local/remote boundary.
 - **Cross-rank fallbacks stay inside the free local stack**:
-  `11-l-lieutenant → 10-l-second-lieutenant → 08-l-warrant-officer`, and
-  `04-l-sergeant → 08-l-warrant-officer`. The 04 edge exists because the
-  sergeant's local engines may be absent (its Studio backend on desktop-leto
-  stops while games or Steam use the GPU). Paid ranks (`12-r-captain`,
+  `11-l-lieutenant → 10-l-second-lieutenant → 08-l-warrant-officer`,
+  `04-l-sergeant → 08-l-warrant-officer`, and the vision pair
+  `11-l-lieutenant-v ⇄ 08-l-warrant-officer-v` (the reverse edge added
+  2026-12-28: the Qwen4 fast lane fails a large image inside a long prompt —
+  llama.cpp mtmd chunk decode under MTP speculative decoding — so deep vision
+  work promotes to NemoChonk instead of surfacing a 500; the cycle is bounded
+  by LiteLLM's fallback-depth cap, worst case three attempts). The 04 edge
+  exists because the sergeant's local engines may be absent (its Studio
+  backend on desktop-leto stops while games or Steam use the GPU). Paid ranks (`12-r-captain`,
   `12-r-captain-v`, `13-r-captain-commandant`, `14-r-major`, `14-r-major-v`, `15-r-lieutenant-colonel`,
   `15-r-lieutenant-colonel-v`, `16-r-brigadier-general`, `16-r-brigadier-general-v`) and every
   explicit model id have no fallback in or out: silent cost escalation is
