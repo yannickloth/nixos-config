@@ -264,7 +264,7 @@ in
           env UNSLOTH_SKIP_AUTOSTART=1 NO_COLOR=1 ${pkgs.bash}/bin/sh ${
             pkgs.fetchurl {
               url = "https://unsloth.ai/install.sh";
-              sha256 = "sha256-PwZ3UDTSAlLJ6tFnFv1fKLCTIxgwuuIsWuSgCFb73ac=";
+              sha256 = "sha256-gkhRJPXIiAIz4wJf9dHCdFqtTBPmNOTOGQ32tg6gqa8=";
             }
           }
         ' </dev/null || echo "unsloth-studio: installer failed (see output above); continuing" >&2
