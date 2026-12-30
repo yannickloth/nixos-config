@@ -61,7 +61,9 @@ appimageTools.wrapType2 {
   # inert here (it needs $APPIMAGE, which wrap mode never sets); the
   # SOLIDCRAFT_NO_DESKTOP_INTEGRATION opt-out keeps it off even if that ever
   # changes, because the entries/icons/mime installed above are the
-  # system-wide copies.
+  # system-wide copies. A raw AppImage run outside this wrapper ignores that
+  # env var; ./home.nix ships AppRun's permanent opt-out file and removes
+  # generated leftovers, because user entries shadow the system-wide ones.
   extraInstallCommands = ''
     install -Dm444 ${appimageContents}/io.tangencylabs.solidcraft.desktop \
       $out/share/applications/io.tangencylabs.solidcraft.desktop

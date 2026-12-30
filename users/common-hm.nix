@@ -17,6 +17,10 @@
     # system-wide): seeds the family Xbox 360 controller profile and
     # re-points RetroArch's writable dirs out of the read-only store.
     ../games/retroarch-hm.nix
+    # Keeps the SolidCraft AppImage's per-user desktop self-integration off
+    # (packages/solidcraft/home.nix), so a raw AppImage run cannot shadow the
+    # system-wide menu entry.
+    ../packages/solidcraft/home.nix
   ];
 
   # Whether to enable the shared developer-tools programs/services
