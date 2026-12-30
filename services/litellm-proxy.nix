@@ -1324,19 +1324,22 @@ let
         # family (ggml-org/llama.cpp issues 27408, 26108, 27862: image chunks
         # break the draft cache under speculative decoding). Without this
         # edge the engine bug surfaced as a hard 500 — observed all of
-        # 2026-12-28, three client sessions 500-retrying for hours ("No
-        # fallback model group found for original model_group=
-        # 08-l-warrant-officer-v"). The edge promotes the deep vision lane
+        # 2026-12-28: two client conversations 500-retried for hours (a
+        # third failing index in the journal was the probe that reproduced
+        # the bug). The edge promotes the deep vision lane
         # (NemoChonk on Strata); both -v ranks behind it are verified
         # image-capable, as the cascade rule requires.
         # This closes a CYCLE with the edge above: 11-v -> 08-v -> 11-v. It is
         # bounded by construction: litellm 1.86.0 run_async_fallback
         # (router_utils/fallback_event_handlers.py) skips a fallback equal to
         # the current group and raises once fallback_depth reaches
-        # max_fallbacks, so the worst case is 08-v -> 11-v -> 08-v — three
-        # attempts, then the original error. The budget below (2) is exactly
-        # what both chains need: text 11 -> 10 -> 08 (two hops) and vision
-        # 08-v -> 11-v -> 08-v (two hops).
+        # max_fallbacks, so the worst case here is 08-v -> 11-v -> 08-v —
+        # three attempts, then the original error. The budget below (2) is
+        # exactly what both chains need on the primary: text
+        # 11 -> 10 -> 08 (two hops) and vision 08-v -> 11-v -> 08-v (two
+        # hops). lib/litellm-delegation.nix rewrites the budget to 7 on the
+        # delegating instance, where the same cap bounds the same cycle at
+        # more attempts.
         - 08-l-warrant-officer-v: [11-l-lieutenant-v]
 
       # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer is two

@@ -654,6 +654,13 @@
           # (packages/orca/home.nix) and also exposed here for `nix build .#orca`
           # / `nix-update`.
           orca = pkgs.callPackage ./packages/orca { };
+          # SolidCraft (packages/solidcraft): open-source parametric 3D CAD,
+          # packaged from the released AppImage (same wrapType2 pattern as
+          # orca, plus the bundled CLI as bin/solidcraft-cli). Consumed
+          # system-wide by apps/solidcraft.nix, which every host imports via
+          # environments/family-host.nix; also exposed here for
+          # `nix build .#solidcraft` / `nix-update`.
+          solidcraft = pkgs.callPackage ./packages/solidcraft { };
           # BrowserOS neo (packages/browseros): agent-driven browser for AI
           # assistants, packaged from the upstream AppImage.
           browseros = pkgs.callPackage ./packages/browseros { };

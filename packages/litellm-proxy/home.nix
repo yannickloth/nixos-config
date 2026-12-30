@@ -849,6 +849,17 @@ let
         # stack.
         - 04-l-sergeant: [08-l-warrant-officer]
         - 11-l-lieutenant-v: [08-l-warrant-officer-v]
+        # Reverse edge (added 2026-12-28, same as the NixOS module): the Qwen4
+        # fast lane on server-nike fails a large image inside a long prompt
+        # (llama.cpp mtmd chunk decode under MTP speculative decoding), and
+        # this instance delegates 08-v there first. Without the edge such a
+        # request surfaced as a hard 500; with it, vision work promotes to the
+        # deep vision lane. This closes a cycle with the edge above — bounded
+        # by litellm's fallback-depth cap (it skips a self-naming fallback and
+        # raises once the hop depth reaches max_fallbacks), so the failure
+        # always terminates; the delegation rewrite below raises the budget to
+        # cover the delegation hop plus every order tier on the way.
+        - 08-l-warrant-officer-v: [11-l-lieutenant-v]
 
       max_fallbacks: 2
 
