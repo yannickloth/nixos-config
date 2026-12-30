@@ -1,0 +1,55 @@
+# json exporter mapping for Strata's /metrics JSON snapshot (the payload
+# behind Strata's monitor and about views; probed live on server-nike).
+# The literal bearer key is Strata's documented default (packages/strata/
+# home.nix apiKey); it is not a secret - every local client sends it.
+#
+# Everything is scraped as a gauge: the exporter has no counter type, so
+# the totals below are point-in-time cumulative values (delta them in
+# panels, or add rate() once a native counter source exists).
+modules:
+  strata:
+    headers:
+      Authorization: Bearer strata
+    metrics:
+      - name: strata_tok_s
+        path: "{ .hardware.tok_s }"
+        help: Strata live token rate (0 when idle)
+      - name: strata_gpu_util
+        path: "{ .hardware.gpu_util }"
+        help: Strata GPU utilization percent
+      - name: strata_gpu_temp
+        path: "{ .hardware.gpu_temp }"
+        help: Strata GPU temperature celsius
+      - name: strata_gpu_power
+        path: "{ .hardware.gpu_power }"
+        help: Strata GPU power draw watts
+      - name: strata_gpu_mem_used
+        path: "{ .hardware.gpu_mem_used }"
+        help: Strata GPU memory used bytes
+      - name: strata_cpu_percent
+        path: "{ .hardware.cpu }"
+        help: Strata host CPU utilization percent
+      - name: strata_ram_used
+        path: "{ .hardware.ram_used }"
+        help: Strata host RAM used bytes
+      - name: strata_expert_vram_share
+        path: "{ .engine.nemochonk.experts.vram_share }"
+        help: Strata expert VRAM share (resident experts / total)
+      - name: strata_expert_hit_rate
+        path: "{ .engine.last_request.expert_hit_rate }"
+        help: Strata expert cache hit rate of the last request
+      - name: strata_requests_total
+        path: "{ .totals.requests }"
+        help: Strata requests served since engine start (cumulative gauge)
+      - name: strata_prompt_tokens_total
+        path: "{ .totals.prompt_tokens }"
+        help: Strata prompt tokens processed since engine start (cumulative gauge)
+      - name: strata_output_tokens_total
+        path: "{ .totals.output_tokens }"
+        help: Strata output tokens generated since engine start (cumulative gauge)
+      - name: strata_conversation_cache_bytes
+        path: "{ .conversation_cache.bytes }"
+        help: Strata conversation cache bytes in use
+      - name: strata_conversation_cache_evictions
+        path: "{ .conversation_cache.evictions }"
+        help: Strata conversation cache evictions since engine start (cumulative gauge)

@@ -22,6 +22,10 @@
 # recursion encountered" while evaluating this module's `config`. Keep this
 # module config-free: every NixOS host in the flake imports
 # users/{nicky,aeiuno,sven,aaron}/*.nix, so all four names always exist.
+# Hosts WITHOUT those imports (today: nestor, the monitoring guest) exclude
+# this module in flake.nix's mkHost (`familyAccounts = [ ]`) — including it
+# there would instantiate home-manager users whose `home.stateVersion` nothing
+# defines and the host's eval would fail.
 {
   lib,
   pkgs,
@@ -41,12 +45,8 @@ let
 in
 {
   config = mkMerge (
-    map
-      (
-        u: {
-          home-manager.users.${u}._module.args.pkgs = mkForce (pkgs.extend aiOverlay);
-        }
-      )
-      overlayUsers
+    map (u: {
+      home-manager.users.${u}._module.args.pkgs = mkForce (pkgs.extend aiOverlay);
+    }) overlayUsers
   );
 }

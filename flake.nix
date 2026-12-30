@@ -734,13 +734,16 @@
             # Give every family account the AI-unstable pkgs overlay (opencode,
             # opencode-desktop, pi, herdr, jetbrains-toolbox, vscode,
             # hermes-agent, magpie, deepseek-harness): the adults and the kids
-            # (users/ai-pkgs.nix keeps the account list).
-            ./users/ai-pkgs.nix
+            # (users/ai-pkgs.nix keeps the account list). Added per host by
+            # mkHost's `familyAccounts` (NOT here): the overlay seeds
+            # home-manager per-user module args, so it must not reach hosts
+            # without those home-manager users (nestor).
             # Inject the agenix home-manager module so home-manager users can
             # use `age.secrets` (nicky and aeiuno do, for the opencode provider
-            # keys on standalone/CachyOS home-manager).
-            { home-manager.users.nicky.imports = [ agenix.homeManagerModules.default ]; }
-            { home-manager.users.aeiuno.imports = [ agenix.homeManagerModules.default ]; }
+            # keys on standalone/CachyOS home-manager). Also added per host by
+            # mkHost's `familyAccounts`, same reason: importing it into a user
+            # that exists only as an _module.args target instantiates that
+            # home-manager user, whose home.stateVersion nothing defines.
             {
               home-manager.useGlobalPkgs = true;
               home-manager.useUserPackages = true;
@@ -788,11 +791,37 @@
           # server-nike's r8712u USB Wi-Fi driver, out-of-tree because mainline
           # removed the staging driver in 6.12 - packages/r8712u +
           # hardware/usb-wifi.nix).
+          #
+          # `familyAccounts` (default: the four family accounts) adds the AI
+          # overlay and the agenix home-manager injection for those accounts.
+          # It must stay a build-time list, not a config read: both additions
+          # seed home-manager per-user module args, and a config read there
+          # closes the cycle (users/ai-pkgs.nix header). Hosts without family
+          # home-manager users pass `familyAccounts = [ ]` (today: nestor) -
+          # including the overlay there would instantiate home-manager users
+          # whose `home.stateVersion` nothing defines and eval would fail.
+          #
+          # The overlay's inclusion guard is equality with the default set,
+          # not mere non-emptiness: users/ai-pkgs.nix touches all four
+          # accounts unconditionally (config reads there recurse - its
+          # header), so a PARTIAL familyAccounts list would re-introduce
+          # the failure for the missing accounts. Partial lists still get
+          # the per-account agenix injections, safe for any account the
+          # host actually defines.
           mkHost =
+            let
+              defaultFamilyAccounts = [
+                "nicky"
+                "aeiuno"
+                "sven"
+                "aaron"
+              ];
+            in
             {
               configModule,
               extraModules ? [ ],
               kernelPackages ? pkgs.linuxKernel.packages.linux_zen,
+              familyAccounts ? defaultFamilyAccounts,
             }:
             nixpkgs.lib.nixosSystem {
               system = "x86_64-linux";
@@ -804,6 +833,13 @@
               ++ commonModules
               ++ [
                 { boot.kernelPackages = kernelPackages; }
+              ]
+              ++ nixpkgs.lib.optional (familyAccounts == defaultFamilyAccounts) ./users/ai-pkgs.nix
+              ++ nixpkgs.lib.optionals (builtins.elem "nicky" familyAccounts) [
+                { home-manager.users.nicky.imports = [ agenix.homeManagerModules.default ]; }
+              ]
+              ++ nixpkgs.lib.optionals (builtins.elem "aeiuno" familyAccounts) [
+                { home-manager.users.aeiuno.imports = [ agenix.homeManagerModules.default ]; }
               ];
             };
         in
@@ -846,6 +882,18 @@
           # produced the module/userspace version mismatch.
           server-nike = mkHost {
             configModule = ./hosts/server-nike/server-nike-configuration.nix;
+          };
+
+          # NixOS guest on the Synology DS718+ (nestor): the fleet's
+          # declarative services box. DSM keeps owning the storage; the guest
+          # runs the LLM monitoring stack (services/monitoring/) so no
+          # inference host spends RAM on it. Installed once via
+          # nixos-anywhere - see hosts/nestor/README.md.
+          nestor = mkHost {
+            configModule = ./hosts/nestor/nestor-configuration.nix;
+            # No family home-manager users on this guest (see mkHost's
+            # familyAccounts): no AI overlay, no agenix HM injection.
+            familyAccounts = [ ];
           };
         };
     };
