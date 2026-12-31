@@ -136,7 +136,6 @@ in
     ../services/network-manager.nix
     ../services/nix-serve.nix
     ../services/openssh.nix
-    ../services/plantuml.nix
     ../services/podman.nix
     ../services/postgresql.nix
     ../services/printing.nix

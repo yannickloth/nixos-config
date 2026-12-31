@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ClamAV scan of an inserted USB drive (device name passed as $1, e.g. "sdb1").
-# Mounts it read-only if not already mounted, scans with clamdscan, and reports
+# Mounts it read-only if not already mounted, scans with clamscan (the CLI
+# loads the signature DB per run; no clamd daemon is kept resident), and reports
 # the result to the active desktop user + the journal. Report-only: infected
 # files are listed, never deleted.
 set -u
@@ -36,7 +37,7 @@ if [ -z "$MP" ]; then
   MOUNTED_US=1
 fi
 
-OUT=$(clamdscan -r --no-summary "$MP" 2>&1)
+OUT=$(clamscan -r --no-summary --infected "$MP" 2>&1)
 RC=$?
 
 if [ "$MOUNTED_US" -eq 1 ]; then

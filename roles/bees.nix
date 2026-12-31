@@ -1,8 +1,15 @@
-{ lib, config, ... }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 
 with lib;
 
 let
+  cfg = config.roles.bees;
+
   # One tuning block for every instance: index size, log level and the
   # load-average target are fleet-wide choices, so a retune is a single edit
   # here. Host modules declare only which filesystem to dedup.
@@ -15,6 +22,33 @@ let
       "5.0"
     ];
   };
+
+  # ExecCondition guard for the scheduled window: exits 0 inside [start, stop)
+  # local time, exits 1 outside. A calendar timer that elapsed while the
+  # machine was suspended fires on resume (systemd.timer(5): calendar timers
+  # catch up after resume), so without this guard a resume at noon would open
+  # the window at noon. Handles a window that wraps midnight (start > stop).
+  windowGuard = pkgs.writeShellScript "beesd-window-guard" ''
+    set -eu
+    hhmm() {
+      h=''${1%%:*}
+      m=''${1#*:}
+      echo $((10#$h * 60 + 10#$m))
+    }
+    # One date call: two calls could straddle a minute boundary and pair the
+    # old hour with the new minute (e.g. 01:59 -> 01:00 or 02:59).
+    hhmm_now=$(${pkgs.coreutils}/bin/date +%H%M)
+    h=''${hhmm_now%??}
+    m=''${hhmm_now#??}
+    now=$((10#$h * 60 + 10#$m))
+    start=$(hhmm "$1")
+    stop=$(hhmm "$2")
+    if [ "$start" -le "$stop" ]; then
+      [ "$now" -ge "$start" ] && [ "$now" -lt "$stop" ]
+    else
+      [ "$now" -ge "$start" ] || [ "$now" -lt "$stop" ]
+    fi
+  '';
 in
 {
   # Block-level btrfs deduplication (bees). Game libraries are per Linux user
@@ -152,6 +186,46 @@ in
   # In other words: had the "/" instance been the option default, desktop-leto's
   # hdd entry would have silently stopped deduplicating its own system pool.
   #
+  # Optional scheduled window: instead of running always (wantedBy
+  # multi-user.target, pinned nixpkgs services/misc/bees.nix:128), the
+  # instances are started by a timer at `start` and stopped by a timer at
+  # `stop`. This exists for hosts where the locked hash table
+  # (LimitMEMLOCK/MemoryMin = hashTableSizeMB, pinned nixpkgs
+  # services/misc/bees.nix:124-125) is a real
+  # share of RAM: the table is loaded and mlocked at startup whatever the
+  # scan state, so it costs that memory 24/7 as an always-on daemon, and
+  # stopping the daemon reclaims it. Scheduling is safe for bees' own state:
+  # beescrawl.dat is checkpointed every 15 min and beeshash.dat is flushed on
+  # SIGTERM (upstream docs/how-it-works.md), so a clean stop persists progress
+  # and the next start resumes incrementally instead of rescanning all data.
+  # Both units stay stock; the start is a launcher service so a manual
+  # `systemctl start beesd@<name>` still works outside the window.
+  options.roles.bees.schedule = {
+    enable = mkEnableOption "the scheduled bees window (start/stop timers instead of boot start)";
+
+    start = mkOption {
+      type = types.strMatching "[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]";
+      default = "02:00";
+      description = "Local time (HH:MM) at which the window opens.";
+    };
+
+    stop = mkOption {
+      type = types.strMatching "[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]";
+      default = "06:00";
+      description = "Local time (HH:MM) at which the window closes (SIGTERM: bees flushes its hash table).";
+    };
+
+    acOnly = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Only open the window when AC power is connected (ConditionACPower on
+        the opener). For battery-powered hosts: a window missed on battery is
+        skipped, the next scheduled window tries again.
+      '';
+    };
+  };
+
   options.roles.bees.enable =
     mkEnableOption "the fleet-wide system-pool deduplication instance (spec \"/\"). Same shape as \
      `roles.postgres.enable`: without a flag, the only way a host stops the pool \
@@ -178,6 +252,10 @@ in
       assertion = !(config.roles.bees.instances ? "btrfs");
       message = ''roles.bees.instances must not use the key "btrfs": the system-pool instance is declared in services.beesd.filesystems under exactly that key, so an instance named "btrfs" merges with the pool instead of adding to it.'';
     }
+    {
+      assertion = !cfg.schedule.enable || cfg.schedule.start != cfg.schedule.stop;
+      message = "roles.bees.schedule.start and .stop must differ: equal times open and close the window at the same instant, so no instance would ever run.";
+    }
   ];
 
   config.services.beesd.filesystems = mkMerge [
@@ -195,4 +273,77 @@ in
         ;
     }) config.roles.bees.instances)
   ];
+
+  # Scheduled mode: drop the boot start (mkForce over the nixpkgs definition)
+  # and add per-instance window opener/closer services + timers. The opener is
+  # a separate oneshot unit so the ExecCondition window guard only applies to
+  # timer openings, not to a manual systemctl start of the beesd instance.
+  # Persistent=true on the START timer only: a machine powered off (not
+  # suspended) at the start time gets the opener on the next boot, and the
+  # guard still rejects the catch-up when the boot is outside the window.
+  # The stop timer stays non-persistent: a powered-off machine has no daemon
+  # to stop, and letting it catch up after a long power-off could race an
+  # in-window start at boot. (A suspend keeps timers active, so both timers
+  # still catch up on resume.)
+  config.systemd.services = mkIf cfg.schedule.enable (mkMerge [
+    (mapAttrs' (
+      name: _:
+      nameValuePair "beesd@${name}" {
+        wantedBy = mkForce [ ];
+      }
+    ) config.services.beesd.filesystems)
+
+    (mapAttrs' (
+      name: _:
+      nameValuePair "beesd-${name}-start" {
+        description = "Open the bees dedup window (${name})";
+        unitConfig = optionalAttrs cfg.schedule.acOnly {
+          ConditionACPower = true;
+        };
+        serviceConfig = {
+          Type = "oneshot";
+          ExecCondition = "${windowGuard} ${cfg.schedule.start} ${cfg.schedule.stop}";
+          ExecStart = "${pkgs.systemd}/bin/systemctl start beesd@${name}.service";
+        };
+      }
+    ) config.services.beesd.filesystems)
+
+    (mapAttrs' (
+      name: _:
+      nameValuePair "beesd-${name}-stop" {
+        description = "Close the bees dedup window (${name})";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${pkgs.systemd}/bin/systemctl stop beesd@${name}.service";
+        };
+      }
+    ) config.services.beesd.filesystems)
+  ]);
+
+  config.systemd.timers = mkIf cfg.schedule.enable (mkMerge [
+    (mapAttrs' (
+      name: _:
+      nameValuePair "beesd-${name}-start" {
+        description = "Open the bees window (${name}) at ${cfg.schedule.start}";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "*-*-* ${cfg.schedule.start}:00";
+          Persistent = true;
+          Unit = "beesd-${name}-start.service";
+        };
+      }
+    ) config.services.beesd.filesystems)
+
+    (mapAttrs' (
+      name: _:
+      nameValuePair "beesd-${name}-stop" {
+        description = "Close the bees window (${name}) at ${cfg.schedule.stop}";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "*-*-* ${cfg.schedule.stop}:00";
+          Unit = "beesd-${name}-stop.service";
+        };
+      }
+    ) config.services.beesd.filesystems)
+  ]);
 }
