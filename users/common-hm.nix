@@ -1,7 +1,8 @@
-{ config
-, lib
-, pkgs
-, ...
+{
+  config,
+  lib,
+  pkgs,
+  ...
 }:
 {
   imports = [
@@ -17,6 +18,10 @@
     # system-wide): seeds the family Xbox 360 controller profile and
     # re-points RetroArch's writable dirs out of the read-only store.
     ../games/retroarch-hm.nix
+    # Keeps the SolidCraft AppImage's per-user desktop self-integration off
+    # (packages/solidcraft/home.nix), so a raw AppImage run cannot shadow the
+    # system-wide menu entry.
+    ../packages/solidcraft/home.nix
   ];
 
   # Whether to enable the shared developer-tools programs/services
@@ -113,23 +118,42 @@
     # packages installed for the desktop (nicky-hm.nix, aeiuno-hm.nix) are the
     # GUIs: their output contains only `qalculate-qt`/`qalculate-gtk`, so
     # libqalculate sits in the closure but the CLI never reaches PATH.
-    home.packages =
-      [ pkgs.zoxide pkgs.libqalculate pkgs.numbat pkgs.bc ]
-      ++ builtins.attrValues (import ../packages/craft-apps { inherit pkgs; })
-      # Ioskeley Mono, CachyOS only. roles/fonts.nix installs it system-wide via
-      # the NixOS `fonts.packages` option, which does not exist here: the
-      # standalone flake (users/flake.nix) builds only home-manager modules, so
-      # that option never runs. Linking the faces into ~/.nix-profile/share/fonts
-      # instead works because the CachyOS system fontconfig scans the XDG data
-      # dirs. Gated on isCachyOS so the NixOS hosts do not install a second copy.
-      # The user-level fontconfig module is NOT a usable lever here (see
-      # sven-hm.nix: config.fonts.fontconfig.enable is false off-NixOS).
-      #
-      # Same six variants as roles/fonts.nix. The *-unhinted builds are left
-      # out: they reuse both the file names and the family name of the hinted
-      # ones, so buildEnv rejects the pair and fontconfig could not tell them
-      # apart anyway.
-      ++ lib.optionals config.commonHm.isCachyOS (with pkgs; [
+    home.packages = [
+      pkgs.zoxide
+      pkgs.libqalculate
+      pkgs.numbat
+      pkgs.bc
+    ]
+    ++ builtins.attrValues (import ../packages/craft-apps { inherit pkgs; })
+    # Family desktop apps for every account (asked 2026-12-31): Aurral
+    # (self-hosted music app), Ely Office (offline office suite),
+    # OpenWhispr (voice dictation) and YourFlix (local movie/TV library
+    # browser). All four are upstream AppImages wrapped in-tree
+    # (packages/<name>, the orca pattern): hash-pinned, no self-update from
+    # the store. bleachbit and kudu are deliberately NOT in this list —
+    # they are adults-only and live in the nicky/aeiuno home-manager files.
+    ++ [
+      (pkgs.callPackage ../packages/aurral { })
+      (pkgs.callPackage ../packages/ely-office { })
+      (pkgs.callPackage ../packages/openwhispr { })
+      (pkgs.callPackage ../packages/yourflix { })
+    ]
+    # Ioskeley Mono, CachyOS only. roles/fonts.nix installs it system-wide via
+    # the NixOS `fonts.packages` option, which does not exist here: the
+    # standalone flake (users/flake.nix) builds only home-manager modules, so
+    # that option never runs. Linking the faces into ~/.nix-profile/share/fonts
+    # instead works because the CachyOS system fontconfig scans the XDG data
+    # dirs. Gated on isCachyOS so the NixOS hosts do not install a second copy.
+    # The user-level fontconfig module is NOT a usable lever here (see
+    # sven-hm.nix: config.fonts.fontconfig.enable is false off-NixOS).
+    #
+    # Same six variants as roles/fonts.nix. The *-unhinted builds are left
+    # out: they reuse both the file names and the family name of the hinted
+    # ones, so buildEnv rejects the pair and fontconfig could not tell them
+    # apart anyway.
+    ++ lib.optionals config.commonHm.isCachyOS (
+      with pkgs;
+      [
         (callPackage ../packages/extra-fonts { })
         atkinson-hyperlegible
         cascadia-code
@@ -160,17 +184,18 @@
         ioskeley-mono.normal-term
         ioskeley-mono.normal-NL-NF
         ioskeley-mono.normal-term-NF
-      ])
-      # Prism Launcher (Minecraft), CachyOS only. The NixOS hosts install the
-      # same package system-wide (games/games.nix), which every user already
-      # sees; the standalone CachyOS deployment has no NixOS modules, so this
-      # is the only place it can come from there. Gating on isCachyOS keeps the
-      # NixOS hosts free of a second per-user copy. The shared launcher setup
-      # (mod binaries, controller/GameMode support, Java runtimes) is in
-      # packages/prismlauncher.
-      ++ lib.optionals config.commonHm.isCachyOS [
-        (pkgs.callPackage ../packages/prismlauncher { })
-      ];
+      ]
+    )
+    # Prism Launcher (Minecraft), CachyOS only. The NixOS hosts install the
+    # same package system-wide (games/games.nix), which every user already
+    # sees; the standalone CachyOS deployment has no NixOS modules, so this
+    # is the only place it can come from there. Gating on isCachyOS keeps the
+    # NixOS hosts free of a second per-user copy. The shared launcher setup
+    # (mod binaries, controller/GameMode support, Java runtimes) is in
+    # packages/prismlauncher.
+    ++ lib.optionals config.commonHm.isCachyOS [
+      (pkgs.callPackage ../packages/prismlauncher { })
+    ];
 
     # Let home-manager take over an existing plain ~/.zshrc (e.g. one created
     # by zsh-newuser-install); otherwise the zsh module's .zshrc would be a
@@ -202,6 +227,32 @@
       enable = config.gtk.enable && config.gtk.gtk4.enable;
     };
 
+    # Graphite (https://graphite.art): the node-based 2D graphics editor.
+    # Upstream publishes no public Linux build to pin — the desktop release
+    # candidates go out through their Discord only, the GitHub releases carry
+    # no assets, and it is not on Flathub (all checked 2026-12-31) — so there
+    # is nothing to package yet. This entry opens the official web app, which
+    # runs fully client-side; the browser can install it as a PWA for the
+    # desktop experience. Revisit when a stable desktop release or a Flathub
+    # listing appears.
+    #
+    # Written as a file rather than through `xdg.desktopEntries`: that option
+    # only lands when `xdg.enable` is set, and this module does not set it
+    # (same reason as packages/strata/home.nix's strata-desktop entry).
+    # Icon is a theme icon name — upstream's logo is not packaged anywhere
+    # reachable, and a menu entry needs no bespoke icon to work.
+    home.file.".local/share/applications/graphite.desktop".text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=Graphite
+      GenericName=2D Graphics Editor
+      Comment=Node-based 2D graphics editor (web app)
+      Exec=xdg-open https://editor.graphite.art
+      Icon=applications-graphics
+      Categories=Graphics;2DGraphics;
+      Terminal=false
+    '';
+
     # ~/.ssh/config must be a real file owned by the user. ssh refuses one it does
     # not own ("Bad owner or permissions"), and home-manager can only deploy its
     # generated config as a symlink into /nix/store — where files are owned by
@@ -223,23 +274,27 @@
     # Gate on the same condition that produces the source (programs.ssh with
     # settings), not on the developer-tools flag: otherwise a user with ssh
     # enabled but without developer tools gets no ~/.ssh/config at all.
-    home.activation.sshConfigRealFile = lib.mkIf
-      (config.programs.ssh.enable && config.home.file.".ssh/config".source != null)
-      (
-        lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -d -m 700 "$HOME/.ssh"
-          # Never clobber a hand-written config: keep a backup when the file on
-          # disk differs from the generated one.
-          if [ -f "$HOME/.ssh/config" ] && [ ! -L "$HOME/.ssh/config" ] \
-            && ! ${pkgs.diffutils}/bin/cmp -s ${config.home.file.".ssh/config".source} "$HOME/.ssh/config"; then
-            $DRY_RUN_CMD ${pkgs.coreutils}/bin/mv -f "$HOME/.ssh/config" "$HOME/.ssh/config.bak"
-            echo "sshConfigRealFile: existing ~/.ssh/config backed up to ~/.ssh/config.bak" >&2
-          fi
-          # install (not cp) replaces the destination with the wanted mode; the
-          # source is home-manager's generated text file, which stays in the store.
-          $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -m 600 ${config.home.file.".ssh/config".source} "$HOME/.ssh/config"
-        ''
-      );
+    home.activation.sshConfigRealFile =
+      lib.mkIf (config.programs.ssh.enable && config.home.file.".ssh/config".source != null)
+        (
+          lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+            $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -d -m 700 "$HOME/.ssh"
+            # Never clobber a hand-written config: keep a backup when the file on
+            # disk differs from the generated one.
+            if [ -f "$HOME/.ssh/config" ] && [ ! -L "$HOME/.ssh/config" ] \
+              && ! ${pkgs.diffutils}/bin/cmp -s ${
+                config.home.file.".ssh/config".source
+              } "$HOME/.ssh/config"; then
+              $DRY_RUN_CMD ${pkgs.coreutils}/bin/mv -f "$HOME/.ssh/config" "$HOME/.ssh/config.bak"
+              echo "sshConfigRealFile: existing ~/.ssh/config backed up to ~/.ssh/config.bak" >&2
+            fi
+            # install (not cp) replaces the destination with the wanted mode; the
+            # source is home-manager's generated text file, which stays in the store.
+            $DRY_RUN_CMD ${pkgs.coreutils}/bin/install -m 600 ${
+              config.home.file.".ssh/config".source
+            } "$HOME/.ssh/config"
+          ''
+        );
 
     # Standalone home-manager only (this CachyOS host): NixOS hosts get the key
     # from the system unit (services/ssh-user-keys.nix) at boot/switch, so HM
@@ -247,34 +302,45 @@
     # the identity with the machine's host key (root-only -> sudo; prompts once
     # for a password on first run) and install it. Existing keys are never
     # touched; no sudo -> a warning with the manual one-liner.
-    home.activation.installFamilySshKey = lib.mkIf
-      (config.commonHm.isCachyOS && builtins.elem config.home.username [ "nicky" "aeiuno" "sven" "aaron" ])
-      (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        # Activation scripts run in a restricted environment: PATH only includes
-        # coreutils, findutils, grep, sed, and systemd bins (no /usr/bin).
-        export PATH="${pkgs.coreutils}/bin:${pkgs.systemd}/bin:${pkgs.gnugrep}/bin:${pkgs.diffutils}/bin:/usr/bin:/usr/sbin:$PATH"
-        key="$HOME/.ssh/agenix_${config.home.username}"
-        secret=${../secrets/ssh-user-${config.home.username}.key.age}
-        if [ ! -f "$key" ]; then
-          if [ -z "''${DRY_RUN_CMD:-}" ]; then
-            ${pkgs.coreutils}/bin/mkdir -p -m 700 "$HOME/.ssh"
-            # Plain sudo: prompts once for a password when wheel is passworded,
-            # then caches the auth for 15 minutes. No tty -> sudo fails fast and
-            # the warning below prints the manual command.
-            if ( umask 077; sudo ${pkgs.age}/bin/age --decrypt \
-                   -i /etc/ssh/ssh_host_ed25519_key "$secret" > "$key" ) \
-               && [ -s "$key" ]; then
-              ${pkgs.coreutils}/bin/chmod 600 "$key"
-              echo "installFamilySshKey: installed $key using the host key" >&2
-            else
-              ${pkgs.coreutils}/bin/rm -f "$key"
-              echo "installFamilySshKey: could not decrypt $secret with the host key" >&2
+    home.activation.installFamilySshKey =
+      lib.mkIf
+        (
+          config.commonHm.isCachyOS
+          && builtins.elem config.home.username [
+            "nicky"
+            "aeiuno"
+            "sven"
+            "aaron"
+          ]
+        )
+        (
+          lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+            # Activation scripts run in a restricted environment: PATH only includes
+            # coreutils, findutils, grep, sed, and systemd bins (no /usr/bin).
+            export PATH="${pkgs.coreutils}/bin:${pkgs.systemd}/bin:${pkgs.gnugrep}/bin:${pkgs.diffutils}/bin:/usr/bin:/usr/sbin:$PATH"
+            key="$HOME/.ssh/agenix_${config.home.username}"
+            secret=${../secrets/ssh-user-${config.home.username}.key.age}
+            if [ ! -f "$key" ]; then
+              if [ -z "''${DRY_RUN_CMD:-}" ]; then
+                ${pkgs.coreutils}/bin/mkdir -p -m 700 "$HOME/.ssh"
+                # Plain sudo: prompts once for a password when wheel is passworded,
+                # then caches the auth for 15 minutes. No tty -> sudo fails fast and
+                # the warning below prints the manual command.
+                if ( umask 077; sudo ${pkgs.age}/bin/age --decrypt \
+                       -i /etc/ssh/ssh_host_ed25519_key "$secret" > "$key" ) \
+                   && [ -s "$key" ]; then
+                  ${pkgs.coreutils}/bin/chmod 600 "$key"
+                  echo "installFamilySshKey: installed $key using the host key" >&2
+                else
+                  ${pkgs.coreutils}/bin/rm -f "$key"
+                  echo "installFamilySshKey: could not decrypt $secret with the host key" >&2
+                fi
+              else
+                echo "installFamilySshKey: $key missing; run once: sudo ${pkgs.age}/bin/age -d -i /etc/ssh/ssh_host_ed25519_key $secret > ~/.ssh/agenix_${config.home.username}" >&2
+              fi
             fi
-          else
-            echo "installFamilySshKey: $key missing; run once: sudo ${pkgs.age}/bin/age -d -i /etc/ssh/ssh_host_ed25519_key $secret > ~/.ssh/agenix_${config.home.username}" >&2
-          fi
-        fi
-      '');
+          ''
+        );
 
     # Symlink ~/sync to the shared syncthing data directory (commonHm.syncDir,
     # /sync, created by the system services.syncthing module). Hosts without
@@ -443,16 +509,22 @@
         # services/ssh-user-keys.nix is ~/.ssh/agenix_<user>, not the default
         # id_ed25519 (which may be a personal key, e.g. nicky's GitHub
         # identity). Point ssh at it for the family hosts.
-        ssh = lib.mkIf
-          (builtins.elem config.home.username [ "nicky" "aeiuno" "sven" "aaron" ])
-          {
-            enable = true;
-            settings = {
-              "laptop-hera laptop-p16 laptop-xps nestor server-nike" = {
-                IdentityFile = [ "~/.ssh/agenix_${config.home.username}" ];
+        ssh =
+          lib.mkIf
+            (builtins.elem config.home.username [
+              "nicky"
+              "aeiuno"
+              "sven"
+              "aaron"
+            ])
+            {
+              enable = true;
+              settings = {
+                "laptop-hera laptop-p16 laptop-xps nestor server-nike" = {
+                  IdentityFile = [ "~/.ssh/agenix_${config.home.username}" ];
+                };
               };
             };
-          };
       }
       # Shared developer tools (nicky + aeiuno)
       (lib.mkIf config.commonHm.enableDeveloperTools {

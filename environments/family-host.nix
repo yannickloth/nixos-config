@@ -119,6 +119,7 @@ in
     ../hardware/intel_cpu.nix
     ../hardware/pcscd.nix
     ../hardware/printers/brother-mfcl2700dw.nix
+    ../hardware/printers/canon-selphy-cp1300.nix
     ../hardware/printers/epson-xp15000.nix
     ../hardware/thunderbolt.nix
 
@@ -137,7 +138,6 @@ in
     ../services/network-manager.nix
     ../services/nix-serve.nix
     ../services/openssh.nix
-    ../services/plantuml.nix
     ../services/podman.nix
     ../services/postgresql.nix
     ../services/printing.nix

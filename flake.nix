@@ -686,6 +686,17 @@
           # from upstream's static release tarball (not in nixpkgs). Exposed
           # here for `nix build .#dial` / `nix-update` and via the overlay.
           dial = unstablePkgs.callPackage ./packages/dial { };
+          # Family desktop apps packaged from upstream AppImages (the
+          # orca/solidcraft wrapType2 pattern; none is in nixpkgs or on
+          # Flathub). Installed per user: aurral, ely-office, openwhispr and
+          # yourflix via users/common-hm.nix (every family account), kudu via
+          # the adults' profiles only. Exposed here for `nix build .#<name>`
+          # and for updates.
+          aurral = pkgs.callPackage ./packages/aurral { };
+          ely-office = pkgs.callPackage ./packages/ely-office { };
+          kudu = pkgs.callPackage ./packages/kudu { };
+          openwhispr = pkgs.callPackage ./packages/openwhispr { };
+          yourflix = pkgs.callPackage ./packages/yourflix { };
           # Microsoft Aptos font family; consumed via roles/fonts.nix and also
           # exposed here so `nix build .#aptos` works.
           aptos = pkgs.callPackage ./packages/aptos { };

@@ -536,6 +536,11 @@ in
     audacious
     audacious-plugins
     audacity
+    # System cleaner with its CLI built into the same binary
+    # (`bleachbit --clean firefox.cache --list-cleaners`). Adults only
+    # (asked 2026-12-31): it deletes files, so it stays out of the kids'
+    # home-manager lists.
+    bleachbit
     bottles
     calibre
     cobang # QR code scanner desktop app for Linux
@@ -578,6 +583,9 @@ in
     keepassxc
     kid3-qt # A simple and powerful audio tag editor
     kodi
+    # System maintenance suite (packages/kudu, upstream AppImage). Adults
+    # only (asked 2026-12-31), same reason as bleachbit above.
+    (pkgs.callPackage ../../packages/kudu { })
     krita
     gnuplot # Command-line plotter for computed numbers (functions, data)
     # Qt6/KDE build of the same 25.8.5.2: the plain `libreoffice` ships only the
