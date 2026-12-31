@@ -109,6 +109,11 @@
       audacious
       audacious-plugins
       audacity
+      # System cleaner with its CLI built into the same binary
+      # (`bleachbit --clean firefox.cache --list-cleaners`). Adults only
+      # (asked 2026-12-31): it deletes files, so it stays out of the kids'
+      # home-manager lists.
+      bleachbit
       bottles
       calibre
       catfish
@@ -166,6 +171,9 @@
       #kicad
       kid3-qt # A simple and powerful audio tag editor
       kodi
+      # System maintenance suite (packages/kudu, upstream AppImage). Adults
+      # only (asked 2026-12-31), same reason as bleachbit above.
+      (pkgs.callPackage ../../packages/kudu { })
       krita
       libreoffice
       #microsoft-edge

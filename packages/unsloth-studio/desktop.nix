@@ -37,12 +37,12 @@
 
 let
   pname = "unsloth-desktop";
-  version = "0.1.943-beta";
+  version = "0.1.944-beta";
 
   src = fetchurl {
     name = "Unsloth-Desktop-Linux-${version}.AppImage";
     url = "https://github.com/unslothai/unsloth/releases/download/v${version}/Unsloth-Desktop-Linux.AppImage";
-    hash = "sha256-imNy3LwL07J80eELf+2IoMQsZTBHNRz/GqQin3klYrA=";
+    hash = "sha256-D3xlV7ZtsvLks+FNi0sdKnAki1CneNaBrxwTuH3CXbc=";
   };
 
   # wrapType2 extracts the AppImage itself; extract a second time for the
@@ -102,7 +102,8 @@ appimageTools.wrapType2 {
   '';
 
   meta = with lib; {
-    description = "Unsloth Desktop — native front-end for Unsloth Studio (Folders + projects, Git in chat)";
+    # 0.1.944-beta (2026-12-30) adds Creative Studio — the reason for this bump.
+    description = "Unsloth Desktop — native front-end for Unsloth Studio (Folders + projects, Git in chat, Creative Studio)";
     homepage = "https://github.com/unslothai/unsloth";
     license = licenses.agpl3Only;
     platforms = platforms.linux;
