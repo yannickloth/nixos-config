@@ -7,7 +7,7 @@
 # `strata-server`, and the desktop AppImage.
 #
 # The engine is installed as an upstream engine component (~/.local/share/strata/
-# components/engine/0.1.96-linux-x86_64-cuda/) with a per-file SHA-256 manifest,
+# components/engine/0.1.98-linux-x86_64-cuda/) with a per-file SHA-256 manifest,
 # built in the Nix store by engine.nix. The component folder holds a small
 # `strata` wrapper, the picture reader and BUILD.json; the engine binary itself
 # stays in the store. The Terminal tree (setup.py, strata.py, serve/,
@@ -28,7 +28,12 @@
 # `dataOnDataVolume = true` moves both the runtime tree and the data folder
 # (~70-120 GB) to the /data volume, leaving symlinks in place so existing
 # paths resolve unchanged.
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 with lib;
 let
   cfg = config.strata;
@@ -66,8 +71,16 @@ in
     # NOT shipped by Nix.
     shapeEngines = mkOption {
       type = types.listOf types.str;
-      default = [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ];
-      example = [ "q4_lite" "q4_big" ];
+      default = [
+        "q4_lite"
+        "q4_mid"
+        "q4_big"
+        "q4_deep"
+      ];
+      example = [
+        "q4_lite"
+        "q4_big"
+      ];
       description = ''
         Shape engines to build and install. Each entry is a geometry name
         (see above). The main engine (flash_next) is always built. Shape
@@ -131,7 +144,15 @@ in
         # Build-time choices and the service's start behaviour. Every engine
         # knob (context window, KV format, rope, pcie fraction, ...) is a
         # `strata launch` answer in the run config, decided at runtime.
-        inherit (cfg) preloadEngine visionEncoder shapeEngines buildHy4 buildInkling buildLing32 buildNemochonk;
+        inherit (cfg)
+          preloadEngine
+          visionEncoder
+          shapeEngines
+          buildHy4
+          buildInkling
+          buildLing32
+          buildNemochonk
+          ;
         # CachyOS needs the /usr/lib/libcuda shim; NixOS uses the driver runpath
         # (set by the standalone CachyOS flake / left false on NixOS).
         inherit (config.commonHm) isCachyOS;
@@ -262,7 +283,10 @@ in
         arrives through pasta's host-loopback mapping. Setting an API key turns
         the check off instead.
       '';
-      example = [ "host.containers.internal" "169.254.1.2" ];
+      example = [
+        "host.containers.internal"
+        "169.254.1.2"
+      ];
     };
 
     beforeLoad = mkOption {
@@ -327,6 +351,37 @@ in
         journal and ignored.
       '';
     };
+
+    second = {
+      enable = mkEnableOption ''
+        a second Strata server on the host's second GPU (separate engine
+        process and port, same model as the main instance). For multi-GPU
+        hosts: measured on 2x RTX 3060 12 GB, two instances reach ~1.9x the
+        single-instance aggregate decode rate, where one server with
+        `replicas` loses ~15% by partitioning the CPU cores between
+        replicas. The LiteLLM proxy (or any client) distributes across the
+        two ports. Each instance pins its own expert arena (~31 GiB RAM on
+        NemoChonk); the second instance's engine plans around whatever the
+        desktop leaves on its card.
+      '';
+
+      port = mkOption {
+        type = types.port;
+        default = 8082;
+        description = "Port of the second Strata API (separate from `strata.port`).";
+      };
+
+      configFile = mkOption {
+        type = types.str;
+        description = ''
+          Absolute path of the run config the second unit serves
+          (`STRATA_CONFIG`), same convention as `strata.defaultConfig`.
+          Written declaratively next to the main run config (e.g.
+          ~/.config/strata/run.gpu1.json with `"gpu": [1]` and this port).
+        '';
+        example = "/home/nicky/.config/strata/run.gpu1.json";
+      };
+    };
   };
 
   config = mkMerge [
@@ -373,7 +428,9 @@ in
 
       systemd.user.services.strata = {
         Unit = {
-          Description = "Strata server (${if cfg.preloadEngine then "engine preloaded at start" else "engine loads on demand"}; Unsloth Studio's local model endpoint)";
+          Description = "Strata server (${
+            if cfg.preloadEngine then "engine preloaded at start" else "engine loads on demand"
+          }; Unsloth Studio's local model endpoint)";
           After = [ "network-online.target" ];
           # Unlimited restarts: a unit that gives up would leave Studio's 125B
           # endpoint dead. StartLimit* belongs in [Unit] - in [Service] systemd
@@ -402,13 +459,52 @@ in
             "STRATA_API_KEY=${cfg.apiKey}"
           ]
           ++ optional (cfg.minFreeVramMib > 0) "STRATA_MIN_FREE_VRAM=${toString cfg.minFreeVramMib}"
-          ++ optional (cfg.allowedHosts != [ ]) "STRATA_ALLOWED_HOSTS=${concatStringsSep "," cfg.allowedHosts}"
+          ++ optional (
+            cfg.allowedHosts != [ ]
+          ) "STRATA_ALLOWED_HOSTS=${concatStringsSep "," cfg.allowedHosts}"
           ++ optional (cfg.beforeLoad != "") "STRATA_BEFORE_LOAD=${cfg.beforeLoad}"
           ++ optional (cfg.defaultConfig != "") "STRATA_CONFIG=${cfg.defaultConfig}";
           # MAP_HUGETLB for the expert arena is charged to RLIMIT_MEMLOCK.
           LimitMEMLOCK = "infinity";
           # No setup yet (no venv/config): exit cleanly with guidance instead of
           # restart-looping.
+          Restart = "on-failure";
+          RestartSec = "10s";
+        };
+      };
+
+      # Second GPU instance (server-nike): same service shape as the main
+      # one, its own port and declarative run config. Host/idle/key/vram
+      # guard/hook mirror the main unit: both instances yield to Unsloth
+      # Studio the same way, and both idle-unload together.
+      systemd.user.services.strata-2 = mkIf cfg.second.enable {
+        Unit = {
+          Description = "Strata server instance 2 (second GPU; same model as strata.service)";
+          After = [ "network-online.target" ];
+          StartLimitIntervalSec = 0;
+        };
+        Install = mkIf cfg.autoStart { WantedBy = [ "default.target" ]; };
+        Service = {
+          Type = "simple";
+          Slice = "ai.slice";
+          Nice = 10;
+          IOSchedulingClass = "best-effort";
+          IOSchedulingPriority = 7;
+          ExecStart = "${cfg.package}/bin/strata-server";
+          Environment = [
+            "BROWSER=true"
+            "STRATA_PORT=${toString cfg.second.port}"
+            "STRATA_HOST=${cfg.host}"
+            "STRATA_IDLE_UNLOAD=${toString cfg.idleUnloadSeconds}"
+            "STRATA_API_KEY=${cfg.apiKey}"
+            "STRATA_CONFIG=${cfg.second.configFile}"
+          ]
+          ++ optional (cfg.minFreeVramMib > 0) "STRATA_MIN_FREE_VRAM=${toString cfg.minFreeVramMib}"
+          ++ optional (
+            cfg.allowedHosts != [ ]
+          ) "STRATA_ALLOWED_HOSTS=${concatStringsSep "," cfg.allowedHosts}"
+          ++ optional (cfg.beforeLoad != "") "STRATA_BEFORE_LOAD=${cfg.beforeLoad}";
+          LimitMEMLOCK = "infinity";
           Restart = "on-failure";
           RestartSec = "10s";
         };
@@ -445,8 +541,9 @@ in
           SYSTEMCTL=""
         fi
         # The engine mmaps the model files, and a reload half-way through the
-        # copy would find them missing: stop the server once, before the first
-        # move.
+        # copy would find them missing: stop the servers once, before the
+        # first move. Both instances mmap the same trees; stop each unit
+        # that is enabled (strata-2 only exists where strata.second.enable).
         stop_strata() {
           if [ "$STOPPED" = 1 ] || [ -z "$SYSTEMCTL" ]; then
             return 0
@@ -455,6 +552,12 @@ in
             $DRY_RUN_CMD "$SYSTEMCTL" --user stop strata.service
             STOPPED=1
           fi
+          ${lib.optionalString cfg.second.enable ''
+            if "$SYSTEMCTL" --user is-active --quiet strata-2.service 2>/dev/null; then
+              $DRY_RUN_CMD "$SYSTEMCTL" --user stop strata-2.service
+              STOPPED=1
+            fi
+          ''}
           return 0
         }
         # name of the folder under ~/.local/share : the folder on /data.
@@ -490,14 +593,15 @@ in
           echo "Strata: $link_dir -> $data_dir" >&2
         done
         ${lib.optionalString cfg.autoStart ''
-        if [ "$STOPPED" = 1 ]; then
-          $DRY_RUN_CMD "$SYSTEMCTL" --user start strata.service
-        fi
+          if [ "$STOPPED" = 1 ]; then
+            $DRY_RUN_CMD "$SYSTEMCTL" --user start strata.service
+            ${lib.optionalString cfg.second.enable ''$DRY_RUN_CMD "$SYSTEMCTL" --user start strata-2.service''}
+          fi
         ''}
         ${lib.optionalString (!cfg.autoStart) ''
-        if [ "$STOPPED" = 1 ]; then
-          echo "Strata: strata.service was stopped for the move and stays stopped (strata.autoStart = false): systemctl --user start strata" >&2
-        fi
+          if [ "$STOPPED" = 1 ]; then
+            echo "Strata: strata.service${lib.optionalString cfg.second.enable " and strata-2.service"} stopped for the move and not restarted (strata.autoStart = false)" >&2
+          fi
         ''}
       '';
     })

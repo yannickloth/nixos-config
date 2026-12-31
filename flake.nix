@@ -21,7 +21,7 @@
     namaka.inputs.nixpkgs.follows = "nixpkgs";
     namaka.inputs.haumea.inputs.nixpkgs.follows = "nixpkgs";
     # Strata (github.com/Niko1221/Strata) is not a flake input: packages/strata
-    # fetches it directly with fetchFromGitHub, pinned to v0.2.42 (engine 0.1.94).
+    # fetches it directly with fetchFromGitHub, pinned to v0.2.46 (engine 0.1.98).
     # The engine is a separately-versioned CUDA build (engine.nix) and
     # the desktop AppImage is a separate package (desktop.nix), version-locked to
     # the Terminal in the flake declaration. (Since 0.2.16 the engine is an
@@ -654,12 +654,19 @@
           # (packages/orca/home.nix) and also exposed here for `nix build .#orca`
           # / `nix-update`.
           orca = pkgs.callPackage ./packages/orca { };
+          # SolidCraft (packages/solidcraft): open-source parametric 3D CAD,
+          # packaged from the released AppImage (same wrapType2 pattern as
+          # orca, plus the bundled CLI as bin/solidcraft-cli). Consumed
+          # system-wide by apps/solidcraft.nix, which every host imports via
+          # environments/family-host.nix; also exposed here for
+          # `nix build .#solidcraft` / `nix-update`.
+          solidcraft = pkgs.callPackage ./packages/solidcraft { };
           # BrowserOS neo (packages/browseros): agent-driven browser for AI
           # assistants, packaged from the upstream AppImage.
           browseros = pkgs.callPackage ./packages/browseros { };
           # opencode CLI + Desktop are in-tree pins that lead nixpkgs
           # (nixos-unstable carries the 2.x line at 2.5.0 at the 2026-12-13
-          # pin, built from the monorepo source; the in-tree pins are 2.5.1,
+          # pin, built from the monorepo source; the in-tree pins are 2.7.0,
           # from the npm registry / the released AppImage) and carry an `updateScript`,
           # so `nix-update opencode --flake --use-update-script` (likewise
           # `opencode-desktop`) bumps their version and hashes.

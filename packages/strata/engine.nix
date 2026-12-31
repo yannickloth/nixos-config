@@ -1,4 +1,4 @@
-# Strata engine 0.1.96 for Strata 0.2.44 — CUDA 12.9, sm_86 (RTX A3000, RTX 3060).
+# Strata engine 0.1.98 for Strata 0.2.46 — CUDA 12.9, sm_86 (RTX A3000, RTX 3060).
 #
 # Upstream 0.2.16 restructured the repo: engine/ is now a separate top-level
 # directory with a vendored ggml (third_party/strata-ggml). No more FetchContent
@@ -16,24 +16,24 @@
 # autoAddDriverRunpath puts /run/opengl-driver/lib on the RUNPATH; CachyOS
 # uses the /usr/lib shim (isCachyOS flag, same as the old design).
 
-{ lib
-, stdenv
-, pkgs
-, cudaPackages
-, cmake
-, fetchFromGitHub
-, cudaArch ? "86"
-, # both inference hosts are compute capability 8.6: RTX A3000 Laptop (laptop-p16), RTX 3060 (server-nike)
-  withVision ? false
-, isCachyOS ? false
-, strataSrc ? fetchFromGitHub {
+{
+  lib,
+  stdenv,
+  pkgs,
+  cudaPackages,
+  cmake,
+  fetchFromGitHub,
+  cudaArch ? "86",
+  # both inference hosts are compute capability 8.6: RTX A3000 Laptop (laptop-p16), RTX 3060 (server-nike)
+  withVision ? false,
+  isCachyOS ? false,
+  strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.44"; # Engine 0.1.96
-    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
-  }
-, engineVersion ? "0.1.96"
-,
+    rev = "v0.2.46"; # Engine 0.1.98
+    hash = "sha256-rlf+sVqvUsJdxXKgMapM0fdUL9P0WsQlkJ0fOHIoWVY=";
+  },
+  engineVersion ? "0.1.98",
 }:
 
 let
@@ -90,7 +90,9 @@ let
       patchelf --add-rpath $out/lib-driver $out/bin/strata
     '';
 
-    meta = meta // { mainProgram = "strata"; };
+    meta = meta // {
+      mainProgram = "strata";
+    };
   };
 
   # --- Vision encoder (strata-vision binary) ---
@@ -138,7 +140,9 @@ let
       patchelf --add-rpath $out/lib-driver $out/bin/strata-vision
     '';
 
-    meta = meta // { mainProgram = "strata-vision"; };
+    meta = meta // {
+      mainProgram = "strata-vision";
+    };
   };
 
 in

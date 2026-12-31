@@ -80,6 +80,7 @@ in
     ../common-hm.nix
     ../emacs-adult.nix
     ../../packages/strata/home.nix
+    ../../packages/qwen4-fast/home.nix
     ../../packages/unsloth-studio/home.nix
     ../../packages/litellm-proxy/home.nix
     ../../packages/kintsugi-27b/home.nix
@@ -290,17 +291,17 @@ in
     #   q4_deep  deep (~28 GB VRAM) — fits on 30 GB+ GPUs
     #
     # Custom shapes (separate CMake builds):
-    #   hy4      Hy4-Flash — Tencent Hy4 shape engine (strata-hy4)
     #   inkling2 Inkling-2-Mini — Project Maya engine (strata-inkling)
     #   ling32   Ling-3.2-Air — inclusionAI Ling engine (strata-ling32)
     #   nemochonk NemoChonk-Nano-95B-A7B — Mistral 5 Nano engine (strata-nemochonk)
+    # (hy4 Hy4-Flash — disabled 2026-12-29, not needed; see packages/strata/default.nix)
     shapeEngines = [
       "q4_lite"
       "q4_mid"
       "q4_big"
       "q4_deep"
     ];
-    buildHy4 = true;
+    # buildHy4 = true; # disabled 2026-12-29 — the Hy4-Flash engine is not needed
     buildInkling = true;
     buildLing32 = true;
     buildNemochonk = true;
@@ -354,6 +355,14 @@ in
     ];
     beforeLoad = "${config.home.homeDirectory}/.local/bin/unsloth-studio-unload.sh";
     apiKey = "strata";
+    # The second GPU no longer runs a second NemoChonk: 2026-12-27 it became
+    # the Qwen4-35B-A3B fast lane (qwen4-fast, port 8082, llama.cpp MTP at a
+    # measured 112 tok/s at 32K — ~12x NemoChonk's 9.4 tok/s decode — serving the
+    # 08-l-warrant-officer rank). strata-2 is retired but stays cheap to
+    # re-enable (its config file and unit remain).
+    second.enable = false;
+    second.port = 8082;
+    second.configFile = "${config.home.homeDirectory}/.config/strata/run.gpu1.json";
     # Force the service to serve this declarative config so the UI cannot
     # overwrite the API key (the UI writes into the run config, which then
     # overrides the env var). The path must be absolute: systemd does not
@@ -378,6 +387,21 @@ in
     # ~167 GB of models already live there, and /home has 1.5 TB free). Set this
     # to true on nike to move them to /data/strata and /data/Strata-data.
     dataOnDataVolume = isP16;
+  };
+
+  # Qwen4-35B-A3B fast lane on server-nike's second GPU (2026-12-27
+  # layout: NemoChonk on :8080/GPU0, this on :8082/GPU1). The model file is
+  # unsloth's UD-IQ4_XS (two shards + the shared n-gram table, sha256 pins
+  # in the qwen4-35b-mtp repo, verified after download). The unit holds its
+  # card permanently (no idle unload), so Unsloth Studio cannot load its
+  # own model on this host while it runs — stop qwen4-fast.service first.
+  # The fork binary and its kernel-tuning environment are packaged in
+  # packages/qwen4-fast (diff-audited before adoption).
+  qwen4-fast = {
+    enable = isNike;
+    port = 8082;
+    modelFile = "${config.home.homeDirectory}/.local/share/Strata-data/models/qwen4-iq4_xs/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf";
+    mmprojFile = "${config.home.homeDirectory}/.local/share/Strata-data/models/qwen4-iq4_xs/mmproj-F16.gguf";
   };
 
   # Kintsugi-27B (Qwen3.8-27B at 2.47 bits, EXL3 trellis format): disabled
@@ -766,6 +790,15 @@ in
   # models/nemochonk/; tokenizer-serve is the converted tokenizer directory
   # serve writes at its first start.
   #
+  # The sampling block is Mistral's recommended setting for all reasoning
+  # efforts (temperature 1.0, top-p 1.0, min-p 0.005, top-k off) - the same
+  # values the GGUF embeds as defaults and ISTA-DASLab benchmarked every
+  # GSQ-RCO result with (verified against the model card and Unsloth's
+  # NemoChonk guide, 2026-12-26). reasoning_effort "high" pins the family
+  # default explicitly: all published GSQ-RCO numbers were measured at high,
+  # and the key stops a UI-side default from drifting. Per request, clients
+  # can still ask for "low" (fast replies) or "max".
+  #
   # The run config holds no --ram-gib: serve adds it at every start from the
   # RAM that is free then (serve/nemochonk_kind.py memory_args). No
   # nemochonk_dmtp5 key: DMTP-5 drafting is off, which is upstream's default
@@ -812,7 +845,14 @@ in
         log = "${config.home.homeDirectory}/.local/state/strata/launch/nemochonk-gsq-rco-iq3_s-256k.engine.log";
         lib_dirs = [ ];
         port = 8080;
-        gpu = 0;
+        # One engine on GPU0. The second card runs a second instance (its own
+        # unit, strata-2, and run.gpu1.json) rather than replicas or a
+        # dual-card engine: measured 2026-12-26 on server-nike, two manual
+        # instances give 72-73 tok/s aggregate where one server with
+        # replicas=2 gives 59-64 (replicas partition the CPU cores, 22+22 of
+        # 44) and a single engine spanning both cards is refused by the peer
+        # planner (33.16 GiB of experts vs 16.4 GiB room on 2x 3060 12 GB).
+        gpu = [ 0 ];
         gpus_asked = true;
         nemochonk_vision = nemochonkVisionFile;
         nemochonk_vision_device = "cpu";
@@ -822,6 +862,7 @@ in
           top_p = 1.0;
           min_p = 0.005;
         };
+        reasoning_effort = "high";
         api_monitor = true;
         idle_unload_s = 0;
         # args_written and args_derived record what `strata --setup` last wrote;
@@ -829,6 +870,69 @@ in
         args_written = nemochonkArgs;
         args_derived = nemochonkArgs;
         api_key = config.strata.apiKey; # always "strata"
+        open_browser = false;
+      }
+    );
+  };
+
+  # Second NemoChonk instance for server-nike's second GPU (strata-2 serves
+  # this config on port 8082 is retired: GPU1 :8082 now runs qwen4-fast. The
+  # retired strata.second option still targets that port; stop qwen4-fast before
+  # re-enabling. Identical engine arguments to run.json; only the card, port, log
+  # and model_name differ. Measured 2026-12-26: two instances give 72-73
+  # tok/s aggregate where replicas=2 on one server gives 59-64 (replicas
+  # partition the CPU cores). GPU1 also carries the KDE desktop (~0.7 GiB);
+  # the engine's planner auto-shrinks the hot pool around it at full speed.
+  # laptop-p16 has one GPU: the file is written but harmless there, and
+  # strata.second.enable stays false so no unit references it.
+  home.file.".config/strata/run.gpu1.json" = {
+    text = (import ../../lib).jsonFile (
+      let
+        strataData =
+          if isP16 then "/data/Strata-data" else "${config.home.homeDirectory}/.local/share/Strata-data";
+        strataRuntime =
+          if isP16 then "/data/strata" else "${config.home.homeDirectory}/.local/share/strata";
+        nemochonkDir = "${strataData}/models/nemochonk";
+        nemochonkModelFile = "${nemochonkDir}/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_S.gguf";
+        nemochonkVisionFile = "${nemochonkDir}/NemoChonk-Nano-95B-A7B-Vision.strata";
+        nemochonkArgs = [
+          "--model"
+          nemochonkModelFile
+          "--ctx"
+          "262144"
+          "--vision"
+          nemochonkVisionFile
+          "--vision-mode"
+          "cpu"
+        ];
+      in
+      {
+        exe = "component:strata-nemochonk";
+        args = nemochonkArgs;
+        cwd = strataRuntime;
+        tokenizer = "${nemochonkDir}/tokenizer-serve";
+        model_name = "nemochonk-gsq-rco-iq3_s-gpu1";
+        arch = "nemochonk";
+        family = "nemochonk";
+        log = "${config.home.homeDirectory}/.local/state/strata/launch/nemochonk-gsq-rco-iq3_s-256k.gpu1.engine.log";
+        lib_dirs = [ ];
+        port = 8082;
+        gpu = [ 1 ];
+        gpus_asked = true;
+        nemochonk_vision = nemochonkVisionFile;
+        nemochonk_vision_device = "cpu";
+        nemochonk_vision_ram_gib = 1.62;
+        sampling = {
+          temperature = 1.0;
+          top_p = 1.0;
+          min_p = 0.005;
+        };
+        reasoning_effort = "high";
+        api_monitor = true;
+        idle_unload_s = 0;
+        args_written = nemochonkArgs;
+        args_derived = nemochonkArgs;
+        api_key = config.strata.apiKey;
         open_browser = false;
       }
     );

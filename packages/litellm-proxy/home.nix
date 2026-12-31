@@ -235,11 +235,11 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 08-l-warrant-officer (OR-8) — local Strata (swift-1.5). No cloud deployment:
+      # 08-l-warrant-officer (OR-8) — laptop-p16 offline fallback: local Strata NemoChonk (swift-1.5), not the server-nike Qwen4 fast lane; answers only when the primary proxy is unreachable. No cloud deployment:
       # Hetzner Inference was retired from this ladder (2026-12-16).
-      # reasoning_effort: low on the Strata row: shorter think beats 4.85 GPQA
-      # points (Swift card: xhigh 89.60, low 84.75, a measured 2.96x fewer
-      # thinking tokens; Strata's `high` IS `xhigh`, the template default).
+      # reasoning_effort: low on the Strata fallback row: NemoChonk's
+      # 2026-12-26 probe showed identical answers across low/high/max with
+      # ~1x/1.8x/2.6x thinking, so low is the latency sweet spot.
       # Policy: docs/ai-ranks.md, "Reasoning effort and thinking budget".
       - model_name: "08-l-warrant-officer"
         litellm_params:
@@ -262,7 +262,7 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 08-l-warrant-officer-v
+      # 08-l-warrant-officer-v — same offline-fallback deployment as 08-l-warrant-officer (Strata NemoChonk)
       - model_name: "08-l-warrant-officer-v"
         litellm_params:
           model: openai/swift-1.5-iq3_xxs
@@ -308,7 +308,7 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. The default model.
+      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. Deep-reasoning rank.
       # reasoning_effort: low, same policy as the NixOS proxy (2026-12-26
       # probe, docs/ai-ranks.md "Reasoning effort and thinking budget"):
       # identical answers at every level on solvable tasks at ~1x/1.8x/2.6x
@@ -849,6 +849,17 @@ let
         # stack.
         - 04-l-sergeant: [08-l-warrant-officer]
         - 11-l-lieutenant-v: [08-l-warrant-officer-v]
+        # Reverse edge (added 2026-12-28, same as the NixOS module): the Qwen4
+        # fast lane on server-nike fails a large image inside a long prompt
+        # (llama.cpp mtmd chunk decode under MTP speculative decoding), and
+        # this instance delegates 08-v there first. Without the edge such a
+        # request surfaced as a hard 500; with it, vision work promotes to the
+        # deep vision lane. This closes a cycle with the edge above — bounded
+        # by litellm's fallback-depth cap (it skips a self-naming fallback and
+        # raises once the hop depth reaches max_fallbacks), so the failure
+        # always terminates; the delegation rewrite below raises the budget to
+        # cover the delegation hop plus every order tier on the way.
+        - 08-l-warrant-officer-v: [11-l-lieutenant-v]
 
       max_fallbacks: 2
 

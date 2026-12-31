@@ -7,10 +7,10 @@
 # deployments when server-nike is unreachable, so server-nike is where the
 # global spend log and latency metrics live. Every other host reaches the
 # server-nike instance over Tailscale (http://server-nike:4000/v1). server-nike
-# hosts the proxy next to the resident Strata engine: two Strata instances, one
-# per host, both serving NemoChonk GSQ-RCO-IQ3_S since 2026-12-25 (the rows
-# send the legacy rank ids swift-1.5-*, which Strata accepts as non-catalog
-# ids — see "Local model policy" in docs/litellm-proxy-design.md).
+# hosts the proxy next to the local engines: NemoChonk GSQ-RCO-IQ3_S on Strata :8080
+# (04/10/11; rows send legacy rank ids swift-1.5-*, which Strata accepts as
+# non-catalog ids) and Qwen4-35B-A3B on the llama.cpp fast lane :8082 (08).
+# See "Local model policy" in docs/litellm-proxy-design.md.
 # Three classes of model name:
 #   - the rank ladder of docs/ai-ranks.md. Every model of every ranked provider
 #     — Z.ai Coding Plan, Kimi Code (legacy Allegretto plan), DeepSeek API —
@@ -234,7 +234,7 @@ let
       # RANK LADDER
       #
       # Every model of the ranked providers — Z.ai Coding Plan, Kimi Code (legacy
-      # Allegretto plan), DeepSeek API — plus the two local models (Swift 1.5 on
+      # Allegretto plan), DeepSeek API — plus the two local models (NemoChonk on
       # Strata, Nemotron on Studio) holds a rank slot;
       # docs/ai-ranks.md carries the mapping and its evidence. Two rules govern
       # the ladder:
@@ -255,10 +255,20 @@ let
       # ---------------------------------------------------------------------------
       # Standing stack (local): the auto-fallback ladder
       #
-      # One Strata model per instance: server-nike (loopback, co-located with
-      # the proxy) and laptop-p16 (one Tailscale hop). Since 2026-12-25 both
-      # serve the same resident model, NemoChonk GSQ-RCO-IQ3_S; the rows keep
-      # the legacy swift-1.5-* ids (Strata accepts non-catalog ids).
+      # Since 2026-12-27 server-nike runs TWO engines, one per GPU:
+      # 127.0.0.1:8080 (GPU0, strata.service) serves NemoChonk GSQ-RCO-IQ3_S
+      # — the smart model for the lieutenant ranks (decode 9.4 tok/s);
+      # 127.0.0.1:8082 (GPU1, qwen4-fast.service) serves Qwen4-35B-A3B UD-IQ4_XS
+      # through llama.cpp with MTP speculative decoding (measured 112 tok/s at
+      # 32K, ~12x NemoChonk's decode) — the fast model for 08-l-warrant-officer. Each
+      # rank names its engine; same-order twin rows would spread a rank
+      # across both, but with two DIFFERENT models behind the ports a twin
+      # would answer the wrong model, so no rank twins across engines.
+      # (The 2026-12-26 two-NemoChonk layout and its strata-2 unit are
+      # retired; re-enable strata.second to get the aggregate back.)
+      # laptop-p16 (one Tailscale hop, in repair since 2026-12-*) keeps its
+      # commented peer rows below. The rows keep the legacy swift-1.5-*
+      # ids (Strata accepts non-catalog ids).
       # No hugepage pool: NemoChonk pins its host-RAM experts with
       # cudaHostAlloc (docs/ai-ranks.md, "Local models").
       # Timeouts on every local row: a compaction summarize request prefills
@@ -274,11 +284,12 @@ let
       # instance, each max_parallel_requests: 1. The router picks with
       # least-busy (see router_settings): the engine with fewer in-flight
       # requests wins, which is what keeps an idle instance working while the
-      # other is saturated. The rows still carry `weight:` (65 server-nike, 35
-      # laptop-p16, measured ~65-70 vs ~35-40 tok/s) for provenance only —
-      # least-busy ignores weights, so the old weighted lottery is not what
-      # runs. A failure on one instance promotes the other mid-retry, and only
-      # when both fail does the rank's fallback chain fire.
+      # other is saturated. The rows still carry `weight:` for provenance
+      # only (65 was the server-nike share of the old nike/p16 lottery;
+      # both nike instances carry it now) — least-busy ignores weights, so
+      # the old weighted lottery is not what runs. A failure on one instance
+      # promotes the other mid-retry, and only when both fail does the rank's
+      # fallback chain fire.
       #
       # Keys: both engines accept the literal `strata` key (the STRATA_API_KEY
       # default). Verified 2026-12-01 on laptop-p16 over loopback and over the
@@ -294,9 +305,11 @@ let
       # unload) plus margin.
       # ---------------------------------------------------------------------------
 
-      # 04-l-sergeant (OR-4) — fast executor. Local first: the Strata instance pair
-      # at order 1 (shuffle server-nike + laptop-p16), Unsloth Studio fallback
-      # only when Strata is absent (order 2, costs a model load).
+      # 04-l-sergeant (OR-4) — fast executor. Local first: Strata/NemoChonk
+      # at order 1 (server-nike :8080; laptop-p16 commented while in repair),
+      # Unsloth Studio fallback only when Strata is absent (order 2, costs a
+      # model load). (The even faster Qwen4 lane on :8082 is the warrant
+      # officer's, not this rank's: different model, same idea.)
       #
       # reasoning_effort: low — the fast-executor tier buys speed with a small
       # accuracy loss on purpose. An unpinned rank would run Strata's engine
@@ -373,21 +386,24 @@ let
           input_cost_per_token: 0
           output_cost_per_token: 0
 
-      # 08-l-warrant-officer (OR-8) — local Strata (NemoChonk). No cloud
-      # deployment: Hetzner Inference was retired from this ladder (2026-12-16).
-      # reasoning_effort: low on the two Strata rows: the 2026-12-26 NemoChonk
-      # probe (docs/ai-ranks.md, "Reasoning effort and thinking budget") shows
-      # every level answering identically on solvable tasks at ~1x/1.8x/2.6x
-      # the thinking, so depth here costs latency, nothing else.
-      # Policy and the budget caveat: docs/ai-ranks.md, "Reasoning effort and
-      # thinking budget".
+      # 08-l-warrant-officer (OR-8) — the Qwen4-35B-A3B fast lane (llama.cpp
+      # MTP + MoE cache on GPU1, qwen4-fast.service :8082). Since 2026-12-27.
+      # Measured on server-nike: 64 tok/s with MTP off, 112 tok/s on (81%
+      # draft acceptance) — ~12x NemoChonk's 9.4 tok/s decode. Quality tradeoff vs the
+      # NemoChonk it replaces on this rank (2026-12-27 comparison, IQ3_S vs
+      # UD-IQ4_XS): GPQA -3.6, LiveCodeBench -17, agentic (Terminal-Bench,
+      # DeepSWE) clearly weaker — right for the fast warrant-officer tier,
+      # wrong for deep work (the lieutenant and up keep NemoChonk).
+      # No cloud deployment: Hetzner Inference was retired from this ladder
+      # (2026-12-16). reasoning_effort: low, same policy as the Strata ranks:
+      # the level is a latency dial here, and reasoning_budget_tokens caps
+      # runaway thinking at temp 1.0. Policy: docs/ai-ranks.md.
       - model_name: "08-l-warrant-officer"
         litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata            # loopback Strata runs with no key set
-          reasoning_effort: low           # fallback tier: speed over depth
+          model: openai/qwen4-35b-a3b
+          api_base: http://127.0.0.1:8082/v1       # qwen4-fast (llama.cpp, loopback)
+          api_key: dummy            # the fast lane runs with no key; llama-server ignores it
+          reasoning_effort: low           # fast-executor tier: speed over depth
           reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
@@ -396,12 +412,12 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: 08-l-warrant-officer-strata-nike
-          max_input_tokens: 262144
-          supports_vision: false  # text rank: contract, not capability — the
-                                  # model does see images (live GET /v1/models:
-                                  # input_modalities text+image); images are
-                                  # addressed to 08-l-warrant-officer-v
+          id: 08-l-warrant-officer-qwen4-fast
+          max_input_tokens: 262144    # the fast lane serves a 256K window
+                                     # (q4_0 KV, MTP n-max 2)
+          supports_vision: true     # --mmproj is loaded (unsloth F16 for the
+                                   # same revision); images route here via
+                                   # 08-l-warrant-officer-v
           input_cost_per_token: 0
           output_cost_per_token: 0
       # - model_name: "08-l-warrant-officer"
@@ -426,15 +442,14 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 08-l-warrant-officer-v — the local Strata Swift 1.5 deployment. The
-      # -v suffix exposes the vision slot, keeping the text rank text-only.
+      # 08-l-warrant-officer-v — the Qwen4 fast lane's vision slot (same
+      # deployment as 08-l-warrant-officer; the -v suffix exposes images).
       - model_name: "08-l-warrant-officer-v"
         litellm_params:
-          model: openai/${localStrataModel}
-          api_base: http://127.0.0.1:8080/v1        # server-nike (loopback)
-          weight: ${localStrataWeight}
-          api_key: strata            # loopback Strata runs with no key set
-          reasoning_effort: low           # fallback tier: speed over depth
+          model: openai/qwen4-35b-a3b
+          api_base: http://127.0.0.1:8082/v1       # qwen4-fast (llama.cpp, loopback)
+          api_key: dummy            # the fast lane runs with no key; llama-server ignores it
+          reasoning_effort: low           # fast-executor tier: speed over depth
           reasoning_budget_tokens: 8192   # hard cap; the level is only an instruction
           allowed_openai_params: ["reasoning_effort", "reasoning_budget_tokens"]
           order: 2
@@ -443,11 +458,11 @@ let
           num_retries: 1
           max_parallel_requests: 1
         model_info:
-          id: 08-l-warrant-officer-v-strata-nike
+          id: 08-l-warrant-officer-v-qwen4-fast
           max_input_tokens: 262144
-          supports_vision: true    # verified: live GET /v1/models reports
-                                   # input_modalities text+image, and the same
-                                   # weights served the 11-l-lieutenant-v pixel tests
+          supports_vision: true    # --mmproj loaded (unsloth F16, same
+                                   # revision as the model); the multimodal
+                                   # encode runs on the fast lane's GPU
           input_cost_per_token: 0
           output_cost_per_token: 0
       # - model_name: "08-l-warrant-officer-v"
@@ -519,7 +534,7 @@ let
       #     input_cost_per_token: 0
       #     output_cost_per_token: 0
 
-      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. The default model.
+      # 11-l-lieutenant (OF-1b) — NemoChonk on Strata. Deep-reasoning rank.
       # The Strata instance pair at order 1 (see the standing-stack note):
       # least-busy picks the instance with fewer in-flight requests, so the
       # free engine takes the call instead of a weighted coin either way.
@@ -1232,7 +1247,7 @@ let
     # -----------------------------------------------------------------------------
     router_settings:
       # least-busy: pick the deployment with the fewest in-flight requests in
-      # the current order tier. The two Strata engines are single-slot
+      # the current order tier. The local engines are single-slot
       # (`max_parallel_requests: 1` each), and a weighted random pick
       # (simple-shuffle, the former setting) cannot see queue depth: it sent a
       # request to the busy engine while the other sat free, because it
@@ -1298,6 +1313,34 @@ let
         # client-side modality gate (opencode/pi only send images to
         # attachment-capable names).
         - 11-l-lieutenant-v: [08-l-warrant-officer-v]
+        # The reverse edge (added 2026-12-28): the Qwen4 fast lane's vision
+        # slot is defective at depth. llama.cpp on qwen4-fast (fork
+        # 1.1.1-qwen4-rtx3060, MTP draft decoding) fails an image chunk in a
+        # long prompt with "failed to decode mtmd chunk ... res = 1" — the
+        # llama.cpp "no KV slot" return — far below the served 262144 window.
+        # Probed on server-nike 2026-12-28: a 1024x1024 image at ~48k prompt
+        # tokens returns 500 (reproduced); the same image at ~9k and a 32px
+        # image at ~48k both answer. Matches the upstream mtmd + draft-KV bug
+        # family (ggml-org/llama.cpp issues 27408, 26108, 27862: image chunks
+        # break the draft cache under speculative decoding). Without this
+        # edge the engine bug surfaced as a hard 500 — observed all of
+        # 2026-12-28: two client conversations 500-retried for hours (a
+        # third failing index in the journal was the probe that reproduced
+        # the bug). The edge promotes the deep vision lane
+        # (NemoChonk on Strata); both -v ranks behind it are verified
+        # image-capable, as the cascade rule requires.
+        # This closes a CYCLE with the edge above: 11-v -> 08-v -> 11-v. It is
+        # bounded by construction: litellm 1.86.0 run_async_fallback
+        # (router_utils/fallback_event_handlers.py) skips a fallback equal to
+        # the current group and raises once fallback_depth reaches
+        # max_fallbacks, so the worst case here is 08-v -> 11-v -> 08-v —
+        # three attempts, then the original error. The budget below (2) is
+        # exactly what both chains need on the primary: text
+        # 11 -> 10 -> 08 (two hops) and vision 08-v -> 11-v -> 08-v (two
+        # hops). lib/litellm-delegation.nix rewrites the budget to 7 on the
+        # delegating instance, where the same cap bounds the same cycle at
+        # more attempts.
+        - 08-l-warrant-officer-v: [11-l-lieutenant-v]
 
       # 11-l-lieutenant -> 10-l-second-lieutenant -> 08-l-warrant-officer is two
       # hops; 04-l-sergeant -> 08-l-warrant-officer is one.

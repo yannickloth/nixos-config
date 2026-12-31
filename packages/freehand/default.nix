@@ -9,31 +9,32 @@
 # Releases. This package builds the CLI from the PyPI source; the desktop is a
 # separate wrapper.
 #
-# Dependencies: prompt_toolkit, rich, anthropic — all standard PyPI packages
-# with no native C/CUDA dependencies. The 0.1.5 `vertex` extra (Google
+# Dependencies: prompt_toolkit, rich, anthropic, pillow — all standard PyPI
+# packages with no native C/CUDA dependencies. The `vertex` extra (Google
 # Vertex AI / Vertex AI Claude sign-in) is wired in via google-auth + requests;
 # the `copilot` extra requires Python ≥3.11 and microsoft-copilot-sdk and is
 # omitted here (the base package works without GitHub Copilot).
 
-{ lib
-, python3
-, fetchurl
-, makeWrapper
-, git
-, ripgrep
-, ffmpeg
-, ...
+{
+  lib,
+  python3,
+  fetchurl,
+  makeWrapper,
+  git,
+  ripgrep,
+  ffmpeg,
+  ...
 }:
 
 let
   pname = "freehand";
-  version = "0.1.5";
+  version = "0.2.1";
 
   # PyPI sdist (the published wheel is a pure-Python py3-none-any wheel; the
   # sdist builds the same code and is the conventional source of truth).
   src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/46/33/df806b3fa451ff6a11c9ee0096184d8667c4908a522642c960c1b9127842/freehand_ai-0.1.5.tar.gz";
-    hash = "sha256-9WF6mzpYEI8ZFKGKYbIoFOuwxP83rvl1MxVtgepogDc=";
+    url = "https://files.pythonhosted.org/packages/b7/8a/449295f7b36654cb32b663d99ce4adfb7c9061a7875a4387e4591c00775c/freehand_ai-0.2.1.tar.gz";
+    hash = "sha256-TguoKvUosurR2oBDY9a0JWocrQTocRjh1X/hCrwj04g=";
   };
 in
 python3.pkgs.buildPythonPackage {
@@ -52,17 +53,25 @@ python3.pkgs.buildPythonPackage {
   '';
 
   # Runtime dependencies — all available in nixpkgs.
-  nativeBuildInputs = [ makeWrapper python3.pkgs.setuptools ];
+  nativeBuildInputs = [
+    makeWrapper
+    python3.pkgs.setuptools
+  ];
   propagatedBuildInputs = with python3.pkgs; [
     prompt-toolkit
     rich
     anthropic
+    pillow # new base dep at 0.2.1 (image handling; pillow>=13.0.0)
     google-auth
     requests
   ];
 
   # CLI needs system tools (git, rg, ffmpeg) for the workspace features.
-  buildInputs = [ git ripgrep ffmpeg ];
+  buildInputs = [
+    git
+    ripgrep
+    ffmpeg
+  ];
 
   # The wheel is built from the patched pyproject.toml (the preConfigure sed
   # above), so both the wheel's METADATA and the installed dist-info record

@@ -1,4 +1,4 @@
-# Strata 0.2.44 — NixOS packaging.
+# Strata 0.2.46 — NixOS packaging.
 #
 # Upstream 0.2.16 restructured the repo (Terminal → terminal/, Engine → engine/),
 # and 0.2.16+ ships the engine as a versioned "component" with a per-file
@@ -16,14 +16,14 @@
 # lives in the runtime directory, untouched by Nix.
 #
 # Since Strata 0.2.0 the tree holds three separately versioned products: the
-# engine (0.1.96), the Terminal (0.2.44, `strata.py` + `strata_cli`), and the
-# desktop app (0.2.44). The engine is versioned apart from the app. The desktop
+# engine (0.1.98), the Terminal (0.2.46, `strata.py` + `strata_cli`), and the
+# desktop app (0.2.46). The engine is versioned apart from the app. The desktop
 # AppImage is packaged separately (desktop.nix) and version-locked to the
 # Terminal in the flake declaration (home.nix).
 #
-# 0.2.44 version split. Upstream labels the app and the Terminal 0.2.44, and
-# Control/engine 0.1.96. The engine source in this tag declares 0.1.96
-# (engine/CMakeLists.txt), so this package labels its built engine 0.1.96.
+# 0.2.46 version split. Upstream labels the app and the Terminal 0.2.46, and
+# Control/engine 0.1.98. The engine source in this tag declares 0.1.98
+# (engine/CMakeLists.txt), so this package labels its built engine 0.1.98.
 # Custom shape engines upstream: NemoChonk-Nano-95B-A7B (strata-nemochonk,
 # shape nemochonk, engine/src/nemochonk, added in 0.2.35) is built here by
 # nemochonk_engine.nix. Meta Muse-Glimmer 1.5 30B (strata-glimmer, shape
@@ -69,7 +69,7 @@
 #   engine is a SEPARATE component (components/shapes/<shape>/engine/...,
 #   strata-hy4 0.1.67) which this package does not build; the Terminal and the
 #   app fetch it from the signed feed when a Hy4-Flash pack is chosen. The
-#   Qwen 125B keeps the Strata engine built here (0.1.96). Nothing else
+#   Qwen 125B keeps the Strata engine built here (0.1.98). Nothing else
 #   changes for this package: same run-config keys, same --expert-cache rule,
 #   same component manifest schema.
 # - Component model: the engine is an installed component (~/.local/share/strata/
@@ -81,40 +81,45 @@
 #   BUILD.json; the manifest (engine-component.json) is generated in the build
 #   in the schema Control validates.
 
-{ lib
-, stdenv
-, symlinkJoin
-, writeShellApplication
-, callPackage
-, fetchFromGitHub
-, pkgs
-, python3
-, uv
-, util-linux
-, coreutils
-, cudaArch ? "86"
-, visionEncoder ? false
-, isCachyOS ? false
-, preloadEngine ? false
-, shapeEngines ? [ "q4_lite" "q4_mid" "q4_big" "q4_deep" ]  # all Qwen4 geometry headers
-, buildHy4 ? true       # build Hy4-Flash engine (custom shape)
-, buildInkling ? true   # build Inkling-2-Mini engine (custom shape)
-, buildLing32 ? true    # build Ling-3.2-Air engine (custom shape)
-, buildNemochonk ? true # build NemoChonk-Nano-95B-A7B engine (custom shape)
-, strataSrc ? fetchFromGitHub {
+{
+  lib,
+  stdenv,
+  symlinkJoin,
+  writeShellApplication,
+  callPackage,
+  fetchFromGitHub,
+  pkgs,
+  python3,
+  uv,
+  util-linux,
+  coreutils,
+  cudaArch ? "86",
+  visionEncoder ? false,
+  isCachyOS ? false,
+  preloadEngine ? false,
+  shapeEngines ? [
+    "q4_lite"
+    "q4_mid"
+    "q4_big"
+    "q4_deep"
+  ], # all Qwen4 geometry headers
+  buildHy4 ? false, # Hy4-Flash engine — disabled 2026-12-29 (not needed; the build call in customShapeComponents is commented out)
+  buildInkling ? true, # build Inkling-2-Mini engine (custom shape)
+  buildLing32 ? true, # build Ling-3.2-Air engine (custom shape)
+  buildNemochonk ? true, # build NemoChonk-Nano-95B-A7B engine (custom shape)
+  strataSrc ? fetchFromGitHub {
     owner = "Niko1221";
     repo = "Strata";
-    rev = "v0.2.44"; # App and Terminal 0.2.44; engine 0.1.96
-    hash = "sha256-pVgvqfF5INo0LFcosOcFzNHYH1freP95zX2vzYpogic=";
-  }
-,
+    rev = "v0.2.46"; # App and Terminal 0.2.46; engine 0.1.98
+    hash = "sha256-rlf+sVqvUsJdxXKgMapM0fdUL9P0WsQlkJ0fOHIoWVY=";
+  },
 }:
 
 let
-  version = "0.2.44";
-  engineVersion = "0.1.96";
+  version = "0.2.46";
+  engineVersion = "0.1.98";
   # The component folder name upstream's package_engine.py builds:
-  #   f"{version}-{platform}-{backend}"  (0.1.96-linux-x86_64-cuda)
+  #   f"{version}-{platform}-{backend}"  (0.1.98-linux-x86_64-cuda)
   componentDirName = "${engineVersion}-linux-x86_64-cuda";
 
   # The engine build's own id (read_manifest requires a non-empty one).
@@ -148,34 +153,80 @@ let
   # Each one produces a self-contained component folder that lives in the
   # <components>/shapes/<shape>/engine/ hierarchy (never in the engine folder,
   # so the Strata engine's scan never reads it).
-  shapeComponents = builtins.genList (i:
+  shapeComponents = builtins.genList (
+    i:
     let
       shape = lib.lists.elemAt shapeEngines i;
     in
     callPackage ./shape_engine.nix {
-      inherit shape strataSrc engineVersion cudaArch isCachyOS;
+      inherit
+        shape
+        strataSrc
+        engineVersion
+        cudaArch
+        isCachyOS
+        ;
     }
   ) (lib.lists.length shapeEngines);
 
-  # Custom shape engines: Hy4-Flash, Inkling-2-Mini, Ling-3.2-Air and
-  # NemoChonk-Nano-95B-A7B use separate CMake trees
-  # (engine/src/hy4flash/run/, engine/src/inkling2/, engine/src/ling32/,
-  # engine/src/nemochonk/) with their own entrypoint names (strata-hy4,
-  # strata-inkling, strata-ling32, strata-nemochonk). They are not geometry
-  # headers — they are self-contained CMake builds with vendored ZSTD.
+  # Custom shape engines: Inkling-2-Mini, Ling-3.2-Air and NemoChonk-Nano-95B-A7B
+  # use separate CMake trees (engine/src/inkling2/, engine/src/ling32/,
+  # engine/src/nemochonk/) with their own entrypoint names (strata-inkling,
+  # strata-ling32, strata-nemochonk). They are not geometry headers — they are
+  # self-contained CMake builds with vendored ZSTD.
+  #
+  # The Hy4-Flash engine (engine/src/hy4flash/run/, strata-hy4) is disabled —
+  # we do not need it (2026-12-29). Its build call is commented out below;
+  # hy4_engine.nix stays in the tree, postPatch and all (it carries the fix
+  # for the upstream v0.2.45 k_router_topk_w32 argument-count bug), in case
+  # it is ever re-enabled.
   customShapeComponents =
-    lib.optionals buildHy4 [ (callPackage ./hy4_engine.nix {
-      inherit strataSrc engineVersion cudaArch isCachyOS;
-    }) ]
-    ++ lib.optionals buildInkling [ (callPackage ./inkling_engine.nix {
-      inherit strataSrc engineVersion cudaArch isCachyOS;
-    }) ]
-    ++ lib.optionals buildLing32 [ (callPackage ./ling32_engine.nix {
-      inherit strataSrc engineVersion cudaArch isCachyOS;
-    }) ]
-    ++ lib.optionals buildNemochonk [ (callPackage ./nemochonk_engine.nix {
-      inherit strataSrc engineVersion cudaArch isCachyOS;
-    }) ];
+    # The parameter stays live so a stale `buildHy4 = true` (e.g. in a home
+    # config) fails eval loudly instead of silently building nothing.
+    assert
+      !buildHy4
+      || throw "buildHy4 = true: re-enable the hy4_engine.nix call in customShapeComponents first (Hy4-Flash engine disabled 2026-12-29, not needed)";
+    # lib.optionals buildHy4 [
+    #   (callPackage ./hy4_engine.nix {
+    #     inherit
+    #       strataSrc
+    #       engineVersion
+    #       cudaArch
+    #       isCachyOS
+    #       ;
+    #   })
+    # ]
+    # ++
+    lib.optionals buildInkling [
+      (callPackage ./inkling_engine.nix {
+        inherit
+          strataSrc
+          engineVersion
+          cudaArch
+          isCachyOS
+          ;
+      })
+    ]
+    ++ lib.optionals buildLing32 [
+      (callPackage ./ling32_engine.nix {
+        inherit
+          strataSrc
+          engineVersion
+          cudaArch
+          isCachyOS
+          ;
+      })
+    ]
+    ++ lib.optionals buildNemochonk [
+      (callPackage ./nemochonk_engine.nix {
+        inherit
+          strataSrc
+          engineVersion
+          cudaArch
+          isCachyOS
+          ;
+      })
+    ];
 
   allShapeComponents = shapeComponents ++ customShapeComponents;
 
@@ -240,7 +291,7 @@ let
   # below must match what tools/packaging/package_engine.py produces:
   #
   #   {"schema_version": 2, "id": "strata-engine", "name": "strata-engine",
-  #    "version": "0.1.96", "platform": "linux-x86_64", "backend": "cuda",
+  #    "version": "0.1.98", "platform": "linux-x86_64", "backend": "cuda",
   #    "archs": ["sm_86", "compute_86"], "min_driver": {"nvidia": "575.51"},
   #    "build_id": "...", "entrypoint": "strata",
   #    "files": [{"path": ..., "sha256": ..., "bytes": ...}, ...],
@@ -255,80 +306,82 @@ let
   # read_manifest is strict: a missing schema_version/id/backend/entrypoint,
   # `files` as an object, `min_driver` as a string or `signature` as "" all
   # raise ComponentProblem and the engine is then invisible to Control.
-  component = pkgs.runCommand "strata-component-${engineVersion}"
-    {
-      nativeBuildInputs = [ pkgs.python3 ];
-      buildInputs = [ engine ];
-    } ''
-    dest=$out/${componentDirName}
-    mkdir -p $dest
+  component =
+    pkgs.runCommand "strata-component-${engineVersion}"
+      {
+        nativeBuildInputs = [ pkgs.python3 ];
+        buildInputs = [ engine ];
+      }
+      ''
+        dest=$out/${componentDirName}
+        mkdir -p $dest
 
-    # The entrypoint: re-assert the policy, then hand over to the engine.
-    # NOT two `exec`s - the first one replaces this shell and the engine would
-    # never start.
-    cat > $dest/strata <<'WRAPPER'
-    #!/bin/sh
-    ${configPatch}/bin/strata-patch-config || exit $?
-    exec "${engineBin}" "$@"
-    WRAPPER
-    chmod 755 $dest/strata
+        # The entrypoint: re-assert the policy, then hand over to the engine.
+        # NOT two `exec`s - the first one replaces this shell and the engine would
+        # never start.
+        cat > $dest/strata <<'WRAPPER'
+        #!/bin/sh
+        ${configPatch}/bin/strata-patch-config || exit $?
+        exec "${engineBin}" "$@"
+        WRAPPER
+        chmod 755 $dest/strata
 
-    # The picture reader, beside the entrypoint. -L: the engine derivation is a
-    # symlinkJoin, so bin/strata-vision is a symlink and verify() refuses any
-    # symlink in the component folder.
-    ${lib.optionalString visionEncoder ''
-      cp -L "${engineVisionBin}" $dest/strata-vision
-    ''}
+        # The picture reader, beside the entrypoint. -L: the engine derivation is a
+        # symlinkJoin, so bin/strata-vision is a symlink and verify() refuses any
+        # symlink in the component folder.
+        ${lib.optionalString visionEncoder ''
+          cp -L "${engineVisionBin}" $dest/strata-vision
+        ''}
 
-    # BUILD.json - the engine's own build record. setup.py/doctor.py read
-    # "version"; package_lib_dirs reads "lib_dirs" (none: the RUNPATH carries
-    # the CUDA libraries); package_engine.py reads "archs"/"vision_archs" as
-    # arch numbers ("86").
-    python3 - "$dest" "${engineVersion}" "${cudaArch}" \
-      "${if visionEncoder then "true" else "false"}" <<'BUILDJSON'
-    import json, sys
-    dest, version, arch, vision = sys.argv[1:5]
-    meta = {"version": version, "source": "nix", "archs": arch, "portable": True, "lib_dirs": []}
-    if vision == "true":
-        meta["vision_archs"] = arch
-    with open(dest + "/BUILD.json", "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=1)
-    BUILDJSON
+        # BUILD.json - the engine's own build record. setup.py/doctor.py read
+        # "version"; package_lib_dirs reads "lib_dirs" (none: the RUNPATH carries
+        # the CUDA libraries); package_engine.py reads "archs"/"vision_archs" as
+        # arch numbers ("86").
+        python3 - "$dest" "${engineVersion}" "${cudaArch}" \
+          "${if visionEncoder then "true" else "false"}" <<'BUILDJSON'
+        import json, sys
+        dest, version, arch, vision = sys.argv[1:5]
+        meta = {"version": version, "source": "nix", "archs": arch, "portable": True, "lib_dirs": []}
+        if vision == "true":
+            meta["vision_archs"] = arch
+        with open(dest + "/BUILD.json", "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=1)
+        BUILDJSON
 
-    # The manifest: schema 2, exactly the shape read_manifest() validates.
-    # It hashes the files it lists (BUILD.json included) and is not listed
-    # itself. `signature: null` is the unsigned local build; STRATA_REQUIRE_
-    # SIGNED_COMPONENTS would refuse it, nothing else does.
-    python3 - "$dest" "${engineVersion}" "${cudaArch}" "${buildId}" <<'MANIFEST'
-    import hashlib, json, os, sys
-    dest, version, arch, build_id = sys.argv[1:5]
-    files = []
-    for name in sorted(os.listdir(dest)):
-        path = os.path.join(dest, name)
-        if name == "engine-component.json" or not os.path.isfile(path):
-            continue
-        with open(path, "rb") as f:
-            data = f.read()
-        files.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
-    manifest = {
-        "schema_version": 2,
-        "id": "strata-engine",
-        "name": "strata-engine",
-        "version": version,
-        "platform": "linux-x86_64",
-        "backend": "cuda",
-        "archs": ["sm_" + arch, "compute_" + arch],
-        "min_driver": {"nvidia": "575.51"},
-        "build_id": build_id,
-        "entrypoint": "strata",
-        "files": files,
-        "signature": None,
-    }
-    with open(os.path.join(dest, "engine-component.json"), "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=1)
-        f.write("\n")
-    MANIFEST
-  '';
+        # The manifest: schema 2, exactly the shape read_manifest() validates.
+        # It hashes the files it lists (BUILD.json included) and is not listed
+        # itself. `signature: null` is the unsigned local build; STRATA_REQUIRE_
+        # SIGNED_COMPONENTS would refuse it, nothing else does.
+        python3 - "$dest" "${engineVersion}" "${cudaArch}" "${buildId}" <<'MANIFEST'
+        import hashlib, json, os, sys
+        dest, version, arch, build_id = sys.argv[1:5]
+        files = []
+        for name in sorted(os.listdir(dest)):
+            path = os.path.join(dest, name)
+            if name == "engine-component.json" or not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                data = f.read()
+            files.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)})
+        manifest = {
+            "schema_version": 2,
+            "id": "strata-engine",
+            "name": "strata-engine",
+            "version": version,
+            "platform": "linux-x86_64",
+            "backend": "cuda",
+            "archs": ["sm_" + arch, "compute_" + arch],
+            "min_driver": {"nvidia": "575.51"},
+            "build_id": build_id,
+            "entrypoint": "strata",
+            "files": files,
+            "signature": None,
+        }
+        with open(os.path.join(dest, "engine-component.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=1)
+            f.write("\n")
+        MANIFEST
+      '';
 
   # Install/refresh the component from the store. Called by `strata` and by
   # `strata-server` (the latter covers `home-manager switch` service restarts).
@@ -382,7 +435,9 @@ let
       if [ "$have_stamp" = "$want_stamp" ]; then
         # Check that the installed files actually exist (no Nix GC between runs).
         all_ok=1
-        for sp in ${lib.concatStringsSep " " (map (s: "\"${s}/${componentDirName}\"") allShapeComponents)}; do
+        for sp in ${
+          lib.concatStringsSep " " (map (s: "\"${s}/${componentDirName}\"") allShapeComponents)
+        }; do
           shape_name=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1]+'/BUILD.json')); print(d['shape'])" "$sp" 2>/dev/null || echo "unknown")
           if [ ! -f "$comps/shapes/$shape_name/engine/${componentDirName}/engine-component.json" ]; then
             all_ok=0
@@ -432,9 +487,12 @@ let
   #   5. Route to strata.py (Terminal CLI).
   strata = writeShellApplication {
     name = "strata";
-    runtimeInputs = [ uv util-linux coreutils ];
-    text = env
-      + ''
+    runtimeInputs = [
+      uv
+      util-linux
+      coreutils
+    ];
+    text = env + ''
       mkdir -p "$STRATA_HOME"
 
       # One writer at a time for the runtime tree + component.
@@ -585,8 +643,7 @@ let
   # --- `strata-chat`: terminal chat against a running Strata server ---
   strata-chat = writeShellApplication {
     name = "strata-chat";
-    text = env
-      + ''
+    text = env + ''
       if [ ! -x "$STRATA_HOME/.venv/bin/python" ]; then
         echo "Strata: not set up yet - run 'strata' first." >&2
         exit 1
@@ -611,8 +668,7 @@ let
   # change).
   strata-server = writeShellApplication {
     name = "strata-server";
-    text = env
-      + ''
+    text = env + ''
       PY="$STRATA_HOME/.venv/bin/python"
       if [ ! -x "$PY" ]; then
         echo "Strata: not set up yet - run 'strata' once first." >&2
@@ -702,12 +758,19 @@ let
 in
 symlinkJoin {
   name = "strata-${version}";
-  paths = [ runtime strata strata-chat strata-server ]
-    ++ allShapeComponents;
+  paths = [
+    runtime
+    strata
+    strata-chat
+    strata-server
+  ]
+  ++ allShapeComponents;
   # `runtimeShare` points at the runtime derivation only (no CUDA engine).
   # The flake's `strata-fail-closed` check runs ./config_patch.py against the
   # REAL strata_control/user_args.py through here.
-  passthru = { runtimeShare = share; };
+  passthru = {
+    runtimeShare = share;
+  };
   meta = with lib; {
     inherit version;
     description = "Strata: local Qwen3.8-Flash-Next (125B MoE) inference with an OpenAI/Anthropic-compatible API";

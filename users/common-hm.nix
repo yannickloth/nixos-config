@@ -17,6 +17,10 @@
     # system-wide): seeds the family Xbox 360 controller profile and
     # re-points RetroArch's writable dirs out of the read-only store.
     ../games/retroarch-hm.nix
+    # Keeps the SolidCraft AppImage's per-user desktop self-integration off
+    # (packages/solidcraft/home.nix), so a raw AppImage run cannot shadow the
+    # system-wide menu entry.
+    ../packages/solidcraft/home.nix
   ];
 
   # Whether to enable the shared developer-tools programs/services
@@ -500,6 +504,20 @@
         starship = {
           enable = true;
           enableZshIntegration = true;
+          # Prompt line 1: the usual modules, then how long the last command
+          # took and the time it ended (`took 26s at 09:37:12`); line 2: the
+          # prompt character. The format below is the expansion of Starship's
+          # default `$all` with `$time` moved before `$line_break`, so the end
+          # time prints next to the duration instead of on the prompt-character
+          # line. `min_time = 0` shows the duration for every command, not only
+          # commands over 2 seconds. Note: because the format is written out in
+          # full, a newly added Starship module does not appear by itself — add
+          # its `$module` placeholder to the format string.
+          settings = {
+            format = "$username$hostname$localip$shlvl$singularity$kubernetes$nats$directory$vcsh$fossil_branch$fossil_metrics$git_branch$git_commit$git_state$git_metrics$git_status$hg_branch$hg_state$pijul_channel$docker_context$package$bun$c$cmake$cobol$cpp$daml$dart$deno$dotnet$elixir$elm$erlang$fennel$fortran$gleam$golang$gradle$haskell$haxe$helm$java$julia$kotlin$lua$maven$mojo$nim$nodejs$ocaml$odin$opa$perl$php$pulumi$purescript$python$quarto$raku$rlang$red$ruby$rust$scala$solidity$swift$terraform$typst$vlang$vagrant$xmake$zig$buf$guix_shell$nix_shell$conda$pixi$meson$spack$memory_usage$aws$gcloud$openstack$azure$direnv$env_var$mise$crystal$custom$sudo$cmd_duration$time$line_break$jobs$battery$status$container$netns$os$shell$character";
+            cmd_duration.min_time = 0;
+            time.disabled = false;
+          };
         };
         tmux = {
           enable = true;

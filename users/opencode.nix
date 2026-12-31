@@ -543,10 +543,10 @@ let
           };
         };
         "08-l-warrant-officer" = {
-          name = "08-l-warrant-officer — workhorse (local)";
-          # Text-only rank; the vision slot is 08-l-warrant-officer-v.
-          # Both hosts serve the same window; input 131072 sizes opencode's
-          # compaction window (see strataModelCard above).
+          name = "08-l-warrant-officer — fast workhorse (local Qwen4; default)";
+          # Text-only rank; the vision slot is 08-l-warrant-officer-v. Server-nike
+          # serves it from the Qwen4-35B-A3B llama.cpp fast lane (:8082) in a
+          # 262144 window; input 131072 sizes opencode's compaction window.
           limit = {
             context = 262144;
             input = 131072;
@@ -554,8 +554,8 @@ let
           };
         };
         "08-l-warrant-officer-v" = {
-          name = "08-l-warrant-officer-v — multimodal workhorse";
-          attachment = true; # both deployments see images; the -v slot carries
+          name = "08-l-warrant-officer-v — multimodal fast workhorse (Qwen4)";
+          attachment = true; # Qwen4 fast lane with --mmproj; the -v slot carries
           # the vision contract
           limit = {
             context = 262144;
@@ -574,7 +574,7 @@ let
           };
         };
         "11-l-lieutenant" = {
-          name = "11-l-lieutenant — deep reasoning (default)";
+          name = "11-l-lieutenant — deep reasoning";
           reasoning = true;
           # Text-only rank; the vision slot is 11-l-lieutenant-v (same model).
           # Context is the window the engine actually SERVES, not a native
@@ -782,8 +782,9 @@ let
 
   }
   // optionalAttrs hasLocalInference {
-    # The two Strata engines, addressed directly. The proxy load-balances the
-    # same pair behind swift-1.5; without it, pick an engine. Strata 0.2.18
+    # Direct Strata provider (NemoChonk on :8080; the proxy rows send the
+    # legacy swift-1.5-* ids) plus the separate Qwen4 fast lane on :8082,
+    # addressed through the proxy. Direct calls pin Strata :8080; Strata 0.2.18
     # requires Bearer STRATA_API_KEY; the literal "strata" below is the
     # packages/strata apiKey default — the same value the proxy sends.
     # Only reachable when the user runs Strata locally (inference hosts).
@@ -892,7 +893,7 @@ let
     name:
     let
       defaults = {
-        proxy = "11-l-lieutenant";
+        proxy = "08-l-warrant-officer";
         zai = "glm-5.3";
         kimi = "k3.1-pro";
         deepseek = "deepseek-flash";
@@ -983,7 +984,7 @@ let
       id = "agent-default-model";
       config = {
         provider = "proxy";
-        model = "11-l-lieutenant";
+        model = "08-l-warrant-officer";
       };
     }
     {
@@ -1366,10 +1367,10 @@ in
         (import ../lib).jsonFile (
           baseConfig
           // {
-            # Default model: the LiteLLM rank gateway's 11-l-lieutenant rank
-            # (Swift 1.5: IQ3_S on server-nike, IQ3_XXS on laptop-p16). Same on
-            # every host.
-            model = "proxy/11-l-lieutenant";
+            # Default model: the LiteLLM rank gateway's 08-l-warrant-officer rank
+            # (Qwen4-35B-A3B on the local fast lane :8082; the legacy swift-1.5-*
+            # ids are what the Strata rows send). Same on every host.
+            model = "proxy/08-l-warrant-officer";
           }
         );
     };
@@ -1580,12 +1581,12 @@ in
           fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o600)
           os.fchmod(fd, 0o600)
           with os.fdopen(fd, "w") as out:
-              out.write("model:\n  default: 11-l-lieutenant\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\nproviders: {}\ncustom_providers: []\n")
+              out.write("model:\n  default: 08-l-warrant-officer\n  provider: proxy\n  base_url: ${config.opencode.proxyBaseURL}\nproviders: {}\ncustom_providers: []\n")
           print(f"hermes: created base config {path}")
           PYEOF
           if $DRY_RUN_CMD ${pkgs.yq}/bin/yq -e 'type == "object"' "$HOME/.hermes/config.yaml" >/dev/null 2>&1; then
             $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i '
-              .model = {"default": "11-l-lieutenant", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
+              .model = {"default": "08-l-warrant-officer", "provider": "proxy", "base_url": "${config.opencode.proxyBaseURL}"}
             ' "$HOME/.hermes/config.yaml"
             $DRY_RUN_CMD ${pkgs.yq}/bin/yq -y -i --argjson managed '${builtins.toJSON hermesNames}' '
               .custom_providers = ((.custom_providers // []) | map(select((.name // "") as $n | ($managed | index($n)) | not)))
@@ -1677,7 +1678,7 @@ in
             print(f"freehand: cannot parse {cfg_path}: {exc}; leaving it untouched")
             sys.exit(0)
         cfg["gateway"] = {"api_base": base_url, "api_key_env": "LITELLM_MASTER_KEY"}
-        cfg["model"] = "11-l-lieutenant"
+        cfg["model"] = "08-l-warrant-officer"
         cfg["provider"] = "openai-responses"
         fd = os.open(cfg_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.fchmod(fd, 0o600)
@@ -1713,7 +1714,7 @@ in
     # read from LITELLM_MASTER_KEY (exported by ~/.config/opencode/keys.env).
     home.activation.writeDialConfig = lib.mkIf isAdultAIUser (
       lib.hm.dag.entryAfter [ "writeBoundary" "setupOpenCodeKeys" ] ''
-        $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set model 11-l-lieutenant
+        $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set model 08-l-warrant-officer
         $DRY_RUN_CMD ${pkgs.dial}/bin/dial config set 'providers.litellm' '{ base_url = "${config.opencode.proxyBaseURL}", api_key_env = "LITELLM_MASTER_KEY", protocol = "chat-completions"${
           optionalString (!(hn == "laptop-p16" || hn == "server-nike")) ", allow_insecure = true"
         } }'
@@ -1837,7 +1838,7 @@ in
     # pi rewrites ~/.pi/agent/settings.json from its TUI, so that file cannot be
     # a store symlink. Repair stale defaultModel values this repo shipped: the
     # old direct-provider ids are gone, and the new default is the LiteLLM
-    # rank gateway's 11-l-lieutenant rank. Any other value — including one chosen
+    # rank gateway's 08-l-warrant-officer rank. Any other value — including one chosen
     # later in the TUI — is left untouched.
     home.activation.piSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       ${pkgs.python3}/bin/python3 - "${config.home.homeDirectory}" <<'PYEOF'
@@ -1853,9 +1854,9 @@ in
           print(f"pi: cannot parse {path}: {exc}; leaving it untouched", file=sys.stderr)
           sys.exit(0)
       stale = {
-          "deepseek-v4-flash": "proxy/11-l-lieutenant",
-          "unsloth-studio/unsloth/Qwen3.6-35B-A3B-MTP-GGUF": "proxy/11-l-lieutenant",
-          "strata-local/swift-1.5-iq3_xxs": "proxy/11-l-lieutenant",
+          "deepseek-v4-flash": "proxy/08-l-warrant-officer",
+          "unsloth-studio/unsloth/Qwen3.6-35B-A3B-MTP-GGUF": "proxy/08-l-warrant-officer",
+          "strata-local/swift-1.5-iq3_xxs": "proxy/08-l-warrant-officer",
       }
       current = settings.get("defaultModel")
       if current not in stale:

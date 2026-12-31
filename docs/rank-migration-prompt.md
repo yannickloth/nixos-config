@@ -25,12 +25,10 @@ stay unprefixed.
 
 | Rank | Backend class | Concurrency | Use |
 |---|---|---|---|
-| `proxy/04-l-sergeant` | local (Strata, server-nike) | **single-slot — sequential only** | mechanical, build-verified, faithful execution |
-| `proxy/08-l-warrant-officer` | local Strata | single-slot — sequential only | workhorse volume, generation, fix loops |
-| `proxy/10-l-second-lieutenant` | local Strata | single-slot — sequential only | clean-output language judgment |
-| `proxy/11-l-lieutenant` | local (Strata) | **single-slot — sequential only** | deep reasoning, judgment, main session |
-| `proxy/*-v` | siblings of the ranks above, same deployment list | as parent rank | **the only vision slots** |
-| higher ranks (`12-r-captain` and up: `12-r-captain*`, `13-r-captain-commandant`, `14-r-major*`, `15-r-lieutenant-colonel*`, `16-r-brigadier-general*`, plus every explicit model id) | paid | — | explicit per-task escalation only, never an agent default |
+| `proxy/08-l-warrant-officer` (`-v` for vision) | local fast lane: Qwen4-35B-A3B on llama.cpp :8082 | **single-slot — sequential only** | **default model**; fast mechanical/formatting checks, drafting, prose/style, fix loops, long-form generation, vision layout checks |
+| `proxy/11-l-lieutenant` (`-v` for vision) | local deep engine: NemoChonk-Nano-95B-A7B on Strata :8080 | **single-slot — sequential only** | deep reasoning, formal/math/proof, adversarial and domain-critical audits, model builders, synthesis, language-accuracy/translation judgment |
+| legacy `proxy/04-l-sergeant`, `proxy/10-l-second-lieutenant` | local NemoChonk low-effort utility/fallback ranks | single-slot — sequential only | gateway utility only; no project agent should default here |
+| higher ranks (`12-r-captain` and up: `12-r-captain*`, `13-r-captain-commandant`, `14-r-major*`, `15-r-lieutenant-colonel*`, `16-r-brigadier-general*`, plus every explicit model id) | paid | — | explicit per-task escalation only, never an agent default; the only ranks that can run parallel |
 
 **Hard contracts (do not violate):**
 
@@ -38,9 +36,10 @@ stay unprefixed.
    natively multimodal. Vision is exposed only through the `-v` sibling.
    Consequence: the model behind a plain rank can be swapped freely;
    nobody expects vision from it.
-2. Local ranks (single-slot backends) take sequential traffic only. A
-   parallel fan-out on a local rank queues, and queued requests can
-   time out. Parallel work goes to cloud ranks.
+2. Every local rank is single-slot and takes sequential traffic only. A
+   parallel fan-out on a local rank queues, and queued requests can time
+   out. There is no free parallel-safe rank any more; parallel work requires
+   an explicitly selected paid cloud rank (`12-r-captain` or above).
 3. No agent defaults to a rank above `11-l-lieutenant`.
 4. Provider-specific options (`thinking`, `reasoning_effort`, provider
    quirks) do not appear in client config — the proxy owns model
@@ -89,37 +88,23 @@ For every agent, decide the rank from two independent axes.
 
 | Work class | Rank |
 |---|---|
-| Mechanical: checkers, scanners, runners, formatters, boilerplate, index building, faithful transformation, cheap bulk workers | `04-l-sergeant` |
-| Volume: agentic pipelines, code generation and fix loops, long-form generation, structural operations (splits, inserts, linkers), research scanning | `08-l-warrant-officer` |
-| Language quality: style, tone, translation, terminology, prose-pattern audits | `10-l-second-lieutenant` |
-| Deep judgment: formal/proof verification, math, adversarial reasoning, domain-critical audits, medical/scientific analysis, model builders, high-stakes decisions | `11-l-lieutenant` |
-| Reads rendered figures / images / PDFs | the `-v` sibling (validators & checkers → `08-l-warrant-officer-v`; deep visual judgment → `11-l-lieutenant-v`) |
+| Fast mechanical/volume: checkers, scanners, formatters, fixers, boilerplate, index building, faithful transformation, drafting, long-form generation, structural operations, prose/style/naturalization, fix loops, research scanning | `08-l-warrant-officer` (Qwen4 fast lane) |
+| Deep judgment: formal/proof/math verification, adversarial reasoning, domain-critical and medical/scientific audits, content/definition/conceptual audits, model builders, synthesis, language-accuracy and translation-fidelity judgment, high-stakes decisions | `11-l-lieutenant` (NemoChonk) |
+| Reads rendered figures / images / PDFs | the `-v` sibling (fast validators & checker work → `08-l-warrant-officer-v`; deep visual argument/proof judgment → `11-l-lieutenant-v`) |
 
 Rule: the cheapest sufficient rank. When torn between two, take the lower
 one and note it.
 
 **Axis 2 — concurrency (how it is launched):**
 
-Read the skills/workflows that delegate to the agent. Look for explicit
-launch patterns: "parallel", "× N", "one per chapter/file", fan-out
-phases.
-
-- **Parallel fan-out (N > 1 at once) → `08-l-warrant-officer`, unconditionally.**
-  This axis overrides Axis 1: a `04-l-sergeant`-class checker that runs in a
-  parallel panel is a cloud-rank agent, because a local panel queues and
-  times out.
-- **Sequential single-instance → Axis 1 decides.**
-- If a skill runs the same agent in both modes, the parallel membership
-  wins (cloud rank works for sequential calls too; a local rank breaks
-  the parallel one).
-- If the launch pattern is unclear, list the affected agents and ask
-  the user before defaulting.
-
-Known pattern heuristics for this project family: review panels that
-state "sequential" (e.g. 20-category biomedical review, 6-persona
-adversarial review) are safe on `11-l-lieutenant`; review phases explicitly
-marked "parallel" and per-item scan workers are not. Verify per skill —
-do not assume.
+Read the skills/workflows that delegate to the agent. Every free local rank
+(`08-l-warrant-officer`, `11-l-lieutenant`, legacy `04`/`10`) is single-slot
+on server-nike's two GPUs. There is no free parallel-safe rank to move a
+parallel panel onto: skills must launch local agents sequentially. If N > 1
+concurrency is genuinely required, it needs an explicitly selected paid cloud
+rank (`12-r-captain`+), never an agent default above `11-l-lieutenant`.
+Sequential launch → Axis 1 decides. Verify per skill — do not assume the old
+"parallel → 08" rule (it was written when 08 was a free cloud tier).
 
 ## Step 3 — Apply the remap
 
@@ -127,8 +112,11 @@ do not assume.
    - each agent: `"model": "proxy/<rank>"`;
    - **delete provider-specific `options`** (`thinking`, `reasoning_effort`,
      provider quirks) from rank agents;
-   - top level: `model` = `proxy/11-l-lieutenant` (main session),
-     `small_model` = `proxy/04-l-sergeant` (sequential utilities).
+   - top level: `model` = `proxy/08-l-warrant-officer` (main session default);
+     do not rely on deprecated `small_model`; add explicit `agent` entries for the
+     built-ins `title`, `summary`, `compaction`, and `explore` on
+     `proxy/08-l-warrant-officer`. (Legacy v1 configs may still use
+     `small_model`, which reaches only `title`.)
 2. **Agent frontmatter** (`.opencode/agents/*.md` or equivalent): mirror
    the config value exactly — frontmatter **overrides** config, so drift
    is a live bug. Files present in both must match byte-for-byte on the
@@ -173,9 +161,7 @@ do not assume.
 4. No agent on a paid rank (no `12-r-captain`/`12-r-captain*`/`13-r-captain-commandant`/
    `14-r-major`/`14-r-major*`/`15-r-lieutenant-colonel*`/`16-r-brigadier-general*` or explicit
    paid model id in any default mapping).
-5. **Parallel-set audit:** every agent a skill launches in N > 1 sits on
-   a cloud rank. Cross-check the list against the skills' launch
-   statements.
+5. **Parallel-set audit:** no skill launches local-rank agents concurrently — every free local rank is single-slot. Cross-check the list against the skills' launch statements; concurrent work must name an explicitly selected paid cloud rank (`12-r-captain`+).
 6. **Vision audit:** every image/figure-reading agent sits on a `-v`
    rank; no plain rank carries an `attachment` flag; every
    vision-capable rank has its `-v` sibling.
@@ -199,8 +185,8 @@ Imperative subjects, no "and", no generated or out-of-scope files, no
 ## Report
 
 - Final distribution table (rank → agent count → role).
-- Notable decisions: anything moved against its capability axis (parallel
-  override), anything left on a lower rank than the user might expect
-  (with the reason), vision assignments.
+- Notable decisions: anything moved between fast and deep lanes, anything left
+  on a lower rank than the user might expect (with the reason), vision
+  assignments.
 - Verification gate results, one line each.
 - Uncommitted items and where they sit (e.g. foreign WIP in nixos).

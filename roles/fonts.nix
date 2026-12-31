@@ -33,8 +33,10 @@ with lib;
         atkinson-hyperlegible
         caladea
         carlito
-        charis # Recommended by Matthew Butterick
-        stix-two # STIX Two, a Unicode font covering scientific and mathematical notation
+        charis # Recommended by Matthew Butterick; body face of author-compiled Elsevier CAS/elsarticle PDFs
+        stix-two # STIX Two, a Unicode font covering scientific and mathematical notation (Elsevier math face)
+        lmodern # Latin Modern, successor of Computer Modern, includes Latin Modern Sans
+        cm_unicode # Computer Modern Unicode (CMU Sans Serif), the classic Computer Modern faces
         cooper-hewitt # Recommended by Matthew Butterick
         corefonts
         courier-prime
@@ -56,6 +58,7 @@ with lib;
           families = [ "serif" "sans" "sans-condensed" "mono" "math" ];
         }) # Recommended by Matthew Butterick
         intel-one-mono # Intel One Mono, an expressive monospaced font family that’s built with clarity, legibility, and the needs of developers in mind.
+        inconsolata # Elsevier CAS/elsarticle mono face
         inter
         libre-baskerville
         iosevka
