@@ -48,6 +48,12 @@ with lib;
     # services/postgresql.nix import.
     ../../services/litellm-proxy.nix
 
+    # PlantUML server: the single shared instance for the home network
+    # (services/plantuml.nix). Not in family-host.nix, so the other family
+    # hosts do not each run a JVM; the firewall rule below exposes tcp 10101
+    # to the LAN + tailnet only.
+    ../../services/plantuml.nix
+
     # Pinned age host identity (services/host-age.nix): the keypair in
     # ssh-keys/hosts/server-nike is pinned as the /etc/ssh host key (private key installed per
     # secrets-structure/README.md) and audited against secrets.nix at build time, so a stale recipient set
@@ -298,14 +304,19 @@ with lib;
   # as nix-serve in environments/laptop-firewall.nix. Kept in the host rather
   # than the HM module because orca.server is a home-manager option and cannot
   # touch networking.firewall. Same for strata (:8080), qwen4-fast (:8082),
-  # unsloth-studio (:8888) and the LiteLLM proxy (:4000) below:
-  # reachable from the other inference host, the LAN and the tailnet (the
-  # private-range set from lib, IPv6 included). Loopback needs no rule: the
-  # firewall accepts lo by default.
+  # unsloth-studio (:8888) and the LiteLLM proxy (:4000) below: reachable
+  # from the other inference host, the LAN and the tailnet (the private-range
+  # set from lib, IPv6 included). The shared PlantUML server (:10101) gets
+  # explicit tailnet (IPv4 CGNAT + the Tailscale fd7a: ULA over IPv6, same
+  # range as xrdp) and local-LAN rules, nothing wider. Loopback needs no
+  # rule: the firewall accepts lo by default.
   networking.firewall.extraInputRules = ''
     tcp dport 5000 ip saddr 100.64.0.0/10 accept  # nix-serve (Tailscale)
     tcp dport 5000 ip saddr 192.168.178.0/24 accept # nix-serve (local LAN)
     tcp dport 6768 ip saddr 100.64.0.0/10 accept  # orca runtime server (Tailscale)
+    tcp dport 10101 ip saddr 100.64.0.0/10 accept  # plantuml server (Tailscale)
+    tcp dport 10101 ip6 saddr fd7a:115c:a1e0::/48 accept # plantuml server (Tailscale IPv6)
+    tcp dport 10101 ip saddr 192.168.178.0/24 accept # plantuml server (local LAN)
   ''
   + (import ../../lib).privateNetRules {
     tcp = [

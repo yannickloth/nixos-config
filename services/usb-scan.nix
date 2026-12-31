@@ -17,9 +17,19 @@
 
   systemd.services."usb-scan@" = {
     description = "ClamAV scan of an inserted USB drive";
-    after = [ "local-fs.target" "clamav-daemon.service" ];
-    wants = [ "clamav-daemon.service" ];
-    path = with pkgs; [ bash clamav libnotify util-linux systemd gawk gnugrep coreutils ];
+    # No clamav-daemon.service dependency: usb-scan.sh runs clamscan (CLI),
+    # which loads the signature DB itself, so family hosts run no clamd daemon.
+    after = [ "local-fs.target" ];
+    path = with pkgs; [
+      bash
+      clamav
+      libnotify
+      util-linux
+      systemd
+      gawk
+      gnugrep
+      coreutils
+    ];
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${pkgs.bash}/bin/bash ${./usb-scan.sh} %i";

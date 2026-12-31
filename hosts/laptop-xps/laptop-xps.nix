@@ -176,4 +176,29 @@ with lib;
 
   # 16 GiB RAM -> cap concurrent builds to avoid OOM during rebuilds (4 cores/8 threads).
   roles.nix.maxJobs = 4;
+
+  # Bees runs the system-pool instance (roles/bees.nix default) on this host's
+  # single btrfs filesystem: / plus the /home and /nix subvolumes (and the
+  # legacy /steamlib subvolume, still on the same filesystem). Unlike
+  # desktop-leto the per-user Steam libraries live on this one filesystem, so
+  # the "/" instance is the one that collapses them and keeps its 1024 MiB
+  # index. That locked 1 GiB is too much of a 16 GiB laptop to keep resident
+  # all day, so it runs in a scheduled window, with laptop adaptations:
+  #
+  # - Window 07:00-10:00, not desktop-leto's 02:00-06:00: this laptop sleeps.
+  #   journalctl -b on 2026-12-26 showed 59 suspend entries clustered in the
+  #   22-23h and 07h hours (s2idle; lid-close suspend), so a 02:00-06:00
+  #   window falls entirely inside the sleep and its opener would be skipped
+  #   every night (the ExecCondition rejects the timer catch-up on a 07:30
+  #   resume). 07:00-10:00 is after the usual wake-up; the calendar start
+  #   timer catches up on resume, and the 10:00 stop timer closes it.
+  # - acOnly skips the window on battery (ConditionACPower on the opener), so
+  #   an unplugged morning spends no battery on dedup; the next morning tries
+  #   again.
+  roles.bees.schedule = {
+    enable = true;
+    start = "07:00";
+    stop = "10:00";
+    acOnly = true;
+  };
 }

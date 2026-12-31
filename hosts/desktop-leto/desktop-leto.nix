@@ -755,6 +755,15 @@ in
     hashTableSizeMB = 256;
   };
 
+  # Nightly window instead of always-on: the two locked hash tables (1024 +
+  # 256 MiB) are ~1.3 GiB of RAM that the desktop can have back by day. bees
+  # checkpoints its crawl every 15 min and flushes the hash table on SIGTERM,
+  # so the 06:00 stop is a clean stop and the next 02:00 run resumes
+  # incrementally (roles/bees.nix, schedule option). Dedup of new game
+  # installs waits until the next night; the volumes have ample headroom
+  # (/ 723 GiB free, /data 288 GiB free when measured 2026-12-26).
+  roles.bees.schedule.enable = true;
+
   # No database on this host, in either of the two places one runs on this fleet.
   #
   # 1. The fleet cluster (services/postgresql.nix) has no consumer here: this host
