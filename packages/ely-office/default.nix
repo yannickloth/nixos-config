@@ -40,8 +40,17 @@
 #    tessdata; upstream's own override is the ELY_TESSDATA env var (its
 #    error says "run scripts/fetch-tessdata.sh or set ELY_TESSDATA"). The
 #    runScript points it at nixpkgs traineddata, keeping the CJK pair.
-#  - ElyTree drives the git CLI (ely_platform::engines::git spawns `git`),
-#    so git is added to the FHS env's /usr/bin via extraPkgs.
+#  - ElyTree drives a git CLI: ELY_GIT, the "Git program" setting, else the
+#    bundle's own at <app>/bin/git (crates/ely-platform/src/git.rs — PATH is
+#    never consulted). The bundled git 2.56 was verified working in the env
+#    (`--version` inside the bwrap), so nothing to add for it.
+#  - ElyTable's R macros spawn Rscript (ELY_RSCRIPT, then PATH; on Linux
+#    nothing else is consulted — apps/ely-table/src/macros/rscript.rs), so R
+#    goes into the FHS env. Shell macros spawn sh, already present.
+#  - Printing needs nothing: the apps send their laid-out PDF through
+#    org.freedesktop.portal.Print over the session bus (verified present on
+#    this host). "Open With" on links spawns xdg-open, already in the env.
+#  - No scanning: the source has no SANE support (grep over crates/, apps/).
 {
   lib,
   appimageTools,
@@ -116,8 +125,9 @@ in
 appimageTools.wrapType2 {
   inherit pname version src;
 
-  # ElyTree spawns the git CLI; without it the FHS env has no git on PATH.
-  extraPkgs = pkgs: [ pkgs.git ];
+  # R: ElyTable's R macros spawn Rscript (resolved from ELY_RSCRIPT or PATH;
+  # ely-table/src/macros/rscript.rs consults nothing else on Linux).
+  extraPkgs = pkgs: [ pkgs.R ];
 
   # Custom run script: set $APPIMAGE (the bundle's AppRun requires it) and
   # hand over to that AppRun. wrapAppImage merges extra args over its own
