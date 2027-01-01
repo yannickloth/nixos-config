@@ -20,17 +20,34 @@
 #     inside an FHS env (measured: "Could not start dynamically linked
 #     executable ... stub-ld" outside one). wrapType2's FHS env provides that.
 #
-# Known limitation, upstream's design rather than this package's: AppRun
-# installs per-app menu items and a systemd user unit whose Exec references
-# $APPIMAGE — here the extracted store dir, which /usr/bin/env cannot exec.
-# The postExtract patch below redirects both installs to a scratch dir under
-# /tmp so they do not shadow the working entries. Launch the suite through
-# the "Ely Office" menu entry (picker) or `ely-office <slug>`.
+# The AppRun also installs per-app menu items and a systemd user unit for
+# the idle engines, with Exec lines built from $APPIMAGE. Here $APPIMAGE is
+# the extracted store dir, which is a directory: every entry built that way
+# died with EACCES (measured in ~/.local/share/ElyOffice/ely-pick.log:
+# "pick: ElyDoc did not start: Permission denied (os error 13)" — the picker
+# launches a chosen app through those very entries). The postExtract patch
+# below points both Exec builders at an `ely-launch` helper added to the
+# extraction: it re-enters the wrapped package through the user's profile
+# (PATH first, then the well-known NixOS profile paths), so the picker,
+# "Open With", and the login idle engines all work. Upstream's design is
+# kept: entries live in the real XDG dirs and are refreshed at each launch.
+#
+# OS integration supplied here:
+#  - Fonts: the FHS env symlinks the host /etc/fonts and bind-mounts /etc,
+#    /run and $HOME, so fontconfig sees exactly the host's 900+ families
+#    (host fonts.conf resolves profiles' share/fonts via xdg dirs).
+#  - OCR: ElyPDF's bundled tesseract worker ships only eng + chi_sim/chi_tra
+#    tessdata; upstream's own override is the ELY_TESSDATA env var (its
+#    error says "run scripts/fetch-tessdata.sh or set ELY_TESSDATA"). The
+#    runScript points it at nixpkgs traineddata, keeping the CJK pair.
+#  - ElyTree drives the git CLI (ely_platform::engines::git spawns `git`),
+#    so git is added to the FHS env's /usr/bin via extraPkgs.
 {
   lib,
   appimageTools,
   fetchurl,
   writeShellScript,
+  tesseract,
   ...
 }:
 
@@ -43,34 +60,71 @@ let
     hash = "sha256-ZkRHTS2/q682du0LxgYjw+1JR8IMLxGou0xMq1uKyzs=";
   };
 
+  # Traineddata for the bundled OCR worker: the user's languages plus the
+  # two CJK ones upstream ships, so ELY_TESSDATA loses nothing.
+  tessdata = tesseract.override {
+    enableLanguages = [
+      "eng"
+      "fra"
+      "nld"
+      "deu"
+      "chi_sim"
+      "chi_tra"
+    ];
+  };
+
   appimageContents = appimageTools.extract {
     inherit pname version src;
     postExtract = ''
-      # AppRun writes per-app menu items ($data/applications) and a systemd
-      # user unit ($units) whose Exec lines point at $APPIMAGE. With
-      # APPIMAGE set to the extracted store dir (see the runScript below),
-      # those entries cannot exec anything on NixOS, and the menu copies in
-      # ~/.local/share would shadow the working one this package installs in
-      # the profile. Redirect both write targets to a scratch dir: the apps
-      # still launch (the picker and `ely-office <slug>`), and the kernel
-      # copy in ~/.local/lib/ely-office — upstream's, needed by the engines —
-      # stays untouched.
-      substituteInPlace $out/AppRun \
-        --replace-fail 'data=''${XDG_DATA_HOME:-$HOME/.local/share}' \
-                       'data=/tmp/ely-office-scratch/data' \
-        --replace-fail 'units=''${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user' \
-                       'units=/tmp/ely-office-scratch/systemd/user'
+      # AppRun builds the per-app desktop Exec lines and the idle-engine
+      # systemd unit from $APPIMAGE. $APPIMAGE is the extracted store dir
+      # (the runScript below), which cannot be exec'd — those entries died
+      # with EACCES ("Permission denied (os error 13)" in ely-pick.log).
+      # Point both builders at a helper that re-enters the wrapped package.
+      sed -i \
+        -e 's|^quoted=$(printf.*|quoted="$here/ely-launch"|' \
+        -e 's|^spelled=$(printf.*|spelled="$here/ely-launch"|' \
+        $out/AppRun
+
+      # Exec target for the entries AppRun writes (desktop files, systemd
+      # units). The desktop and user-systemd environments carry the
+      # profile's bin on PATH; fall back to the well-known NixOS profile
+      # paths so launching never depends on PATH alone.
+      cat >$out/ely-launch <<'LAUNCH'
+      #!/bin/sh
+      if command -v ely-office >/dev/null 2>&1; then
+        exec ely-office "$@"
+      fi
+      user=$(id -un 2>/dev/null || printf '%s' "$USER")
+      for dir in \
+        "$HOME/.nix-profile/bin" \
+        "/etc/profiles/per-user/$user/bin" \
+        /nix/var/nix/profiles/default/bin \
+        /run/current-system/sw/bin
+      do
+        if [ -x "$dir/ely-office" ]; then
+          exec "$dir/ely-office" "$@"
+        fi
+      done
+      echo "ely-launch: ely-office not found on PATH or in a NixOS profile" >&2
+      exit 127
+      LAUNCH
+      chmod +x $out/ely-launch
     '';
   };
 in
 appimageTools.wrapType2 {
   inherit pname version src;
 
+  # ElyTree spawns the git CLI; without it the FHS env has no git on PATH.
+  extraPkgs = pkgs: [ pkgs.git ];
+
   # Custom run script: set $APPIMAGE (the bundle's AppRun requires it) and
   # hand over to that AppRun. wrapAppImage merges extra args over its own
   # defaults, so this replaces the stock "appimage-exec.sh -w" script.
   runScript = writeShellScript "ely-office-apprun" ''
     export APPIMAGE=${appimageContents}
+    export ELY_TESSDATA=${tessdata}/share/tessdata
     exec ${appimageContents}/AppRun "$@"
   '';
 
