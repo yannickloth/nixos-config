@@ -646,6 +646,9 @@ in
   # graphrag-watch and nix-gc timers; Unsloth Desktop has no service and starts
   # its backend on launch. Every host sets it.
   users.users.nicky.linger = true;
+  # aeiuno's opencode background service (users/opencode-serve.nix) must run
+  # without a login, on every host — same linger mechanic.
+  users.users.aeiuno.linger = true;
 
   # --- Syncthing ---
   # The shared pool.nix (services/syncthing/pool.nix) is the single source of

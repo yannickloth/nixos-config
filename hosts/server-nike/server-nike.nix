@@ -298,6 +298,9 @@ with lib;
   # nicky's always-on Orca runtime server (packages/orca/home.nix,
   # orca.server.enable) must survive logout, which needs lingering.
   users.users.nicky.linger = true;
+  # aeiuno's opencode background service (users/opencode-serve.nix) must run
+  # without a login, on every host — same linger mechanic.
+  users.users.aeiuno.linger = true;
 
   # The Orca runtime server listens on TCP 6768 and is meant to be reached only
   # by Tailscale peers (other laptops pair to it over the mesh), same CGNAT gate
@@ -317,6 +320,14 @@ with lib;
     tcp dport 10101 ip saddr 100.64.0.0/10 accept  # plantuml server (Tailscale)
     tcp dport 10101 ip6 saddr fd7a:115c:a1e0::/48 accept # plantuml server (Tailscale IPv6)
     tcp dport 10101 ip saddr 192.168.178.0/24 accept # plantuml server (local LAN)
+    # OpenCode background service (users/opencode-serve.nix), nicky 49374 and
+    # aeiuno 49375: the listener binds 0.0.0.0, so this rule is the only gate —
+    # tailnet peers (CGNAT + the fd7a ULA) only, same gate as orca/6768 above.
+    # One line per port, mirroring the proven rules above.
+    tcp dport 49374 ip saddr 100.64.0.0/10 accept
+    tcp dport 49374 ip6 saddr fd7a:115c:a1e0::/48 accept
+    tcp dport 49375 ip saddr 100.64.0.0/10 accept
+    tcp dport 49375 ip6 saddr fd7a:115c:a1e0::/48 accept
   ''
   + (import ../../lib).privateNetRules {
     tcp = [

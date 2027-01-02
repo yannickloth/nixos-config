@@ -10,6 +10,7 @@
     ../common-hm.nix
     ../emacs-adult.nix
     ../opencode.nix
+    ../opencode-serve.nix
     ../../packages/orca/home.nix
     ../../packages/browseros/home.nix
     ../../packages/libreoffice-mcp/home.nix
@@ -27,6 +28,9 @@
   # Global opencode provider/model config (deepseek, Z.AI GLM Coding Plan
   # subscription, Kimi, DeepSeek).
   opencode.enable = true;
+  # Boot-started background service (web UI + TUI server) on the Tailscale
+  # address — remote access without a login (see users/opencode-serve.nix).
+  opencode.serve.enable = true;
   # CachyOS has no system agenix / /etc/secrets, so decrypt the shared provider
   # keys with aeiuno's user agenix key and materialize opencode's per-provider
   # key files from it; NixOS hosts keep the default /etc/secrets path (and must

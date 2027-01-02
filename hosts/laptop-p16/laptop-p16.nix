@@ -193,6 +193,9 @@ with lib;
   # orca.server.enable) must survive logout, which needs lingering. The
   # standalone CachyOS deployment enables this in activation instead.
   users.users.nicky.linger = true;
+  # aeiuno's opencode background service (users/opencode-serve.nix) must run
+  # without a login, on every host — same linger mechanic.
+  users.users.aeiuno.linger = true;
 
   # The Orca runtime server listens on TCP 6768 and is meant to be reached only
   # by Tailscale peers (other laptops pair to it over the mesh), same CGNAT gate

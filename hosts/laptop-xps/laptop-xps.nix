@@ -68,6 +68,9 @@ with lib;
   # timers); Unsloth Desktop on this host has no service and starts its backend
   # on launch — same linger as laptop-p16 (Orca runtime server).
   users.users.nicky.linger = true;
+  # aeiuno's opencode background service (users/opencode-serve.nix) must run
+  # without a login, on every host — same linger mechanic.
+  users.users.aeiuno.linger = true;
 
   # Rootless podman maps the user's UIDs through /etc/subuid. Do NOT write
   # these files with environment.etc: that creates /etc/subuid as a symlink,

@@ -87,6 +87,7 @@ in
     ../natural-scroll.nix
     ../nix-serve.nix
     ../opencode.nix
+    ../opencode-serve.nix
     ../graphrag-watch.nix
     ../../packages/orca/home.nix
     ../../packages/browseros/home.nix
@@ -99,6 +100,9 @@ in
   # Global opencode provider/model config (deepseek, Z.AI GLM Coding Plan
   # subscription, Kimi, DeepSeek).
   opencode.enable = true;
+  # Boot-started background service (web UI + TUI server) on the Tailscale
+  # address — remote access without a login (see users/opencode-serve.nix).
+  opencode.serve.enable = true;
   # Standalone GraphRAG change detector: marks content edited outside opencode
   # (pi, IDE, scripts) dirty so the next build picks it up. See graphrag-watch.nix.
   graphragWatch.enable = true;

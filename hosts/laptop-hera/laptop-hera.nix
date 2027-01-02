@@ -69,6 +69,9 @@ with lib;
   # timers); Unsloth Desktop on this host has no service and starts its backend
   # on launch — same linger as laptop-p16 (Orca runtime server).
   users.users.nicky.linger = true;
+  # aeiuno's opencode background service (users/opencode-serve.nix) must run
+  # without a login, on every host — same linger mechanic.
+  users.users.aeiuno.linger = true;
 
   # laptop-hera predates the fleet UID convention: aeiuno is 1000 and nicky is
   # 1001 (the fleet has aeiuno=1001, nicky=1000). The user modules
