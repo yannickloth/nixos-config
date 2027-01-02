@@ -28,7 +28,7 @@
     };
     agenix.url = "github:ryantm/agenix";
     # Strata (github.com/Niko1221/Strata) is not a flake input: packages/strata
-    # fetches it directly with fetchFromGitHub, pinned to v0.2.46 (engine 0.1.98).
+    # fetches it directly with fetchFromGitHub, pinned to v0.2.49 (engine 0.1.101).
     # Same hermes-agent packaging inputs as the root flake (see
     # packages/hermes-agent).
     pyproject-nix.url = "github:nix-community/pyproject.nix";

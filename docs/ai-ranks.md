@@ -169,7 +169,7 @@ history of the retired deployment.
 
 Strata accepts `reasoning_effort` on `POST /v1/chat/completions` (and inside
 `chat_template_kwargs`). On the resident NemoChonk the spelling passes through
-to the model template (pinned v0.2.46: `engine/src/nemochonk/nc_tekken.hpp` —
+to the model template (pinned v0.2.49: `engine/src/nemochonk/nc_tekken.hpp` —
 `xhigh` is rewritten to `max`, `none` emits an empty `[THINK][/THINK]` block;
 `nc_http_server.hpp` — engine-side default `low`). The serve layer
 (`terminal/serve/server.py`) sets the deployment default from the run config's
