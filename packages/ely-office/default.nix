@@ -11,10 +11,23 @@
 #  1. The bundle's AppRun is a custom launcher, not electron-builder's. It
 #     requires $APPIMAGE (`image=${APPIMAGE:?...}`), which the stock
 #     wrapType2 run script (appimage-exec.sh -w) never sets — the app would
-#     die at once. The runScript below sets APPIMAGE to the extracted store
-#     directory and execs the bundle's AppRun, which then keeps its kernel
-#     copy in ~/.local/lib/ely-office and picks the app (`ely-office <slug>`,
-#     or the picker when no slug is given).
+#     die at once. The runScript below sets APPIMAGE and execs the bundle's
+#     AppRun, which then keeps its kernel copy in ~/.local/lib/ely-office
+#     and picks the app (`ely-office <slug>`, or the picker when no slug is
+#     given).
+#
+#     APPIMAGE must be an EXECUTABLE, not the extracted dir: the picker
+#     starts a chosen app with `Command::new($APPIMAGE)` (crates/ely-ui/src/
+#     pick.rs), and exec'ing the directory dies with EACCES (measured:
+#     "pick: ElyDoc did not start: Permission denied (os error 13)" in
+#     ~/.local/share/ElyOffice/ely-pick.log). So APPIMAGE is the ely-launch
+#     helper added in postExtract; it re-enters the wrapped package through
+#     the user's profile (PATH first, then the well-known NixOS profile
+#     paths). AppRun's other uses of $image tolerate this: the basename
+#     ("ely-launch") matches no app (so a bare run asks), and the updater
+#     classifies a /nix/store exe as Installed::Nix (no self-updates).
+#     Apps opened from another Ely app spawn their payload binary directly
+#     (crates/ely-platform/src/apps.rs, APPDIR unset).
 #
 #  2. The payload binaries are dynamically linked; on NixOS they only run
 #     inside an FHS env (measured: "Could not start dynamically linked
@@ -132,8 +145,10 @@ appimageTools.wrapType2 {
   # Custom run script: set $APPIMAGE (the bundle's AppRun requires it) and
   # hand over to that AppRun. wrapAppImage merges extra args over its own
   # defaults, so this replaces the stock "appimage-exec.sh -w" script.
+  # APPIMAGE is ely-launch, not the extraction: the picker execs $APPIMAGE
+  # directly (ely-ui/src/pick.rs) and a directory gives EACCES.
   runScript = writeShellScript "ely-office-apprun" ''
-    export APPIMAGE=${appimageContents}
+    export APPIMAGE=${appimageContents}/ely-launch
     export ELY_TESSDATA=${tessdata}/share/tessdata
     exec ${appimageContents}/AppRun "$@"
   '';
