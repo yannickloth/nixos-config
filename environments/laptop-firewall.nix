@@ -22,9 +22,10 @@ with lib;
       tcp dport 5000 ip saddr 100.64.0.0/10 accept
       tcp dport 5000 ip6 saddr fd7a:115c:a1e0::/48 accept
       # OpenCode background service (users/opencode-serve.nix), nicky 49374
-      # and aeiuno 49375: the listener binds 0.0.0.0, so this rule is the
-      # only gate — tailnet peers (CGNAT + the fd7a ULA) only, like orca/6768
-      # on server-nike. One line per port, mirroring the proven rules above.
+      # and aeiuno 49375. opencode binds the configured hostname (the
+      # Tailscale IP), so this tailnet-only gate is defense-in-depth — it
+      # keeps the port closed if the hostname is ever set to a wildcard.
+      # One line per port, mirroring the proven rules above.
       tcp dport 49374 ip saddr 100.64.0.0/10 accept
       tcp dport 49374 ip6 saddr fd7a:115c:a1e0::/48 accept
       tcp dport 49375 ip saddr 100.64.0.0/10 accept

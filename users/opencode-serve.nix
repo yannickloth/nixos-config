@@ -10,18 +10,18 @@
 # server-generated password — so the activation below merges hostname/port
 # into that file while preserving opencode's own keys.
 #
-# Bind address: the service listens on 0.0.0.0 and the firewall admits only
-# tailnet peers (100.64.0.0/10 + the fd7a ULA) on 49374/49375 — the same
-# single-gate pattern as the Orca runtime server on server-nike (tcp/6768).
-# Binding the Tailscale IP directly would add defense-in-depth, but this way
-# the unit starts at boot without waiting for tailscaled, and both direct
-# tailnet access and ssh -L forwarding to localhost work. The web UI is
-# password-protected on top. The firewall rules live next to the other
-# tailnet-only rules (environments/laptop-firewall.nix, hosts/server-nike).
+# Bind address: observed on 2.7.0 — the server binds exactly the address in
+# service.json `hostname` (here the host's Tailscale IP), not a wildcard, so
+# the listener itself is tailnet-only and loopback connections are refused.
+# The nftables rules opening 49374/49375 to the tailnet ranges are a hard gate
+# on top: they keep the port closed to LAN/public interfaces if the hostname
+# is ever overridden to a wildcard, and they document the intent next to the
+# other tailnet-only rules (environments/laptop-firewall.nix,
+# hosts/server-nike). The web UI is password-protected on top of both.
 #
 # Clients are told to reach the server at the host's Tailscale IP
 # (~/.config/opencode/service.json hostname), so the per-host table below
-# stays — it advertises the address, it does not decide the bind.
+# stays — it advertises the address and decides the bind.
 #
 # Ports: 49374 nicky, 49375 aeiuno (the OpenCode default is 49374 for every
 # user, which would collide for two adults on one host).
@@ -67,10 +67,11 @@ in
       type = types.str;
       default = hostname;
       description = ''
-        Address written to service.json for clients to connect to. The
-        listener itself binds 0.0.0.0; the firewall limits reachability to
-        the tailnet. Defaults to this host's Tailscale IP, so fleet devices
-        use a stable address.
+        Address written to service.json for clients to connect to — and the
+        address opencode actually binds (observed on 2.7.0: the listener
+        binds exactly this address, refusing loopback and other interfaces).
+        Defaults to this host's Tailscale IP, so fleet devices use a stable
+        tailnet-only address; the firewall rules are a second gate.
       '';
     };
 
@@ -92,8 +93,8 @@ in
       Install.WantedBy = [ "default.target" ];
       Service = {
         Type = "simple";
-        # No wait for tailscaled: the listener is 0.0.0.0, up at boot; the
-        # firewall, not the bind, keeps non-tailnet peers out.
+        # No wait for tailscaled needed at boot in practice (the bind address
+        # appears when tailscaled logs in; systemd restarts cover the gap).
         ExecStart = "${pkgs.opencode}/bin/opencode serve --service";
         Restart = "on-failure";
         RestartSec = "5s";

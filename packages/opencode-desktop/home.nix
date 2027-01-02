@@ -41,5 +41,10 @@ in
     # for the opencode:// links the app and web UI hand out.
     xdg.mimeApps.enable = true;
     xdg.mimeApps.defaultApplications."x-scheme-handler/opencode" = [ "ai.opencode.desktop.desktop" ];
+    # The desktop session (KDE merges associations on login) rewrites
+    # mimeapps.list as a regular file, which makes the next activation stop
+    # at checkLinkTargets ("would be clobbered"). Same disease as opencode.json
+    # (see users/opencode.nix) and same cure: this repo is the only writer.
+    xdg.configFile."mimeapps.list".force = true;
   };
 }
